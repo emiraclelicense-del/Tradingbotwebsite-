@@ -94,6 +94,8 @@ async function sync() {
   const postSl = new Map<string, { after_sl: number | null; after_sl_result: string | null }>();
   // original SL of each setup (its "limits" / "fill" alerts): a close alert carries the trailed BE SL instead
   const firstSl = new Map<string, string>();
+  // E1 fill alert of each setup ("E1 LIMIT FILLED", live = the moment it filled): its time = opened, until the chart history brings the exact one
+  const firstFill = new Map<string, number>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
@@ -129,6 +131,7 @@ async function sync() {
     if ((a.event === "limits" || a.event === "fill") && id && fmt(a.sl)) {
       const k = `${lpre}${symbol}|${tf}|${id[0]}`;
       if (a.event === "limits" || !firstSl.has(k)) firstSl.set(k, fmt(a.sl)!);
+      if (a.event === "fill" && typeof a.filled === "number" && a.filled >= 1 && typeof env.time === "number" && !(firstFill.get(k)! <= env.time)) firstFill.set(k, env.time);
       continue;
     }
     if (a.event === "postsl" && id) {
@@ -151,7 +154,7 @@ async function sync() {
 
   // merge with what is stored already (an older sync may hold the history or the entry of the same trade)
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
-  const keys = [...new Set([...rows.keys(), ...postSl.keys()])];
+  const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys()])];
   let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot"];
   for (let i = 0; i < keys.length; i += 200) {
     const read = (cols: string) => db.from("tv_trades").select(cols).in("key", keys.slice(i, i + 200));
@@ -163,6 +166,7 @@ async function sync() {
     if (error) return Response.json({ error: error.message }, { status: 500 });
     for (const old of (data ?? []) as unknown as Row[]) { const add = rows.get(old.key); rows.set(old.key, add ? merge(old, add) : old); }
   }
+  for (const [k, t] of firstFill) { const r = rows.get(k); if (r && !r.opened_at) rows.set(k, { ...r, opened_at: new Date(t * 1000).toISOString() }); }
   for (const [k, v] of postSl) { const r = rows.get(k); if (r) rows.set(k, { ...r, after_sl: r.after_sl ?? v.after_sl, after_sl_result: r.after_sl_result ?? v.after_sl_result }); }
   const list = [...rows.values()].map((r) => {
     const out: Record<string, unknown> = { ...r };

@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/trade-history", label: "Trade History" },
   { href: "/tv-history", label: "TradingView History" },
+  { href: "/bounce-history", label: "Bounce Back" },
 ];
 
 export default function SiteNav() {

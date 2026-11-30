@@ -20,6 +20,7 @@ const PAGE = 50;                                                                
 
 /** Pine timeframe -> label: "5" -> M5, "60" -> H1, "D" -> D */
 const tfLabel = (tf: string) => /^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf;
+const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"];      // M1 .. H1 (timeframe filter)
 const tfMinutes = (tf: string) => /^\d+$/.test(tf) ? Number(tf) : 100000;
 // Lots per entry level, per chart (the website P/L): E1, E1.5, E2, E2.5, E3, E3.5, E4 - E1.5 = halfway between E1 and E2 etc.
 // Orders take the TP of their level: E1 -> TP1, E1.5 + E2 -> TP2, E2.5 + E3 -> TP3, E3.5 + E4 -> TP4 (TP list capped at 4)
@@ -218,7 +219,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   }, [flux, bounce, noLive]);
 
   const symbols = useMemo(() => [...new Set(trades.map((t) => t.symbol))].sort(), [trades]);
-  const tfs = useMemo(() => [...new Set(trades.filter((t) => symbol === "all" || t.symbol === symbol).map((t) => t.tf))].sort((a, b) => tfMinutes(a) - tfMinutes(b)), [trades, symbol]);
+  // every timeframe M1 .. H1 always has its button (also before it has trades), plus any other timeframe that has trades
+  const tfs = useMemo(() => [...new Set([...ALL_TFS, ...trades.filter((t) => symbol === "all" || t.symbol === symbol).map((t) => t.tf)])].sort((a, b) => tfMinutes(a) - tfMinutes(b)), [trades, symbol]);
   const shown = useMemo(() => {
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]

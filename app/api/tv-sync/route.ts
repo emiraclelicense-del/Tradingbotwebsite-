@@ -177,11 +177,21 @@ async function sync() {
     for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price"]) if (!extra.includes(c)) delete out[c];
     return out;
   });
+  // until the database allows result "closed" (Bounce Schedule, 02:45 PKT session end) those rows are left out,
+  // so one new result never stops every other trade from being saved
+  let skipped = 0;
   for (let i = 0; i < list.length; i += 500) {
-    const { error } = await db.from("tv_trades").upsert(list.slice(i, i + 500), { onConflict: "key" });
+    let part = list.slice(i, i + 500);
+    let { error } = await db.from("tv_trades").upsert(part, { onConflict: "key" });
+    if (error && error.message.includes("result_check")) {
+      const keep = part.filter((r) => r.result !== "closed");
+      skipped += part.length - keep.length;
+      part = keep;
+      ({ error } = await db.from("tv_trades").upsert(part, { onConflict: "key" }));
+    }
     if (error) return Response.json({ error: error.message }, { status: 500 });
   }
-  return Response.json({ ok: true, trades: list.length });
+  return Response.json({ ok: true, trades: list.length - skipped, ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }
 
 export const GET = sync;

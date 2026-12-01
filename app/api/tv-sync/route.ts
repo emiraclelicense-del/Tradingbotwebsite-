@@ -9,6 +9,8 @@ import { createClient } from "@supabase/supabase-js";
 //   "close" alerts   : the live end of a trade, e.g. msg "TP2 ✓ TARGET (LIVE)", "SL | FAIL | AGAINST E1 12.0p | TREND WITH | RUNS E1 +8.5p"
 // Flux OB script (newFlux.pine): its alerts carry "src":"flux" and (website-only mode) events flux_limits / flux_close ...
 // that the MT5 EA ignores; they are stored with keys "FLUX|symbol|tf|OB id" (Flux OB History tab).
+// Bounce Back Schedule script (bouncebackSchedule.pine: + session schedule / news pauses / P4): "src":"bsched", ids "_bs"
+// -> keys "BSCHED|..." (own tab); its result 4 = closed at the session end 02:45 PKT (exit price in history field 21).
 // Bounce Back OB script (bounceback.pine, its own strategy: OB Touch & Go traded only in the H1 ADX / trend pots P1-P3):
 // its ids end with "_adx" (Touch & Go: "_tg") and its history items carry the pot (0-3) in field 19 where Touch & Go
 // has the E1 fill time (unix s) -> stored with keys "BOUNCE|symbol|tf|OB id" (Bounce Back tab), never mixed.
@@ -17,7 +19,7 @@ import { createClient } from "@supabase/supabase-js";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; from_history: boolean };
+type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; from_history: boolean };
 
 // The chart history (Pine) is the reference for time / result / runs; a live close only adds the entry and SL,
 // and fills the rest while the history for that trade has not arrived yet.
@@ -27,11 +29,11 @@ function merge(base: Row | undefined, add: Row): Row {
   const other = hist === add ? base : add;
   return { ...hist, best_run: hist.best_run ?? other.best_run, runs: hist.runs ?? other.runs,
     entry: add.entry ?? base.entry, stop_loss: add.stop_loss ?? base.stop_loss, take_profit: add.take_profit ?? base.take_profit,
-    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, from_history: base.from_history || add.from_history };
+    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, from_history: base.from_history || add.from_history };
 }
 
 const COLS = "key, symbol, tf, side, closed_at, result, best_run, runs, entry, stop_loss, take_profit, tp_hit, filled, max_move, max_against, from_history";
-const CODES: Record<string, string> = { "2": "target", "1": "be", "3": "worked", "0": "fail" };
+const CODES: Record<string, string> = { "2": "target", "1": "be", "3": "worked", "0": "fail", "4": "closed" };
 const int = (v: string | undefined) => (v && /^\d+$/.test(v) ? Number(v) : null);
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : null);
 // trend at the first fill (H1 EMA 50/200, like the MT5 EA)
@@ -43,9 +45,9 @@ const afterSlOf = (v: string | undefined) => (v === "1" ? "tp1" : v === "2" ? "o
 const unixIso = (v: string | undefined) => (v && /^\d{9,11}$/.test(v) ? new Date(Number(v) * 1000).toISOString() : null);
 const trendOf = (v: string | undefined) => (v === "1" || /^with$/i.test(v ?? "") ? "with" : v === "-1" || /^against$/i.test(v ?? "") ? "against" : null);
 // Bounce Back ADX / trend pot: 1 P1, 2 P2, 3 P3, 0 skip (history) or the text "P1" / "SKIP" (live alerts)
-const potOf = (v: unknown) => { const s = String(v ?? ""); return /^[123]$/.test(s) ? `P${s}` : s === "0" ? "SKIP" : /^(P[123]|SKIP)$/i.test(s) ? s.toUpperCase() : null; };
+const potOf = (v: unknown) => { const s = String(v ?? ""); return /^[1-4]$/.test(s) ? `P${s}` : s === "0" ? "SKIP" : /^(P[1-4]|SKIP)$/i.test(s) ? s.toUpperCase() : null; };
 // id of a live alert -> [OB id, Bounce Back?] ("1795..._tg" Touch & Go, "1795..._adx" Bounce Back)
-const idOf = (id: unknown): [string, boolean] | null => typeof id !== "string" ? null : id.endsWith("_tg") ? [id.slice(0, -3), false] : id.endsWith("_adx") ? [id.slice(0, -4), true] : null;
+const idOf = (id: unknown): [string, "tg" | "adx" | "bs"] | null => typeof id !== "string" ? null : id.endsWith("_tg") ? [id.slice(0, -3), "tg"] : id.endsWith("_adx") ? [id.slice(0, -4), "adx"] : id.endsWith("_bs") ? [id.slice(0, -3), "bs"] : null;
 const fmt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
 
 // Start of the chart candle a close alert belongs to (the history table shows that time, not the alert time):
@@ -56,6 +58,7 @@ function candleOpen(tf: string, unix: number, live: boolean) {
 }
 
 function closeResult(msg: string) {
+  if (/SESSION END/i.test(msg)) return "closed";
   if (/TARGET/i.test(msg)) return "target";
   if (/(BE|SL) AFTER TP/i.test(msg)) return "be";
   if (/WORKED/i.test(msg)) return "worked";
@@ -110,21 +113,22 @@ async function sync() {
     const pre = flux ? "FLUX|" : "";
     const id = idOf(a.id);
     // live alerts: Bounce Back by its id ("_adx") or "src":"bounce"
-    const lpre = flux ? "FLUX|" : id?.[1] || a.src === "bounce" ? "BOUNCE|" : "";
+    const lpre = flux ? "FLUX|" : id?.[1] === "bs" || a.src === "bsched" ? "BSCHED|" : id?.[1] === "adx" || a.src === "bounce" ? "BOUNCE|" : "";
 
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;
-        const [t, code, side, best, runs, obId, lims, sl, tps, hit, fil, move, against, trd, mk, ax, psl, psq, op, op2] = item.split("|");
+        const [t, code, side, best, runs, obId, lims, sl, tps, hit, fil, move, against, trd, mk, ax, psl, psq, op, op2, ex] = item.split("|");
         // Bounce Back: field 19 is its pot (one digit 0-3), Touch & Go has the E1 fill time there (unix s, or empty)
-        const bounce = !flux && (a.src === "bounce" || /^[0-3]$/.test(op ?? ""));
-        const hp = flux ? pre : bounce ? "BOUNCE|" : "";
+        const bs = !flux && a.src === "bsched";
+        const bounce = !flux && (bs || a.src === "bounce" || /^[0-3]$/.test(op ?? ""));
+        const hp = flux ? pre : bs ? "BSCHED|" : bounce ? "BOUNCE|" : "";
         const unix = Number(t);
         if (!Number.isFinite(unix) || !CODES[code] || (side !== "1" && side !== "-1")) continue;
         const k = `${hp}${symbol}|${tf}|${obId || `t${unix}`}`;
         rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: side === "1" ? "buy" : "sell", closed_at: new Date(unix * 1000).toISOString(), result: CODES[code],
           best_run: best ? Number(best) : null, runs: runs || null, entry: lims ? lims.split(",").join(", ") : null, stop_loss: sl || null,
-          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, from_history: true }));
+          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, from_history: true }));
       }
       continue;
     }
@@ -148,14 +152,14 @@ async function sync() {
       const runs = msg.includes("RUNS ") ? msg.slice(msg.indexOf("RUNS ") + 5).trim() : null;
       rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: a.side, closed_at: new Date(candleOpen(tf, env.time, /\(LIVE\)/i.test(msg)) * 1000).toISOString(), result: closeResult(msg),
         best_run: null, runs, entry: limits.length ? limits.join(", ") : null, stop_loss: firstSl.get(k) ?? fmt(a.sl), take_profit: tps.length ? tps.join(" / ") : null,
-        tp_hit: /TARGET/i.test(msg) ? tps.length : Number(/AFTER TP(\d+)/i.exec(msg)?.[1] ?? 0), filled: typeof a.filled === "number" ? a.filled : null, max_move: null, max_against: num(/AGAINST E\d+ ([\d.]+)p/i.exec(msg)?.[1]), trend: trendOf(/TREND (WITH|AGAINST)/i.exec(msg)?.[1]), market: marketOf(/MARKET (BULLISH|BEARISH|RANGING)/i.exec(msg)?.[1]), adx: num(/ADX ([\d.]+)/i.exec(msg)?.[1]), opened_at: unixIso(/OPENED (\d+)/i.exec(msg)?.[1]), pot: lpre === "BOUNCE|" ? potOf(a.pot) ?? potOf(/POT (P[123]|SKIP)/i.exec(msg)?.[1]) : null, from_history: false }));
+        tp_hit: /TARGET/i.test(msg) ? tps.length : Number(/AFTER TP(\d+)/i.exec(msg)?.[1] ?? 0), filled: typeof a.filled === "number" ? a.filled : null, max_move: null, max_against: num(/AGAINST E\d+ ([\d.]+)p/i.exec(msg)?.[1]), trend: trendOf(/TREND (WITH|AGAINST)/i.exec(msg)?.[1]), market: marketOf(/MARKET (BULLISH|BEARISH|RANGING)/i.exec(msg)?.[1]), adx: num(/ADX ([\d.]+)/i.exec(msg)?.[1]), opened_at: unixIso(/OPENED (\d+)/i.exec(msg)?.[1]), exit_price: num(/EXIT ([\d.]+)/i.exec(msg)?.[1]), pot: lpre === "BOUNCE|" || lpre === "BSCHED|" ? potOf(a.pot) ?? potOf(/POT (P[123]|SKIP)/i.exec(msg)?.[1]) : null, from_history: false }));
     }
   }
 
   // merge with what is stored already (an older sync may hold the history or the entry of the same trade)
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
   const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys()])];
-  let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot"];
+  let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price"];
   for (let i = 0; i < keys.length; i += 200) {
     const read = (cols: string) => db.from("tv_trades").select(cols).in("key", keys.slice(i, i + 200));
     let { data, error } = await read([COLS, ...extra].join(", "));
@@ -170,7 +174,7 @@ async function sync() {
   for (const [k, v] of postSl) { const r = rows.get(k); if (r) rows.set(k, { ...r, after_sl: r.after_sl ?? v.after_sl, after_sl_result: r.after_sl_result ?? v.after_sl_result }); }
   const list = [...rows.values()].map((r) => {
     const out: Record<string, unknown> = { ...r };
-    for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot"]) if (!extra.includes(c)) delete out[c];
+    for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price"]) if (!extra.includes(c)) delete out[c];
     return out;
   });
   for (let i = 0; i < list.length; i += 500) {

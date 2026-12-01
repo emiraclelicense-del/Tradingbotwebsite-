@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 
-type Result = "target" | "be" | "worked" | "fail";
-type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null };
+type Result = "target" | "be" | "worked" | "fail" | "closed";
+type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null };
 
-const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)" };
-const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked: "be", fail: "loss" };
+const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)", closed: "CLOSED 02:45" };
+const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked: "be", fail: "loss", closed: "be" };
 // time filter: Today / Yesterday (Pakistan days), 7 days, last month, or a custom From - To date range (Pakistan dates)
 type DayMode = "today" | "yesterday" | "7" | "31" | "custom";
 const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "31", label: "Last month" }, { value: "custom", label: "Date range" }];
@@ -107,7 +107,12 @@ function money(t: TvTrade): { pl: number | null; peak: number | null } {
   if (t.result === "fail" || t.result === "worked") {
     if (!Number.isFinite(sl)) pl = null; else for (let i = 0; i < k; i++) pl += value(i, sl);
   } else if (!ntp) pl = null;
-  else {
+  else if (t.result === "closed") {
+    // closed at the session end (02:45 PKT): orders whose TP was hit before at their TP, the rest at the exit price
+    const hit = Math.min(ntp, t.tpHit ?? 0), lock = lims[0] + dir * BE_PIPS * pip;
+    if (t.exitPrice == null) pl = null;
+    else for (let i = 0; i < k; i++) { const ti = Math.min(Math.ceil(i / 2), ntp - 1); pl += value(i, ti < hit ? tps[ti] : hit > 0 && (lock - t.exitPrice) * dir > 0 ? lock : t.exitPrice); }
+  } else {
     const hit = t.result === "target" ? ntp : Math.min(ntp, t.tpHit ?? 1);
     const lock = lims[0] + dir * BE_PIPS * pip;
     let be = hit >= 2 ? tps[hit - 2] : lock;
@@ -155,10 +160,11 @@ const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day:
 
 /** source: "lux" = the OB Touch & Go script (TradingView History), "flux" = the Flux OB script (keys "FLUX|..."),
  *  "bounce" = the Bounce Back OB script (keys "BOUNCE|...", its own strategy: only the H1 ADX / trend pots P1-P3). */
-export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" }) {
-  const flux = source === "flux", bounce = source === "bounce", noLive = source !== "lux";
-  const NAME = flux ? "Flux OB History" : bounce ? "Bounce Back History" : "TradingView History";
-  const [pot, setPot] = useState<"all" | "P1" | "P2" | "P3">("all");
+export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" | "bsched" }) {
+  // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
+  const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = source !== "lux";
+  const NAME = flux ? "Flux OB History" : sched ? "Bounce Schedule History" : bounce ? "Bounce Back History" : "TradingView History";
+  const [pot, setPot] = useState<"all" | "P1" | "P2" | "P3" | "P4">("all");
   const [trades, setTrades] = useState<TvTrade[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -171,7 +177,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [session, setSession] = useState<"all" | Session>("all");
   const [market, setMarket] = useState<"all" | "bullish" | "bearish" | "ranging">("all");
   // result filter: "sl" = every trade that ended on its SL (FAIL + WORKED then SL)
-  const [res, setRes] = useState<"all" | "target" | "be" | "sl">("all");
+  const [res, setRes] = useState<"all" | "target" | "be" | "sl" | "closed">("all");
   const [trendF, setTrendF] = useState<"all" | "with" | "against">("all");
   const [live, setLive] = useState<Map<string, LiveTrade[]>>(new Map());
 
@@ -186,7 +192,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       let loadError: unknown = null;
       for (let off = 0; off < 20000; off += 1000) {
         const base = supabase.from("tv_trades").select("*").gte("closed_at", from);
-        const res = await (flux ? base.like("key", "FLUX|%") : bounce ? base.like("key", "BOUNCE|%") : base.not("key", "like", "FLUX|%").not("key", "like", "BOUNCE|%")).order("closed_at", { ascending: false }).range(off, off + 999);
+        const res = await (flux ? base.like("key", "FLUX|%") : bounce ? base.like("key", sched ? "BSCHED|%" : "BOUNCE|%") : base.not("key", "like", "FLUX|%").not("key", "like", "BOUNCE|%").not("key", "like", "BSCHED|%")).order("closed_at", { ascending: false }).range(off, off + 999);
         if (res.error) { loadError = res.error; break; }
         data.push(...(res.data ?? []));
         if ((res.data ?? []).length < 1000) break;
@@ -207,16 +213,16 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       setLive(byKey);
       setTrades((data ?? []).map((row) => ({
         key: String(row.key), symbol: String(row.symbol), tf: String(row.tf), side: row.side === "sell" ? "sell" : "buy", closedAt: String(row.closed_at),
-        result: (["target", "be", "worked", "fail"].includes(String(row.result)) ? row.result : "fail") as Result,
+        result: (["target", "be", "worked", "fail", "closed"].includes(String(row.result)) ? row.result : "fail") as Result,
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
-        takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null,
+        takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null, exitPrice: row.exit_price == null ? null : Number(row.exit_price),
       })));
       setLoading(false);
     }
     // show what is stored at once, then pull the newest TradingView alerts from the bridge (a few seconds) and refresh
     load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
     return () => { alive = false; };
-  }, [flux, bounce, noLive]);
+  }, [flux, bounce, sched, noLive]);
 
   const symbols = useMemo(() => [...new Set(trades.map((t) => t.symbol))].sort(), [trades]);
   // every timeframe M1 .. H1 always has its button (also before it has trades), plus any other timeframe that has trades
@@ -299,15 +305,15 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${flux ? "flux" : bounce ? "bounce-back" : "tradingview"}-history-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `${flux ? "flux" : sched ? "bounce-schedule" : bounce ? "bounce-back" : "tradingview"}-history-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
 
   return <main className="dark-theme tv-wide">
     <SiteNav />
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">{flux ? "TRADINGVIEW · FLUX OB" : bounce ? "TRADINGVIEW · BOUNCE BACK OB" : "TRADINGVIEW"}</p>
-      <h1>{flux ? <>Flux OB <span>History</span></> : bounce ? <>Bounce Back <span>History</span></> : <>TradingView <span>History</span></>}</h1><p className="subhead">{bounce ? "Every trade the Bounce Back OB script closed (its own strategy: an order block is traded only in an H1 ADX / trend pot - P1 with trend ADX 25-40, P2 against trend ADX 20-25, P3 against trend ADX above 40; not traded by the EA)." : flux ? "Every trade the OB TouchGo Flux script (Flux Volumized order blocks only, not traded by the EA) closed in the last month." : "Every trade the TradingView OB Touch & Go script closed in the last month."} P/L with the lots below for every chart (M5 and M12 use the M10 lots, M30 and H1 the M20 lots; E1.5 = halfway between E1 and E2; E1 → TP1, E1.5 + E2 → TP2, E2.5 + E3 → TP3, E3.5 + E4 → TP4).</p></div></section>
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">{flux ? "TRADINGVIEW · FLUX OB" : sched ? "TRADINGVIEW · BOUNCE BACK SCHEDULE" : bounce ? "TRADINGVIEW · BOUNCE BACK OB" : "TRADINGVIEW"}</p>
+      <h1>{flux ? <>Flux OB <span>History</span></> : sched ? <>Bounce Schedule <span>History</span></> : bounce ? <>Bounce Back <span>History</span></> : <>TradingView <span>History</span></>}</h1><p className="subhead">{sched ? "Every trade the Bounce Back Schedule script closed (Bounce Back with the session schedule - Asia P1-P4, London P1 P3, New York P1 P2, pause 02:45-04:15 PKT - news pauses, pot P4 and every trade closed at 02:45 PKT; not traded by the EA)." : bounce ? "Every trade the Bounce Back OB script closed (its own strategy: an order block is traded only in an H1 ADX / trend pot - P1 with trend ADX 25-40, P2 against trend ADX 20-25, P3 against trend ADX above 40; not traded by the EA)." : flux ? "Every trade the OB TouchGo Flux script (Flux Volumized order blocks only, not traded by the EA) closed in the last month." : "Every trade the TradingView OB Touch & Go script closed in the last month."} P/L with the lots below for every chart (M5 and M12 use the M10 lots, M30 and H1 the M20 lots; E1.5 = halfway between E1 and E2; E1 → TP1, E1.5 + E2 → TP2, E2.5 + E3 → TP3, E3.5 + E4 → TP4).</p></div></section>
 
     <section className="table-card tv-lots-card" aria-label="Lots per chart">
       <div className="table-wrap"><table className="tv-lots"><thead><tr><th></th>{LEVELS.map((l) => <th key={l}>{l}</th>)}<th>Total</th></tr></thead>
@@ -334,13 +340,13 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         {(["all", "bullish", "bearish", "ranging"] as const).map((v) => <button key={v} type="button" className={market === v ? "active" : ""} aria-pressed={market === v} onClick={() => setMarket(v)}>{v === "all" ? "All" : v[0].toUpperCase() + v.slice(1)}</button>)}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Result</legend><div className="time-filter-buttons">
-        {([["all", "All"], ["target", "Target"], ["be", "BE after TP"], ["sl", "SL hit"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
+        {([["all", "All"], ["target", "Target"], ["be", "BE after TP"], ["sl", "SL hit"], ...(sched ? [["closed", "Closed 02:45"] as const] : [])] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Trend</legend><div className="time-filter-buttons">
         {([["all", "All"], ["with", "With trend"], ["against", "Against trend"]] as const).map(([v, label]) => <button key={v} type="button" className={trendF === v ? "active" : ""} aria-pressed={trendF === v} onClick={() => setTrendF(v)}>{label}</button>)}
       </div></fieldset>
       {bounce && <fieldset className="time-filter"><legend>ADX pot</legend><div className="time-filter-buttons">
-        {([["all", "All"], ["P1", "P1 with trend"], ["P2", "P2 fade weak"], ["P3", "P3 exhaustion"]] as const).map(([v, label]) => <button key={v} type="button" className={pot === v ? "active" : ""} aria-pressed={pot === v} onClick={() => setPot(v)}>{label}</button>)}
+        {([["all", "All"], ["P1", "P1 with trend"], ["P2", "P2 fade weak"], ["P3", "P3 exhaustion"], ...(sched ? [["P4", "P4 weak trend"] as const] : [])] as const).map(([v, label]) => <button key={v} type="button" className={pot === v ? "active" : ""} aria-pressed={pot === v} onClick={() => setPot(v)}>{label}</button>)}
       </div></fieldset>}
     </section>
 

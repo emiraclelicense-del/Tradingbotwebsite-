@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
+import { StrategyBox } from "../strategy-info";
 import { supabase } from "../supabase";
 
 type Result = "target" | "be" | "worked" | "fail" | "closed";
@@ -314,6 +315,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">{flux ? "TRADINGVIEW · FLUX OB" : sched ? "TRADINGVIEW · BOUNCE BACK SCHEDULE" : bounce ? "TRADINGVIEW · BOUNCE BACK OB" : "TRADINGVIEW"}</p>
       <h1>{flux ? <>Flux OB <span>History</span></> : sched ? <>Bounce Schedule <span>History</span></> : bounce ? <>Bounce Back <span>History</span></> : <>TradingView <span>History</span></>}</h1><p className="subhead">{sched ? "Every trade the Bounce Back Schedule script closed (Bounce Back with the session schedule - Asia P1-P4, London P1 P3, New York P1 P2, pause 02:45-04:15 PKT - news pauses, pot P4 and every trade closed at 02:45 PKT; not traded by the EA)." : bounce ? "Every trade the Bounce Back OB script closed (its own strategy: an order block is traded only in an H1 ADX / trend pot - P1 with trend ADX 25-40, P2 against trend ADX 20-25, P3 against trend ADX above 40; not traded by the EA)." : flux ? "Every trade the OB TouchGo Flux script (Flux Volumized order blocks only, not traded by the EA) closed in the last month." : "Every trade the TradingView OB Touch & Go script closed in the last month."} P/L with the lots below for every chart (M5 and M12 use the M10 lots, M30 and H1 the M20 lots; E1.5 = halfway between E1 and E2; E1 → TP1, E1.5 + E2 → TP2, E2.5 + E3 → TP3, E3.5 + E4 → TP4).</p></div></section>
+
+    {!flux && <StrategyBox k={sched ? "bsched" : bounce ? "bounce" : "lux"} />}
 
     <section className="table-card tv-lots-card" aria-label="Lots per chart">
       <div className="table-wrap"><table className="tv-lots"><thead><tr><th></th>{LEVELS.map((l) => <th key={l}>{l}</th>)}<th>Total</th></tr></thead>

@@ -132,3 +132,18 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 
 .tv-table .tv-pot{color:#c9a7ff}
 .tv-table .tv-pot-skip{color:#8d9a98}
+
+/* strategy explanations: "How this strategy works" box + /strategies page */
+.tv-strategy{margin-bottom:18px;padding:14px 18px}
+.tv-strategy summary{cursor:pointer;color:#b7c3c0;font-size:14px;line-height:1.5}
+.tv-strategy summary b{color:#70f1bb;margin-right:4px}
+.tv-strategy summary a,.tv-strategy-link{color:#8fb7ff;margin-left:8px;font-size:13px}
+.tv-strategy-body{padding-top:10px}
+.tv-strategy-body h3{font-size:15px;margin:14px 0 6px}
+.tv-strategy ul,.tv-strategy-card ul{margin:0;padding-left:20px;color:#c4d0cd;font-size:14px;line-height:1.6}
+.tv-strategy-traded{color:#e6c36a;font-size:13px;margin:0 0 8px}
+.tv-strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:14px;margin:18px 0}
+.tv-strategy-card{padding:20px}
+.tv-strategy-card h2{font-size:19px;margin-bottom:6px}
+.tv-compare td{white-space:normal!important;min-width:0!important;vertical-align:top;color:#c4d0cd}
+.tv-compare th a{color:#70f1bb}

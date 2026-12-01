@@ -1,0 +1,76 @@
+// How each TradingView strategy trades - shown on its history tab ("How this strategy works") and on /strategies.
+
+export type StrategyKey = "lux" | "bounce" | "bsched";
+
+type StrategyInfo = { name: string; script: string; tab: string; href: string; traded: string; summary: string; rules: string[] };
+
+// shared by all three: the order block engine
+export const COMMON_RULES = [
+  "Order block: the fresh LuxAlgo internal order block nearest to price.",
+  "Entries: 4 limit orders inside the order block - E1 at its near edge, E4 at its far edge (E2, E3 in between).",
+  "Stop loss: beyond the order block with an ATR buffer (M20 / M30: 30 pips further).",
+  "Take profit: M1-M9 TP1 = E1 + 50 pips, TP2 = E1 + 80 pips (TP2 closes the setup); M10 and higher TP1-TP4 (at most 80 / 90 pips per step).",
+  "After TP1: the unfilled limits are cancelled and the SL moves to the entry + 10 pips; after TP2 the SL follows one TP behind.",
+  "Alerts go out the moment a level is hit (live, mid-candle); every closed trade comes to this website with its trend, market, ADX, max move and after-SL move.",
+];
+
+export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
+  lux: {
+    name: "OB Touch & Go",
+    script: "new.pine",
+    tab: "TradingView History",
+    href: "/tv-history",
+    traded: "Traded live by the GOLD EA v1.76 (M10 Live.063, M15 Live.066, M20 Live.065).",
+    summary: "Every fresh order block gets its limits - no trend, ADX or session filter.",
+    rules: [
+      "Every order block is traded, 24 hours, every market condition.",
+      "A closer new order block replaces a waiting (unfilled) setup; a filled setup runs until its target, BE or SL.",
+    ],
+  },
+  bounce: {
+    name: "Bounce Back",
+    script: "bounceback.pine",
+    tab: "Bounce Back",
+    href: "/bounce-history",
+    traded: "Not on the live accounts - only the Bounce Back EA (demo, magic 9966) trades it.",
+    summary: "Touch & Go, but only order blocks in an H1 ADX / trend pot.",
+    rules: [
+      "Pot from the last closed H1 candle: ADX(14) and EMA 50 vs EMA 200 (with trend = order block side same as the EMA trend).",
+      "P1: with trend, ADX 25-40 (healthy trend).",
+      "P2: against trend, ADX 20-25 (fade a weak trend).",
+      "P3: against trend, ADX above 40 (exhaustion fade).",
+      "Skipped: ADX below 20 (ranging), with trend ADX 20-25 or above 40, against trend ADX 25-40.",
+      "When the pot closes, unfilled limits are cancelled; the order block gets them again when its pot opens. A filled trade is never closed by the filter.",
+    ],
+  },
+  bsched: {
+    name: "Bounce Back Schedule",
+    script: "bouncebackSchedule.pine",
+    tab: "Bounce Schedule",
+    href: "/schedule-history",
+    traded: "Not traded by any EA yet. A Strategy Tester version (bouncebackScheduleStrategy.pine) is there for backtests.",
+    summary: "Bounce Back with a session schedule, news pauses, pot P4 and no positions overnight.",
+    rules: [
+      "Pots P1-P3 as Bounce Back, plus P4: with trend, ADX 20-25, M5-M30 charts only.",
+      "Asia 04:15-12:00 PKT: P1 P2 P3 P4. London 12:00-18:00: P1 P3. New York 18:00-02:45: P1 P2. Pause 02:45-04:15: none (PKT winter - runs on New York time, so it moves 1 hour earlier in US summer time).",
+      "Monday starts 05:00 PKT, Tuesday-Friday 04:15 PKT. 02:45 PKT every day: all pending limits cancelled and a running trade closed at market (Closed 02:45) - no positions overnight or over the weekend.",
+      "News pauses (no new entries, a running trade keeps its SL / TP): 60 min before to 30 min after FOMC, CPI and NFP (NFP automatic; FOMC / CPI from the list in the script inputs), and 30 min after a price shock (one M1 candle more than 8x the average M1 range of the last 4 hours and more than 8 pips).",
+      "A pending setup whose pot, session or news window closes is cancelled; the order block can get its limits again later.",
+    ],
+  },
+};
+
+/** The rules of one strategy, folded ("How this strategy works"). */
+export function StrategyBox({ k }: { k: StrategyKey }) {
+  const s = STRATEGIES[k];
+  return <details className="table-card tv-strategy">
+    <summary><b>How this strategy works</b> - {s.name}: {s.summary} <a href="/strategies">Compare all strategies</a></summary>
+    <div className="tv-strategy-body">
+      <p className="tv-strategy-traded">{s.traded} TradingView script: <code>{s.script}</code>.</p>
+      <h3>{s.name}</h3>
+      <ul>{s.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+      <h3>Same in every strategy</h3>
+      <ul>{COMMON_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
+    </div>
+  </details>;
+}

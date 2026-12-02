@@ -84,12 +84,25 @@ async function sync() {
   // The first Flux script version (26 Nov) sent its history WITHOUT "src":"flux": an item without src that is
   // exactly the same as an item of a Flux history (same chart) is that Flux trade, not a LuxAlgo one -> skipped.
   const fluxItems = new Set<string>();
+  // Bounce Schedule: only the NEWEST history of each chart counts (the alert re-created with new rules re-sends 31 days);
+  // older history alerts and live closes from before it are ignored, so trades the new rules skip do not come back.
+  const schedHist = new Map<string, number[]>();
   for (const line of text.split("\n")) {
     try {
       const env = JSON.parse(line), a = env.event === "message" && env.message ? JSON.parse(env.message) : null;
       if (a && a.src === "flux" && a.event === "history" && typeof a.trades === "string" && typeof a.tf === "string")
         for (const item of a.trades.split(";")) fluxItems.add(`${a.tf}|${item}`);
+      if (a && a.src === "bsched" && a.event === "history" && typeof a.tf === "string" && typeof env.time === "number")
+        schedHist.set(a.tf, [...(schedHist.get(a.tf) ?? []), env.time]);
     } catch { /* not JSON */ }
+  }
+  // start of the newest history run per chart: its alerts follow each other one candle apart (gap up to 2 candles + 2 min)
+  const schedFrom = new Map<string, number>();
+  for (const [tf, times] of schedHist) {
+    const t = [...times].sort((x, y) => x - y), gap = (/^\d+$/.test(tf) ? Number(tf) * 60 : 3600) * 2 + 120;
+    let i = t.length - 1;
+    while (i > 0 && t[i] - t[i - 1] <= gap) i--;
+    schedFrom.set(tf, t[i]);
   }
 
   const rows = new Map<string, Row>();
@@ -115,6 +128,8 @@ async function sync() {
     // live alerts: Bounce Back by its id ("_adx") or "src":"bounce"
     const lpre = flux ? "FLUX|" : id?.[1] === "bs" || a.src === "bsched" ? "BSCHED|" : id?.[1] === "adx" || a.src === "bounce" ? "BOUNCE|" : "";
 
+    const oldSched = a.src === "bsched" && typeof env.time === "number" && schedFrom.has(tf) && env.time < schedFrom.get(tf)!;
+    if (oldSched && (a.event === "history" || a.event === "close" || a.event === "result")) continue;
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;

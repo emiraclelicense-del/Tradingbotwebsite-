@@ -141,8 +141,8 @@ const LIVE_RESULT: Record<string, string> = { tp: "TP", sl: "SL", be: "BE", open
 //   New York 13:00-22:00 GMT = 6 PM-3 AM Pakistan (US summer time, mid-March .. early November: 5 PM-2 AM)
 //   London   08:00 GMT (UK summer time 07:00) until New York opens = 1 PM-6 PM Pakistan
 //   Asian    the rest (after New York closes until London opens)
-type Session = "asian" | "london" | "newyork";
-const SESSION_LABELS: Record<Session, string> = { asian: "Asian", london: "London", newyork: "New York" };
+type Session = "asian" | "london" | "newyork" | "pause";
+const SESSION_LABELS: Record<Session, string> = { asian: "Asian", london: "London", newyork: "New York", pause: "Pause" };
 const nthSunday = (y: number, m: number, from: number) => { const d = new Date(Date.UTC(y, m, from)); d.setUTCDate(from + ((7 - d.getUTCDay()) % 7)); return d; };
 const lastSunday = (y: number, m: number) => { const d = new Date(Date.UTC(y, m + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d; };
 // US: 2nd Sunday of March 07:00 GMT .. 1st Sunday of November 06:00 GMT; UK: last Sunday of March .. last Sunday of October, 01:00 GMT
@@ -155,6 +155,18 @@ const sessionOf = (iso: string): Session => {
 };
 const pkt = (gmt: number) => { const h = ((gmt + 5) % 24 + 24) % 24; return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
 const sessionRange = (v: Session) => { const s = sessionHours(new Date()); return v === "newyork" ? `${pkt(s.ny)}–${pkt(s.nyEnd)}` : v === "london" ? `${pkt(s.london)}–${pkt(s.ny)}` : `${pkt(s.nyEnd)}–${pkt(s.london)}`; };
+// Bounce Schedule: the sessions of its own schedule, on New York time (PKT winter): Asia 04:15-12:00, London 12:00-18:00,
+// New York 18:00-02:45, pause 02:45-04:15 (Monday until 05:00, weekend) - New York 18:15-02:00 / 02:00-08:00 / 08:00-16:45
+const nyLocal = (d: Date) => new Date(d.getTime() - (usSummer(d) ? 4 : 5) * 3600000);
+const schedSessionOf = (iso: string): Session => {
+  const ny = nyLocal(new Date(iso)), m = ny.getUTCHours() * 60 + ny.getUTCMinutes(), wd = ny.getUTCDay();
+  const eve = (wd === 0 && m >= 19 * 60) || (wd >= 1 && wd <= 4 && m >= 18 * 60 + 15), day = wd >= 1 && wd <= 5 && m < 16 * 60 + 45;
+  return eve ? "asian" : !day ? "pause" : m < 120 ? "asian" : m < 480 ? "london" : "newyork";
+};
+// New York minutes -> "4:15 AM" Pakistan time (today's US summer / winter time)
+const nyToPkt = (nyMin: number) => { const off = usSummer(new Date()) ? 4 : 5, t = ((nyMin + (off + 5) * 60) % 1440 + 1440) % 1440, h = Math.floor(t / 60), mm = t % 60;
+  return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
+const schedRange = (v: Session) => v === "asian" ? `${nyToPkt(18 * 60 + 15)}–${nyToPkt(120)}` : v === "london" ? `${nyToPkt(120)}–${nyToPkt(480)}` : v === "newyork" ? `${nyToPkt(480)}–${nyToPkt(16 * 60 + 45)}` : `${nyToPkt(16 * 60 + 45)}–${nyToPkt(18 * 60 + 15)}`;
 // the OB id in the key is the start time of the order block candle (ms)
 const obTimeIso = (key: string) => { const v = Number(key.split("|").pop()); return Number.isFinite(v) && v > 1e12 ? new Date(v).toISOString() : null; };
 const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }) + " PKT";
@@ -164,6 +176,9 @@ const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day:
 export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" | "bsched" }) {
   // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
   const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = source !== "lux";
+  // session of a trade: Bounce Schedule = its own schedule, by the OPEN time (the schedule gates entries); others = by the close
+  const sessOfT = (t: TvTrade): Session => (sched ? schedSessionOf(t.openedAt ?? t.closedAt) : sessionOf(t.closedAt));
+  const rangeOf = (v: Session) => (sched ? schedRange(v) : sessionRange(v));
   const NAME = flux ? "Flux OB History" : sched ? "Bounce Schedule History" : bounce ? "Bounce Back History" : "TradingView History";
   const [pot, setPot] = useState<"all" | "P1" | "P2" | "P3" | "P4">("all");
   const [trades, setTrades] = useState<TvTrade[]>([]);
@@ -232,7 +247,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
       : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
-    return trades.filter((t) => (symbol === "all" || t.symbol === symbol) && (tf === "all" || t.tf === tf) && (session === "all" || sessionOf(t.closedAt) === session) && (market === "all" || t.market === market) && (res === "all" || (res === "sl" ? t.result === "fail" || t.result === "worked" : t.result === res)) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to);
+    return trades.filter((t) => (symbol === "all" || t.symbol === symbol) && (tf === "all" || t.tf === tf) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (res === "all" || (res === "sl" ? t.result === "fail" || t.result === "worked" : t.result === res)) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to);
   }, [trades, symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
   // back to page 1 whenever the filters change
   useEffect(() => { setPage(0); }, [symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
@@ -290,7 +305,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       const n = filledOf(t), m = moneyOf.get(t.key), mv = maxMove(t), ag = against(t, n), lv = liveOf(t);
       const trend = t.trend ?? (/against/i.test(lv.find((l) => l.trend)?.trend ?? "") ? "against" : lv.some((l) => l.trend) ? "with" : "");
       const ob = obTimeIso(t.key);
-      const row = ws.addRow([closedText(t.closedAt).replace(" PKT", ""), t.openedAt ? closedText(t.openedAt).replace(" PKT", "") : "", ob ? closedText(ob).replace(" PKT", "") : "", t.symbol, tfLabel(t.tf), SESSION_LABELS[sessionOf(t.closedAt)], t.side.toUpperCase(), RESULT_LABELS[t.result], trend, t.market ?? "", t.adx ?? "",
+      const row = ws.addRow([closedText(t.closedAt).replace(" PKT", ""), t.openedAt ? closedText(t.openedAt).replace(" PKT", "") : "", ob ? closedText(ob).replace(" PKT", "") : "", t.symbol, tfLabel(t.tf), SESSION_LABELS[sessOfT(t)], t.side.toUpperCase(), RESULT_LABELS[t.result], trend, t.market ?? "", t.adx ?? "",
         slotsText(slotsOf(t, n)), num(t.limits[0]), num(t.limits[1]), num(t.limits[2]), num(t.limits[3]), num(t.stopLoss), t.takeProfit, t.tpHit ?? "",
         m?.pl == null ? "" : Math.round(m.pl * 100) / 100, lv.length ? Math.round(lv.reduce((sum, l) => sum + (l.usd ?? 0), 0) * 100) / 100 : "",
         mv?.pips ?? "", mv ? `E${mv.lvl}` : "", mv ? Number(priceText(t.symbol, mv.price)) : "", mv ? Math.round(mv.usd * 100) / 100 : "",
@@ -337,7 +352,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         {days === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label></span>}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Session</legend><div className="time-filter-buttons">
-        {(["all", "asian", "london", "newyork"] as const).map((v) => <button key={v} type="button" className={session === v ? "active" : ""} aria-pressed={session === v} onClick={() => setSession(v)} title={v === "all" ? undefined : `${SESSION_LABELS[v]}: ${sessionRange(v)} Pakistan time`}>{v === "all" ? "All" : <>{SESSION_LABELS[v]}<span className="tv-range">{sessionRange(v)}</span></>}</button>)}
+        {(["all", "asian", "london", "newyork"] as const).map((v) => <button key={v} type="button" className={session === v ? "active" : ""} aria-pressed={session === v} onClick={() => setSession(v)} title={v === "all" ? undefined : `${SESSION_LABELS[v]}: ${rangeOf(v)} Pakistan time`}>{v === "all" ? "All" : <>{SESSION_LABELS[v]}<span className="tv-range">{rangeOf(v)}</span></>}</button>)}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Market</legend><div className="time-filter-buttons">
         {(["all", "bullish", "bearish", "ranging"] as const).map((v) => <button key={v} type="button" className={market === v ? "active" : ""} aria-pressed={market === v} onClick={() => setMarket(v)}>{v === "all" ? "All" : v[0].toUpperCase() + v.slice(1)}</button>)}
@@ -374,7 +389,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
           const trend = t.trend ?? (/against/i.test(lv.find((l) => l.trend)?.trend ?? "") ? "against" : lv.some((l) => l.trend) ? "with" : null);
           const lvUsd = lv.reduce((sum, l) => sum + (l.usd ?? 0), 0);
           return <tr key={t.key}>
-            <td><b>{closedText(t.closedAt)}</b>{t.openedAt && <span className="entry-sub tv-opened">Opened: {closedText(t.openedAt)}</span>}{obTimeIso(t.key) && <span className="entry-sub tv-obtime">OB: {closedText(obTimeIso(t.key)!)}</span>}<span className="entry-sub">{t.symbol} · {tfLabel(t.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(t.closedAt)]} session</span></td>
+            <td><b>{closedText(t.closedAt)}</b>{t.openedAt && <span className="entry-sub tv-opened">Opened: {closedText(t.openedAt)}</span>}{obTimeIso(t.key) && <span className="entry-sub tv-obtime">OB: {closedText(obTimeIso(t.key)!)}</span>}<span className="entry-sub">{t.symbol} · {tfLabel(t.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessOfT(t)]} session</span></td>
             <td><span className={`pill ${t.side === "buy" ? "gain" : "loss"}`}>{t.side === "buy" ? "BUY" : "SELL"}</span><span className="cell-stack"><span className={`pill ${RESULT_TONE[t.result]}`}>{RESULT_LABELS[t.result]}</span></span>{trend && <span className={`entry-sub ${trend === "with" ? "positive" : "negative"}`}>{trend === "with" ? "With trend" : "Against trend"}</span>}{t.market && <span className={`entry-sub tv-mkt-${t.market}`}>{t.market === "bullish" ? "Bullish market" : t.market === "bearish" ? "Bearish market" : "Ranging market"}{t.adx != null && ` · ADX ${t.adx.toFixed(1)}`}</span>}{t.pot && <span className={`entry-sub tv-pot tv-pot-${t.pot.toLowerCase()}`}>{t.pot === "P1" ? "P1 · with trend" : t.pot === "P2" ? "P2 · fade weak trend" : t.pot === "P3" ? "P3 · exhaustion fade" : "Skip pot"}</span>}</td>
             <td className="tv-levels">{(() => { const k = slotsOf(t, n), lims = t.limits.map(Number), lots = lotsOf(t.tf); return <><span className="pill tv-active">{slotsText(k)} active</span>
               {LEVELS.map((l, i) => { const p = slotPrice(lims, i); return Number.isFinite(p) && lots[i] > 0 ? <span key={l} className={`entry-sub ${i < k ? "tv-lvl-on" : "tv-lvl-off"}`}>{i < k ? "✓" : "·"} {l} {priceText(t.symbol, p)} <span className="tv-from">{lotText(lots[i])}</span></span> : null; })}</>; })()}

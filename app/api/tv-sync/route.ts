@@ -150,7 +150,7 @@ async function sync() {
       const limits = Array.isArray(a.limits) ? a.limits.filter((v): v is number => typeof v === "number") : [];
       const tps = Array.isArray(a.tp) ? a.tp.filter((v): v is number => typeof v === "number") : [];
       const runs = msg.includes("RUNS ") ? msg.slice(msg.indexOf("RUNS ") + 5).trim() : null;
-      rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: a.side, closed_at: new Date(candleOpen(tf, env.time, /\(LIVE\)/i.test(msg)) * 1000).toISOString(), result: closeResult(msg),
+      rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: a.side, closed_at: unixIso(/CLOSED (\d{9,11})/.exec(msg)?.[1]) ?? new Date(candleOpen(tf, env.time, /\(LIVE\)/i.test(msg)) * 1000).toISOString(), result: closeResult(msg),
         best_run: null, runs, entry: limits.length ? limits.join(", ") : null, stop_loss: firstSl.get(k) ?? fmt(a.sl), take_profit: tps.length ? tps.join(" / ") : null,
         tp_hit: /TARGET/i.test(msg) ? tps.length : Number(/AFTER TP(\d+)/i.exec(msg)?.[1] ?? 0), filled: typeof a.filled === "number" ? a.filled : null, max_move: null, max_against: num(/AGAINST E\d+ ([\d.]+)p/i.exec(msg)?.[1]), trend: trendOf(/TREND (WITH|AGAINST)/i.exec(msg)?.[1]), market: marketOf(/MARKET (BULLISH|BEARISH|RANGING)/i.exec(msg)?.[1]), adx: num(/ADX ([\d.]+)/i.exec(msg)?.[1]), opened_at: unixIso(/OPENED (\d+)/i.exec(msg)?.[1]), exit_price: num(/EXIT ([\d.]+)/i.exec(msg)?.[1]), pot: lpre === "BOUNCE|" || lpre === "BSCHED|" ? potOf(a.pot) ?? potOf(/POT (P[123]|SKIP)/i.exec(msg)?.[1]) : null, from_history: false }));
     }
@@ -173,7 +173,8 @@ async function sync() {
   for (const [k, t] of firstFill) { const r = rows.get(k); if (r && !r.opened_at) rows.set(k, { ...r, opened_at: new Date(t * 1000).toISOString() }); }
   for (const [k, v] of postSl) { const r = rows.get(k); if (r) rows.set(k, { ...r, after_sl: r.after_sl ?? v.after_sl, after_sl_result: r.after_sl_result ?? v.after_sl_result }); }
   const list = [...rows.values()].map((r) => {
-    const out: Record<string, unknown> = { ...r };
+    // a trade never closes before it opened (a live close / result can carry the candle open time)
+    const out: Record<string, unknown> = { ...r, ...(r.opened_at && r.opened_at > r.closed_at ? { closed_at: r.opened_at } : {}) };
     for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price"]) if (!extra.includes(c)) delete out[c];
     return out;
   });

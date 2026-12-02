@@ -8,7 +8,7 @@ const ORDER: StrategyKey[] = ["lux", "bounce", "bsched"];
 
 // one row of the comparison: label + the value of each strategy
 const ROWS: [string, string, string, string][] = [
-  ["Order blocks traded", "Every fresh order block", "Only in a pot: P1, P2, P3", "P1, P2, P3 + P4 (with trend, ADX 20-25, M5-M30)"],
+  ["Order blocks traded", "Every fresh order block", "Only in a pot: P1, P2, P3", "P1 (with trend ADX 26-40), P2 (against ADX 21-25), P3 (against ADX 40+), P4 (with trend ADX 20-25, M5-M30)"],
   ["Sessions", "24 hours", "24 hours", "Asia P1-P4 · London P1 P3 · New York P1 P2 · pause 02:45-04:15 PKT"],
   ["News", "No pause", "No pause", "No new entries 60 min before - 30 min after FOMC / CPI / NFP and 30 min after a price shock"],
   ["Overnight / weekend", "Trades run until TP / BE / SL", "Trades run until TP / BE / SL", "Everything closed at 02:45 PKT (Closed 02:45)"],

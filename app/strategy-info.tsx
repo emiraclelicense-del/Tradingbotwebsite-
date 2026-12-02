@@ -51,7 +51,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
     traded: "Not traded by any EA yet. A Strategy Tester version (bouncebackScheduleStrategy.pine) is there for backtests.",
     summary: "Bounce Back with a session schedule, news pauses, pot P4 and no positions overnight.",
     rules: [
-      "Pots P1-P3 as Bounce Back, plus P4: with trend, ADX 20-25, M5-M30 charts only.",
+      "Pots: P1 with trend ADX 26-40, P2 against trend ADX 21-25, P3 against trend ADX above 40, P4 with trend ADX 20-25 (M5-M30 charts only). ADX from the last closed H1 candle; the pot is checked again right before a fill, so a setup whose pot closed never fills.",
       "Asia 04:15-12:00 PKT: P1 P2 P3 P4. London 12:00-18:00: P1 P3. New York 18:00-02:45: P1 P2. Pause 02:45-04:15: none (PKT winter - runs on New York time, so it moves 1 hour earlier in US summer time).",
       "Monday starts 05:00 PKT, Tuesday-Friday 04:15 PKT. 02:45 PKT every day: all pending limits cancelled and a running trade closed at market (Closed 02:45) - no positions overnight or over the weekend.",
       "News pauses (no new entries, a running trade keeps its SL / TP): 60 min before to 30 min after FOMC, CPI and NFP (NFP automatic; FOMC / CPI from the list in the script inputs), and 30 min after a price shock (one M1 candle more than 8x the average M1 range of the last 4 hours and more than 8 pips).",

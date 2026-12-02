@@ -86,23 +86,27 @@ async function sync() {
   const fluxItems = new Set<string>();
   // Bounce Schedule: only the NEWEST history of each chart counts (the alert re-created with new rules re-sends 31 days);
   // older history alerts and live closes from before it are ignored, so trades the new rules skip do not come back.
-  const schedHist = new Map<string, number[]>();
+  const schedHist = new Map<string, { t: number; first: number; last: number; body: string }[]>();
   for (const line of text.split("\n")) {
     try {
       const env = JSON.parse(line), a = env.event === "message" && env.message ? JSON.parse(env.message) : null;
       if (a && a.src === "flux" && a.event === "history" && typeof a.trades === "string" && typeof a.tf === "string")
         for (const item of a.trades.split(";")) fluxItems.add(`${a.tf}|${item}`);
-      if (a && a.src === "bsched" && a.event === "history" && typeof a.tf === "string" && typeof env.time === "number")
-        schedHist.set(a.tf, [...(schedHist.get(a.tf) ?? []), env.time]);
+      if (a && a.src === "bsched" && a.event === "history" && typeof a.tf === "string" && typeof a.trades === "string" && typeof env.time === "number") {
+        const ts = a.trades.split(";").map((it: string) => Number(it.split("|")[0])).filter((v: number) => Number.isFinite(v));
+        if (ts.length) schedHist.set(a.tf, [...(schedHist.get(a.tf) ?? []), { t: env.time, first: Math.min(...ts), last: Math.max(...ts), body: a.trades }]);
+      }
     } catch { /* not JSON */ }
   }
-  // start of the newest history run per chart: its alerts follow each other one candle apart (gap up to 2 candles + 2 min)
+  // start of the newest history run per chart: inside one run every batch continues after the previous one (newer trades);
+  // a new run (alert created / restarted) starts again from the oldest trades. The same batch sent twice at once (two alerts) counts once.
   const schedFrom = new Map<string, number>();
-  for (const [tf, times] of schedHist) {
-    const t = [...times].sort((x, y) => x - y), gap = (/^\d+$/.test(tf) ? Number(tf) * 60 : 3600) * 2 + 120;
-    let i = t.length - 1;
-    while (i > 0 && t[i] - t[i - 1] <= gap) i--;
-    schedFrom.set(tf, t[i]);
+  for (const [tf, list] of schedHist) {
+    const h: typeof list = [];
+    for (const x of [...list].sort((p, q) => p.t - q.t)) { const p = h[h.length - 1]; if (!p || p.body !== x.body || x.t - p.t > 60) h.push(x); }
+    let i = h.length - 1;
+    while (i > 0 && h[i].first > h[i - 1].last) i--;
+    schedFrom.set(tf, h[i].t);
   }
 
   const rows = new Map<string, Row>();
@@ -129,7 +133,7 @@ async function sync() {
     const lpre = flux ? "FLUX|" : id?.[1] === "bs" || a.src === "bsched" ? "BSCHED|" : id?.[1] === "adx" || a.src === "bounce" ? "BOUNCE|" : "";
 
     const oldSched = a.src === "bsched" && typeof env.time === "number" && schedFrom.has(tf) && env.time < schedFrom.get(tf)!;
-    if (oldSched && (a.event === "history" || a.event === "close" || a.event === "result")) continue;
+    if (oldSched) continue;
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;

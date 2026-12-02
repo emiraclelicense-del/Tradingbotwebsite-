@@ -168,6 +168,9 @@ const nyToPkt = (nyMin: number) => { const off = usSummer(new Date()) ? 4 : 5, t
   return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
 const schedRange = (v: Session) => v === "asian" ? `${nyToPkt(18 * 60 + 15)}–${nyToPkt(120)}` : v === "london" ? `${nyToPkt(120)}–${nyToPkt(480)}` : v === "newyork" ? `${nyToPkt(480)}–${nyToPkt(16 * 60 + 45)}` : `${nyToPkt(16 * 60 + 45)}–${nyToPkt(18 * 60 + 15)}`;
 // the OB id in the key is the start time of the order block candle (ms)
+/** Zone id: symbol, chart, side and the OB start time (unix ms - the number in the alert "id", e.g. 1796195040000_bs).
+ *  The same order block gets the same id in every tab, so trades of the three strategies can be matched 1:1. */
+const zoneId = (t: { key: string; symbol: string; tf: string; side: string }) => `${t.symbol}-${tfLabel(t.tf)}-${t.side.toUpperCase()}-${t.key.split("|").pop()}`;
 const obTimeIso = (key: string) => { const v = Number(key.split("|").pop()); return Number.isFinite(v) && v > 1e12 ? new Date(v).toISOString() : null; };
 const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }) + " PKT";
 
@@ -299,7 +302,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       ["Closed (PKT)", 18], ["Opened - E1 filled (PKT)", 18], ["OB time (PKT)", 18], ["Symbol", 9], ["Chart", 7], ["Session", 10], ["Side", 6], ["Result", 15], ["Trend", 9], ["Market", 9], ["H1 ADX", 8],
       ["Levels filled", 11], ["E1", 10], ["E2", 10], ["E3", 10], ["E4", 10], ["SL", 10], ["Take profit", 34], ["TPs hit", 7],
       ["P/L (USD, lots per chart)", 14], ["Live account P/L (USD)", 14], ["Max move (pips)", 11], ["Max move from", 9], ["Max move price", 12], ["Max move profit (USD)", 14],
-      ["Max against (pips)", 11], ["Max against price", 12], ["After SL beyond E4 (pips)", 13], ["After SL: TP1 reached", 12], ["Max profit before SL (USD)", 15], ["Runs", 48], ...(bounce ? [["ADX pot", 8]] : []),
+      ["Max against (pips)", 11], ["Max against price", 12], ["After SL beyond E4 (pips)", 13], ["After SL: TP1 reached", 12], ["Max profit before SL (USD)", 15], ["Runs", 48], ...(bounce ? [["ADX pot", 8]] : []), ["Zone ID (same in every tab)", 30],
     ].map(([header, width]) => ({ header: String(header), width: Number(width) }));
     const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : v ?? "");
     for (const t of shown) {
@@ -310,7 +313,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         slotsText(slotsOf(t, n)), num(t.limits[0]), num(t.limits[1]), num(t.limits[2]), num(t.limits[3]), num(t.stopLoss), t.takeProfit, t.tpHit ?? "",
         m?.pl == null ? "" : Math.round(m.pl * 100) / 100, lv.length ? Math.round(lv.reduce((sum, l) => sum + (l.usd ?? 0), 0) * 100) / 100 : "",
         mv?.pips ?? "", mv ? `E${mv.lvl}` : "", mv ? Number(priceText(t.symbol, mv.price)) : "", mv ? Math.round(mv.usd * 100) / 100 : "",
-        ag?.pips ?? "", ag ? Number(priceText(t.symbol, ag.price)) : "", t.afterSlResult === "over" ? "70+" : t.afterSl ?? "", t.afterSlResult === "tp1" ? "yes" : t.afterSlResult === "over" ? "no" : "", m?.peak == null ? "" : Math.round(m.peak * 100) / 100, t.runs, ...(bounce ? [t.pot ?? ""] : [])]);
+        ag?.pips ?? "", ag ? Number(priceText(t.symbol, ag.price)) : "", t.afterSlResult === "over" ? "70+" : t.afterSl ?? "", t.afterSlResult === "tp1" ? "yes" : t.afterSlResult === "over" ? "no" : "", m?.peak == null ? "" : Math.round(m.peak * 100) / 100, t.runs, ...(bounce ? [t.pot ?? ""] : []), zoneId(t)]);
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };
     }

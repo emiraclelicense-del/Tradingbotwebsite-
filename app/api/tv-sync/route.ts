@@ -134,8 +134,8 @@ async function sync() {
 
     const oldSched = a.src === "bsched" && typeof env.time === "number" && schedFrom.has(tf) && env.time < schedFrom.get(tf)!;
     if (oldSched) continue;
-    // Bounce Schedule is traded on M1 .. H1 only: alerts of other charts (2h, 4h, D ...) never reach its tab
-    if (lpre === "BSCHED|" && !(/^\d+$/.test(tf) && Number(tf) >= 1 && Number(tf) <= 60)) continue;
+    // Bounce Schedule is traded on M1 .. D1 only: alerts of other charts (seconds, weekly ...) never reach its tab
+    if (lpre === "BSCHED|" && !((/^\d+$/.test(tf) && Number(tf) >= 1 && Number(tf) <= 1440) || tf === "D" || tf === "1D")) continue;
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;

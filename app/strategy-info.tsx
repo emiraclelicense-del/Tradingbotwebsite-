@@ -55,7 +55,9 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
       "Asia 04:15-12:00 PKT: P1 P2 P3 P4. London 12:00-18:00: P1 P3. New York 18:00-02:45: P1 P2. Pause 02:45-04:15: none (PKT winter - runs on New York time, so it moves 1 hour earlier in US summer time).",
       "Monday starts 05:00 PKT, Tuesday-Friday 04:15 PKT. 02:45 PKT every day: all pending limits cancelled and a running trade closed at market (Closed 02:45) - no positions overnight or over the weekend.",
       "News pauses (no new entries, a running trade keeps its SL / TP): 60 min before to 30 min after FOMC, CPI and NFP (NFP automatic; FOMC / CPI from the list in the script inputs), and 30 min after a price shock (one M1 candle more than 8x the average M1 range of the last 4 hours and more than 8 pips).",
-      "A pending setup whose pot, session or news window closes is cancelled; the order block can get its limits again later.",
+      "A pending setup whose pot, session or news window closes is cancelled. First touch only: an order block is used up at its first E1 touch - if it had no limits then (pot, session, news closed, or another setup running), it is never traded on a later touch and is listed as NOT TRADED with the reason.",
+      "H1 ADX and EMAs always from the last closed H1 candle (it changes once per hour, at the H1 close).",
+      "Logged with every trade / order block: daily ER20 (net move / path of the last 20 daily closes, up to yesterday) and range ratio (yesterday's true range / 20-day average). Quiet choppy day = ER20 0.15 or lower and range ratio below 1.0 - a script setting can stop new entries then (off now).",
     ],
   },
 };

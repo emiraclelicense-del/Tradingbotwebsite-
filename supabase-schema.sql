@@ -105,4 +105,9 @@ alter table public.tv_trades add column if not exists pot text; -- Bounce Back O
 alter table public.tv_trades add column if not exists exit_price numeric; -- Bounce Schedule: exit price of a trade closed at the session end 02:45 PKT
 -- Bounce Schedule: result "closed" = closed at the session end 02:45 PKT
 alter table public.tv_trades drop constraint if exists tv_trades_result_check;
-alter table public.tv_trades add constraint tv_trades_result_check check (result in ('target', 'be', 'worked', 'fail', 'closed'));
+-- Bounce Schedule first-touch rule: result "blocked" = order block NOT traded (its first E1 touch was blocked), with the reason
+alter table public.tv_trades drop constraint if exists tv_trades_result_check;
+alter table public.tv_trades add constraint tv_trades_result_check check (result in ('target', 'be', 'worked', 'fail', 'closed', 'blocked'));
+alter table public.tv_trades add column if not exists reason text;        -- result "blocked": why the first touch was not traded (pot / session / news ...)
+alter table public.tv_trades add column if not exists er20 numeric;       -- daily ER20 (efficiency ratio of the last 20 daily closes, up to yesterday) at the first fill / touch
+alter table public.tv_trades add column if not exists range_ratio numeric; -- yesterday's daily true range / SMA(20) of the daily true range, at the first fill / touch

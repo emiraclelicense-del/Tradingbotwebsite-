@@ -14,7 +14,7 @@ const ROWS: [string, string, string, string][] = [
   ["Overnight / weekend", "Trades run until TP / BE / SL", "Trades run until TP / BE / SL", "Everything closed at 02:45 PKT (Closed 02:45)"],
   ["Pending limits cancelled when", "A closer order block comes / the order block is gone / TP1", "+ the pot closes (back when it opens)", "+ the pot, session or news window closes"],
   ["Alert id", "_tg", "_adx", "_bs"],
-  ["Traded by", "GOLD EA v1.76 - live accounts M10 / M15 / M20", "Bounce Back EA (demo, magic 9966)", "No EA yet - backtest with the strategy version"],
+  ["Traded by", "GOLD EA v1.76 - live accounts M10 / M15 / M20", "Bounce Back EA (demo, magic 9966)", "Bounce Schedule EA (demo, magic 9977) - closes all at 02:45 PKT itself too"],
 ];
 
 export default function StrategiesPage() {

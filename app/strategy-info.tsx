@@ -48,7 +48,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
     script: "bouncebackSchedule.pine",
     tab: "Bounce Schedule",
     href: "/schedule-history",
-    traded: "Not traded by any EA yet. A Strategy Tester version (bouncebackScheduleStrategy.pine) is there for backtests.",
+    traded: "Traded by the Bounce Schedule EA (demo, magic 9977), which also closes everything at 02:45 PKT itself. A Strategy Tester version (bouncebackScheduleStrategy.pine) is there for backtests.",
     summary: "Bounce Back with a session schedule, news pauses, pot P4 and no positions overnight.",
     rules: [
       "Pots: P1 with trend ADX 26-40, P2 against trend ADX 21-25, P3 against trend ADX above 40, P4 with trend ADX 20-25 (M5-M30 charts only). ADX from the last closed H1 candle; the pot is checked again right before a fill, so a setup whose pot closed never fills.",

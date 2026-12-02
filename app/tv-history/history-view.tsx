@@ -185,7 +185,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [symbol, setSymbol] = useState("all");
-  const [tf, setTf] = useState("all");
+  const [tf, setTf] = useState<string[]>([]);   // timeframes picked (multi select), empty = all
+  const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
   const [days, setDays] = useState<DayMode>("31");
   const [dFrom, setDFrom] = useState(() => new Date(Date.now() + PKT - 7 * 86400000).toISOString().slice(0, 10));
   const [dTo, setDTo] = useState(pktToday);
@@ -247,7 +248,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
       : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
-    return trades.filter((t) => (symbol === "all" || t.symbol === symbol) && (tf === "all" || t.tf === tf) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (res === "all" || (res === "sl" ? t.result === "fail" || t.result === "worked" : t.result === res)) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to);
+    return trades.filter((t) => (symbol === "all" || t.symbol === symbol) && (tf.length === 0 || tf.includes(t.tf)) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (res === "all" || (res === "sl" ? t.result === "fail" || t.result === "worked" : t.result === res)) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to);
   }, [trades, symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
   // back to page 1 whenever the filters change
   useEffect(() => { setPage(0); }, [symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
@@ -275,7 +276,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       [NAME, `exported ${new Date().toLocaleString("en-GB", { timeZone: "Asia/Karachi" })} PKT`],
       ["", ""],
       ["Filters", ""],
-      ["Symbol", symbol === "all" ? "All" : symbol], ["Timeframe", tf === "all" ? "All" : tfLabel(tf)], ["Time", dayLabel],
+      ["Symbol", symbol === "all" ? "All" : symbol], ["Timeframe", tf.length === 0 ? "All" : [...tf].sort((a, b) => tfMinutes(a) - tfMinutes(b)).map(tfLabel).join(", ")], ["Time", dayLabel],
       ["Session", session === "all" ? "All" : SESSION_LABELS[session]], ["Market", market === "all" ? "All" : market[0].toUpperCase() + market.slice(1)],
       ["Result", res === "all" ? "All" : res === "sl" ? "SL hit" : RESULT_LABELS[res]], ["Trend", trendF === "all" ? "All" : trendF === "with" ? "With trend" : "Against trend"], ...(bounce ? [["Pot", pot === "all" ? "All" : pot] as [string, string]] : []),
       ["", ""],
@@ -342,10 +343,10 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
 
     <section className="history-filters" aria-label="TradingView history filters">
       <fieldset className="time-filter"><legend>Symbol</legend><div className="time-filter-buttons">
-        {["all", ...symbols].map((s) => <button key={s} type="button" className={symbol === s ? "active" : ""} aria-pressed={symbol === s} onClick={() => { setSymbol(s); setTf("all"); }}>{s === "all" ? "All" : s}</button>)}
+        {["all", ...symbols].map((s) => <button key={s} type="button" className={symbol === s ? "active" : ""} aria-pressed={symbol === s} onClick={() => { setSymbol(s); setTf([]); }}>{s === "all" ? "All" : s}</button>)}
       </div></fieldset>
-      <fieldset className="time-filter"><legend>Timeframe</legend><div className="time-filter-buttons">
-        {["all", ...tfs].map((v) => <button key={v} type="button" className={tf === v ? "active" : ""} aria-pressed={tf === v} onClick={() => setTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>)}
+      <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
+        {["all", ...tfs].map((v) => { const on = v === "all" ? tf.length === 0 : tf.includes(v); return <button key={v} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>; })}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Time</legend><div className="time-filter-buttons">
         {DAY_OPTIONS.map(({ value, label }) => <button key={value} type="button" className={days === value ? "active" : ""} aria-pressed={days === value} onClick={() => setDays(value)}>{label}</button>)}

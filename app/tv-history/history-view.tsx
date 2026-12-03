@@ -180,7 +180,11 @@ const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day:
  *  "bounce" = the Bounce Back OB script (keys "BOUNCE|...", its own strategy: only the H1 ADX / trend pots P1-P3). */
 export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" | "bsched" }) {
   // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
-  const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = source !== "lux";
+  const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = flux;
+  // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
+  // (told apart by the EA magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule, any other = Touch & Go)
+  const eaMagicOk = (magic: string) => (sched ? magic === "9977" : bounce ? magic === "9966" : magic !== "9966" && magic !== "9977");
+  const LIVE = bounce ? "Demo account" : "Live account";
   // session of a trade: Bounce Schedule = its own schedule, by the OPEN time (the schedule gates entries); others = by the close
   const sessOfT = (t: TvTrade): Session => (sched ? schedSessionOf(t.openedAt ?? t.closedAt) : sessionOf(t.closedAt));
   const rangeOf = (v: Session) => (sched ? schedRange(v) : sessionRange(v));
@@ -226,7 +230,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       const byKey = new Map<string, LiveTrade[]>();
       for (const r of eaRows ?? []) {
         const parts = String(r.ea_key).split("_"), m = /^M(\d+)$/.exec(parts[2] ?? "");
-        if (parts.length < 5 || !m) continue;
+        if (parts.length < 5 || !m || !eaMagicOk(parts[1] ?? "")) continue;
         const lt: LiveTrade = { tf: m[1], obId: parts[3], account: String(r.bot_name ?? parts[0]).replace(/^.*\((.*)\)$/, "$1"), result: String(r.result), pips: r.pips == null ? null : Number(r.pips), usd: r.profit_usd == null ? null : Number(r.profit_usd), trend: r.trend ? String(r.trend) : null };
         const k = liveKey(lt.tf, lt.obId);
         byKey.set(k, [...(byKey.get(k) ?? []), lt]);
@@ -293,7 +297,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       ["Trades", shown.length], ["Target", count("target")], ["BE after TP", count("be")], ["Worked then SL", count("worked")], ["Fail (SL)", count("fail")],
       ["Win rate", shown.length ? `${Math.round((wins / shown.length) * 100)}%` : "—"],
       ["Total P/L (USD, lots per chart)", shown.length ? Math.round(totalPl * 100) / 100 : "—"],
-      [`Live account P/L (${liveShown.length} trades, USD)`, liveShown.length ? Math.round(liveTotal * 100) / 100 : "—"],
+      [`${LIVE} P/L (${liveShown.length} trades, USD)`, liveShown.length ? Math.round(liveTotal * 100) / 100 : "—"],
       ["Avg max move (wins)", avgRun == null ? "—" : `+${avgRun.toFixed(1)}p`],
       ["", ""],
       ["Lots per chart", LEVELS.join(" · ")],
@@ -307,7 +311,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     ws.columns = [
       ["Closed (PKT)", 18], ["Opened - E1 filled (PKT)", 18], ["OB time (PKT)", 18], ["Symbol", 9], ["Chart", 7], ["Session", 10], ["Side", 6], ["Result", 15], ["Trend", 9], ["Market", 9], ["H1 ADX", 8],
       ["Levels filled", 11], ["E1", 10], ["E2", 10], ["E3", 10], ["E4", 10], ["SL", 10], ["Take profit", 34], ["TPs hit", 7],
-      ["P/L (USD, lots per chart)", 14], ["Live account P/L (USD)", 14], ["Max move (pips)", 11], ["Max move from", 9], ["Max move price", 12], ["Max move profit (USD)", 14],
+      ["P/L (USD, lots per chart)", 14], [`${LIVE} P/L (USD)`, 14], ["Max move (pips)", 11], ["Max move from", 9], ["Max move price", 12], ["Max move profit (USD)", 14],
       ["Max against (pips)", 11], ["Max against price", 12], ["After SL beyond E4 (pips)", 13], ["After SL: TP1 reached", 12], ["Max profit before SL (USD)", 15], ["Runs", 48], ...(bounce ? [["ADX pot", 8]] : []), ["Zone ID (same in every tab)", 30],
       ...(sched ? [["Traded", 7], ["Not traded: why (first touch)", 40], ["ER20", 7], ["Range ratio", 8], ["Quiet choppy day", 9]] : []),
     ].map(([header, width]) => ({ header: String(header), width: Number(width) }));
@@ -401,14 +405,14 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       <article><span>Fail (SL)</span><strong className="negative">{count("fail")}</strong></article>
       <article><span>Win rate</span><strong>{shown.length ? `${Math.round((wins / shown.length) * 100)}%` : "—"}</strong></article>
       <article><span>Total P/L (lots per chart)</span><strong className={totalPl > 0 ? "positive" : totalPl < 0 ? "negative" : ""}>{shown.length ? usd(totalPl) : "—"}</strong></article>
-      {!noLive && <article><span>Live account P/L ({liveShown.length} trades)</span><strong className={liveTotal > 0 ? "positive" : liveTotal < 0 ? "negative" : ""}>{liveShown.length ? usd(liveTotal) : "—"}</strong></article>}
+      {!noLive && <article><span>{LIVE} P/L ({liveShown.length} trades)</span><strong className={liveTotal > 0 ? "positive" : liveTotal < 0 ? "negative" : ""}>{liveShown.length ? usd(liveTotal) : "—"}</strong></article>}
       <article><span>Avg max move (wins)</span><strong>{avgRun == null ? "—" : `+${avgRun.toFixed(1)}p`}</strong></article>
     </section>
 
     {error && <p className="notice">{error}</p>}
     <section className="table-card">
       <div className="table-title"><h2>Closed trades</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} trade${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={!shown.length && !shownBlocked.length} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
-      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Closed (Pakistan time) / Opened / OB time / Chart / Session</th><th>Side / Result / Trend / Market</th><th>Entries (✓ filled) / SL</th><th>Take Profit</th><th>P/L (lots per chart)</th>{!noLive && <th>Live account (MT5)</th>}<th>Max Move / Profit</th><th>Max Against (after last entry)</th><th>Max Profit before SL</th><th>Runs (pips per entry)</th></tr></thead>
+      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Closed (Pakistan time) / Opened / OB time / Chart / Session</th><th>Side / Result / Trend / Market</th><th>Entries (✓ filled) / SL</th><th>Take Profit</th><th>P/L (lots per chart)</th>{!noLive && <th>{LIVE} (MT5)</th>}<th>Max Move / Profit</th><th>Max Against (after last entry)</th><th>Max Profit before SL</th><th>Runs (pips per entry)</th></tr></thead>
         <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={noLive ? 9 : 10}>{loading ? "Loading…" : "No TradingView trades in this period yet."}</td></tr> : pageRows.map((t) => {
           const n = filledOf(t), m = moneyOf.get(t.key), mv = maxMove(t), ag = against(t, n), lv = liveOf(t);
           const trend = t.trend ?? (/against/i.test(lv.find((l) => l.trend)?.trend ?? "") ? "against" : lv.some((l) => l.trend) ? "with" : null);

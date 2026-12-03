@@ -38,8 +38,14 @@ export async function POST(request: Request) {
   if (!eaKey || !event || !side || !result || (event === "open") !== (result === "open"))
     return Response.json({ error: "ea_key, event, side and result are required (event open <-> result open)" }, { status: 400 });
 
+  // Bounce Back / Bounce Schedule demo EAs (magic 9966 / 9977 in the ea_key) send the same AUTO name as the live
+  // Touch & Go EA ("M5 XAU(Live.123)"): name them after their strategy so the two are never mixed up
+  const STRAT: Record<string, string> = { "9966": "Bounce Back", "9977": "Bounce Schedule" };
+  const strat = STRAT[eaKey.split("_")[1] ?? ""];
+  const botRaw = text(body.bot_name, 80);
+  const bot = strat && botRaw ? botRaw.replace(/XAU\(Live\.(\w+)\)$/, `${strat} (Demo.$1)`) : botRaw;
   const row = {
-    ea_key: eaKey, trade_date: date, bot_name: text(body.bot_name, 80), timeframe: text(body.timeframe, 20) ?? "M10", side,
+    ea_key: eaKey, trade_date: date, bot_name: bot, timeframe: text(body.timeframe, 20) ?? "M10", side,
     session: typeof body.session === "string" && SESSIONS.includes(body.session) ? body.session : null,
     entry: text(body.entry, 60), layers: typeof body.layers === "number" ? Math.max(0, Math.round(body.layers)) : null,
     active_entry: text(body.active_entry, 40), stop_loss: text(body.stop_loss, 40), take_profit: text(body.take_profit, 60),

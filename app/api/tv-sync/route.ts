@@ -106,7 +106,7 @@ async function sync() {
     const h: typeof list = [];
     for (const x of [...list].sort((p, q) => p.t - q.t)) { const p = h[h.length - 1]; if (!p || p.body !== x.body || x.t - p.t > 60) h.push(x); }
     let i = h.length - 1;
-    while (i > 0 && h[i].first > h[i - 1].last) i--;
+    while (i > 0 && h[i].first >= h[i - 1].last) i--;
     schedFrom.set(tf, h[i].t);
   }
 

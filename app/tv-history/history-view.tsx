@@ -182,8 +182,10 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
   const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = flux;
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
-  // (told apart by the EA magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule, any other = Touch & Go)
-  const eaMagicOk = (magic: string) => (sched ? magic === "9977" : bounce ? magic === "9966" : magic !== "9966" && magic !== "9977");
+  // (told apart by the bot name the EA sends - "M5 Bounce Back (Demo.123)" / "M5 Bounce Schedule (Demo.123)" - or the
+  // default magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule; anything else = Touch & Go)
+  const eaStrat = (magic: string, bot: string) => (/Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
+  const eaMagicOk = (magic: string, bot: string) => eaStrat(magic, bot) === source;
   const LIVE = bounce ? "Demo account" : "Live account";
   // session of a trade: Bounce Schedule = its own schedule, by the OPEN time (the schedule gates entries); others = by the close
   const sessOfT = (t: TvTrade): Session => (sched ? schedSessionOf(t.openedAt ?? t.closedAt) : sessionOf(t.closedAt));
@@ -230,7 +232,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       const byKey = new Map<string, LiveTrade[]>();
       for (const r of eaRows ?? []) {
         const parts = String(r.ea_key).split("_"), m = /^M(\d+)$/.exec(parts[2] ?? "");
-        if (parts.length < 5 || !m || !eaMagicOk(parts[1] ?? "")) continue;
+        if (parts.length < 5 || !m || !eaMagicOk(parts[1] ?? "", String(r.bot_name ?? ""))) continue;
         const lt: LiveTrade = { tf: m[1], obId: parts[3], account: String(r.bot_name ?? parts[0]).replace(/^.*\((.*)\)$/, "$1"), result: String(r.result), pips: r.pips == null ? null : Number(r.pips), usd: r.profit_usd == null ? null : Number(r.profit_usd), trend: r.trend ? String(r.trend) : null };
         const k = liveKey(lt.tf, lt.obId);
         byKey.set(k, [...(byKey.get(k) ?? []), lt]);

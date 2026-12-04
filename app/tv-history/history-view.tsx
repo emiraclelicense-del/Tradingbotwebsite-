@@ -23,11 +23,14 @@ const gateOf = (gi: string | null) => {
 };
 const dirText = (v: string | number) => (v === 1 ? "UP" : v === -1 ? "DOWN" : v === 0 ? "0" : String(v));
 const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er20 == null || t.rangeRatio == null ? "" : t.er20 <= 0.15 && t.rangeRatio < 1 ? "YES" : "NO");
-// time filter: Today / Yesterday (Pakistan days), 7 days, last month, or a custom From - To date range (Pakistan dates)
-type DayMode = "today" | "yesterday" | "7" | "31" | "custom";
-const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "31", label: "Last month" }, { value: "custom", label: "Date range" }];
+// time filter: Today / Yesterday (Pakistan days), 7 / 14 / 31 days, this month (1st until now), last month (1st - 30th / 31st),
+// or a custom From - To date range (Pakistan dates)
+type DayMode = "today" | "yesterday" | "7" | "14" | "31" | "month" | "lastmonth" | "custom";
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "31", label: "31 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Date range" }];
 const PKT = 5 * 3600000;
 const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;          // start of that Pakistan day (UTC ms)
+// 1st of this Pakistan month (back = 0) or of an earlier month (back = 1: last month), 00:00 PKT as UTC ms
+const pktMonthStart = (back: number) => { const d = new Date(Date.now() + 5 * 3600000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1) - 5 * 3600000; };
 const pktDayStart = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) - PKT;                      // "2026-11-20" -> 20 Nov 00:00 PKT
 const pktToday = () => new Date(Date.now() + PKT).toISOString().slice(0, 10);
 const PAGE = 50;                                                                                  // trades per page
@@ -367,6 +370,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [shown, shownBlocked, shownMissed] = useMemo(() => {
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
+      : days === "month" ? [pktMonthStart(0), Infinity] : days === "lastmonth" ? [pktMonthStart(1), pktMonthStart(0)]
       : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
     const pass = (t: TvTrade) => (symbol === "all" || t.symbol === symbol) && (tf.length === 0 || tf.includes(t.tf)) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to;
     // "blocked" = an order block NOT traded (Bounce Schedule first touch rule): never a trade, listed apart (only with result "All")

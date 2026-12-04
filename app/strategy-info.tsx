@@ -18,7 +18,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
   lux: {
     name: "OB Touch & Go",
     script: "new.pine",
-    tab: "TradingView History",
+    tab: "Touch & Go (All OBs)",
     href: "/tv-history",
     traded: "Traded live by the GOLD EA v1.76 (M10 Live.063, M15 Live.066, M20 Live.065).",
     summary: "Every fresh order block gets its limits - no trend, ADX or session filter.",

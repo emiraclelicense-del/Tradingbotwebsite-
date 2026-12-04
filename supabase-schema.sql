@@ -112,3 +112,4 @@ alter table public.tv_trades add column if not exists reason text;        -- res
 alter table public.tv_trades add column if not exists er20 numeric;       -- daily ER20 (efficiency ratio of the last 20 daily closes, up to yesterday) at the first fill / touch
 alter table public.tv_trades add column if not exists range_ratio numeric; -- yesterday's daily true range / SMA(20) of the daily true range, at the first fill / touch
 alter table public.tv_trades add column if not exists gate_info text;   -- Bounce Gate: the gate log of the zone (base, gap14, gap50, structure, fast, zone break, rule fired, trend used, pot, decision ...)
+alter table public.tv_trades add column if not exists virtual_info text;   -- Bounce Gate: candle unix | virtual result | Golden Strike | Golden Split | Golden Run P/L (USD, 1 lot at E1)

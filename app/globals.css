@@ -152,3 +152,4 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .tv-page-input{width:64px;margin:0 4px;padding:7px 8px;border:1px solid #344249;border-radius:7px;background:#0b1014;color:#edf5f3;font:700 13px Manrope;text-align:center}.tv-page-input:focus{outline:none;border-color:#70f1bb}
 .tv-table td.tv-why{white-space:normal;min-width:170px;max-width:230px;line-height:1.4}.tv-table td.tv-why .entry-sub{white-space:normal;color:#b7c3c0}
 .tv-table .tv-gate{color:#f0b35a}
+.time-filter-buttons .tv-tf-group{font-weight:800}

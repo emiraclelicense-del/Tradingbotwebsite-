@@ -6,7 +6,7 @@ import { StrategyBox } from "../strategy-info";
 import { supabase } from "../supabase";
 
 type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
-type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null };
+type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null };
 
 const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)", closed: "CLOSED 02:45", blocked: "NOT TRADED" };
 const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked: "be", fail: "loss", closed: "be", blocked: "be" };
@@ -25,8 +25,8 @@ const dirText = (v: string | number) => (v === 1 ? "UP" : v === -1 ? "DOWN" : v 
 const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er20 == null || t.rangeRatio == null ? "" : t.er20 <= 0.15 && t.rangeRatio < 1 ? "YES" : "NO");
 // time filter: Today / Yesterday (Pakistan days), 7 / 14 days, this month (1st until now), last month (1st - 30th / 31st),
 // or a custom From - To date range (Pakistan dates)
-type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "custom";
-const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Date range" }];
+type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "all" | "custom";
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "all", label: "All time" }, { value: "custom", label: "Date range" }];
 const PKT = 5 * 3600000;
 const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;          // start of that Pakistan day (UTC ms)
 // 1st of this Pakistan month (back = 0) or of an earlier month (back = 1: last month), 00:00 PKT as UTC ms
@@ -37,7 +37,9 @@ const PAGE = 50;                                                                
 
 /** Pine timeframe -> label: "5" -> M5, "60" -> H1, "D" -> D */
 const tfLabel = (tf: string) => /^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf;
-const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"];      // M1 .. H1 (timeframe filter)
+const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60", "120", "180", "240"];      // M1 .. H4 (timeframe filter)
+// timeframe groups (one click picks the whole group): low charts, high charts up to M30, hours
+const TF_GROUPS: [string, string[]][] = [["M1–M6", ["1", "2", "3", "4", "5", "6"]], ["M10–M30", ["10", "12", "15", "20", "30"]], ["H1–H4", ["60", "120", "180", "240"]]];
 const tfMinutes = (tf: string) => /^\d+$/.test(tf) ? Number(tf) : 100000;
 // Lots per entry level, per chart (the website P/L): E1, E1.5, E2, E2.5, E3, E3.5, E4 - E1.5 = halfway between E1 and E2 etc.
 // Orders take the TP of their level: E1 -> TP1, E1.5 + E2 -> TP2, E2.5 + E3 -> TP3, E3.5 + E4 -> TP4 (TP list capped at 4)
@@ -237,7 +239,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   useEffect(() => {
     let alive = true;
     async function load() {
-      const from = new Date(Date.now() - 92 * 86400000).toISOString();
+      const from = new Date(Date.now() - 400 * 86400000).toISOString();   // "All time": the last 400 days
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
       const data: Record<string, any>[] = [];
       let loadError: unknown = null;
@@ -269,7 +271,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
         takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null, exitPrice: row.exit_price == null ? null : Number(row.exit_price),
         reason: row.reason ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
-        gateInfo: row.gate_info ? String(row.gate_info) : null,
+        gateInfo: row.gate_info ? String(row.gate_info) : null, virtualInfo: row.virtual_info ? String(row.virtual_info) : null,
       });
       setTrades((data ?? []).map(toTrade));
       if (lux) {
@@ -370,7 +372,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [shown, shownBlocked, shownMissed] = useMemo(() => {
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
-      : days === "month" ? [pktMonthStart(0), Infinity] : days === "lastmonth" ? [pktMonthStart(1), pktMonthStart(0)]
+      : days === "all" ? [0, Infinity] : days === "month" ? [pktMonthStart(0), Infinity] : days === "lastmonth" ? [pktMonthStart(1), pktMonthStart(0)]
       : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
     const pass = (t: TvTrade) => (symbol === "all" || t.symbol === symbol) && (tf.length === 0 || tf.includes(t.tf)) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to;
     // "blocked" = an order block NOT traded (Bounce Schedule first touch rule): never a trade, listed apart (only with result "All")
@@ -393,9 +395,18 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const avgRun = winMoves.length ? winMoves.reduce((sum, v) => sum + v, 0) / winMoves.length : null;
 
   // Kaiser's gate log columns (Excel, Gate tab)
-  const GATE_COLS: [string, number][] = [["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50]];
-  const gateCells = (t: TvTrade): (string | number)[] => { const g = gateOf(t.gateInfo); const touch = t.result === "blocked" ? t.closedAt : t.openedAt, utc = touch ? touch.slice(0, 19).replace("T", " ") : "";
-    return g ? [utc, g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason] : [utc, ...GATE_COLS.slice(1).map(() => "")]; };
+  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14]];
+  // candle time | touch time (real first touch of E1 / E1 fill) | gate log | virtual result at 1 lot (Strike / Split / Run)
+  const gateCells = (t: TvTrade): (string | number)[] => {
+    const g = gateOf(t.gateInfo), v = (t.virtualInfo ?? "").split("|"), iso = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+    const touchIso = t.openedAt ?? t.closedAt, touchMs = new Date(touchIso).getTime(), tfMs = tfMinutes(t.tf) * 60000;
+    // older rows (before the virtual log): the candle open from the touch time
+    const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
+    const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
+    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4])];
+    return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt]
+      : [candle, iso(touchMs), ...GATE_COLS.slice(2, -4).map(() => ""), ...virt];
+  };
   // the trades now shown (all filters) as an Excel file (.xlsx); exceljs is loaded only when the button is clicked
   async function exportExcel() {
     const ExcelJS = (await import("exceljs")).default;
@@ -511,6 +522,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       </div></fieldset>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
         {["all", ...tfs].map((v) => { const on = v === "all" ? tf.length === 0 : tf.includes(v); return <button key={v} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>; })}
+        {TF_GROUPS.map(([label, g]) => { const on = tf.length === g.length && g.every((x) => tf.includes(x)); return <button key={label} type="button" className={`tv-tf-group${on ? " active" : ""}`} aria-pressed={on} onClick={() => setTf(on ? [] : g)}>{label}</button>; })}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Time</legend><div className="time-filter-buttons">
         {DAY_OPTIONS.map(({ value, label }) => <button key={value} type="button" className={days === value ? "active" : ""} aria-pressed={days === value} onClick={() => setDays(value)}>{label}</button>)}

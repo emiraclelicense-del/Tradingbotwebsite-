@@ -1,7 +1,7 @@
 "use client";
 
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { supabase } from "./supabase";
 import SiteNav from "./site-nav";
 import { BotStrategy, TouchPair, matchesPair, matchesStrategy, pairLabels, strategyLabels } from "./bot-strategy";
 
@@ -17,7 +17,6 @@ const yesterdayDate = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 const numberValue = (value: FormDataEntryValue | null) => Math.max(0, Number(value) || 0);
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
 
 export default function Home() {
   const [results, setResults] = useState<Result[]>([]);

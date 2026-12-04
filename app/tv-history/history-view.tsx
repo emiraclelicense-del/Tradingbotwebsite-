@@ -255,7 +255,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         const other: Record<string, any>[] = [];
         for (const pre of ["BOUNCE|%", "BSCHED|%"]) {
           for (let off = 0; off < 20000; off += 1000) {
-            const r = await supabase.from("tv_trades").select("*").gte("closed_at", from).like("key", pre).neq("result", "blocked").order("closed_at", { ascending: false }).range(off, off + 999);
+            const r = await supabase.from("tv_trades").select("*").gte("closed_at", from).like("key", pre).order("closed_at", { ascending: false }).range(off, off + 999);
             if (r.error) break;
             other.push(...(r.data ?? []));
             if ((r.data ?? []).length < 1000) break;
@@ -284,7 +284,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const zones = new Map<string, { bb?: TvTrade; bs?: TvTrade }>();
     for (const o of otherRows) {
       const k = `${o.symbol}|${o.tf}|${obOf(o)}`;
-      if (tgKeys.has(k)) continue;
+      if (o.result === "blocked" || tgKeys.has(k)) continue;
       const z = zones.get(k) ?? {};
       if (o.key.startsWith("BSCHED|")) z.bs = o; else z.bb = o;
       zones.set(k, z);
@@ -300,6 +300,23 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       return { t, bb: z.bb, bs: z.bs, why };
     }).sort((a, b) => b.t.closedAt.localeCompare(a.t.closedAt));
   }, [lux, trades, otherRows]);
+  // Closed trades (TradingView History tab): what Bounce Back / Bounce Schedule did on the same order block
+  const otherBy = useMemo(() => {
+    const by = new Map<string, { bb?: TvTrade; bs?: TvTrade }>();
+    for (const o of otherRows) {
+      const k = `${o.symbol}|${o.tf}|${o.key.split("|").pop()}`, z = by.get(k) ?? {};
+      if (o.key.startsWith("BSCHED|")) { if (!z.bs || z.bs.result === "blocked") z.bs = o; } else if (!z.bb) z.bb = o;
+      by.set(k, z);
+    }
+    return by;
+  }, [otherRows]);
+  const otherOf = (t: TvTrade) => otherBy.get(`${t.symbol}|${t.tf}|${t.key.split("|").pop()}`) ?? {};
+  const otherCell = (x: TvTrade | undefined, k: number) => {
+    if (!x) return <td key={k}><span className="tv-from">not traded</span></td>;
+    if (x.result === "blocked") return <td key={k}><span className="tv-from">not traded</span><span className="entry-sub">first touch blocked{x.reason ? `: ${x.reason}` : ""}</span></td>;
+    const p = money(x).pl;
+    return <td key={k} className={p == null ? "" : p > 0 ? "positive" : p < 0 ? "negative" : ""}><span className={`pill ${RESULT_TONE[x.result]}`}>{RESULT_LABELS[x.result]}</span>{p != null && <span className="entry-sub"><b>{usd(p)}</b></span>}{x.pot && <span className="entry-sub">{x.pot}</span>}{x.limits[0] && <span className="entry-sub">E1 {x.limits[0]}</span>}</td>;
+  };
   const [shown, shownBlocked, shownMissed] = useMemo(() => {
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
@@ -374,7 +391,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         m?.pl == null ? "" : Math.round(m.pl * 100) / 100, lv.length ? Math.round(lv.reduce((sum, l) => sum + (l.usd ?? 0), 0) * 100) / 100 : "",
         mv?.pips ?? "", mv ? `E${mv.lvl}` : "", mv ? Number(priceText(t.symbol, mv.price)) : "", mv ? Math.round(mv.usd * 100) / 100 : "",
         ag?.pips ?? "", ag ? Number(priceText(t.symbol, ag.price)) : "", t.afterSlResult === "over" ? "70+" : t.afterSl ?? "", t.afterSlResult === "tp1" ? "yes" : t.afterSlResult === "over" ? "no" : "", m?.peak == null ? "" : Math.round(m.peak * 100) / 100, t.runs, ...(bounce ? [t.pot ?? ""] : []), zoneId(t),
-        ...(sched ? ["yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : []), ...(lux ? ["yes", "", "", "", "", ""] : [])]);
+        ...(sched ? ["yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : []), ...(lux ? (() => { const o = otherOf(t), r = (x?: TvTrade) => !x ? "-" : x.result === "blocked" ? "not traded (first touch blocked)" : RESULT_LABELS[x.result], pl = (x?: TvTrade) => { const p = x && x.result !== "blocked" ? money(x).pl : null; return p == null ? "" : Math.round(p * 100) / 100; };
+          return ["yes", r(o.bb), pl(o.bb), r(o.bs), pl(o.bs), ""]; })() : [])]);
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };
     }
@@ -473,8 +491,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     {error && <p className="notice">{error}</p>}
     <section className="table-card">
       <div className="table-title"><h2>Closed trades</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} trade${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={!shown.length && !shownBlocked.length && !shownMissed.length} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
-      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Closed (Pakistan time) / Opened / OB time / Chart / Session</th><th>Side / Result / Trend / Market</th><th>Entries (✓ filled) / SL</th><th>Take Profit</th><th>P/L (lots per chart)</th>{!noLive && <th>{LIVE} (MT5)</th>}<th>Max Move / Profit</th><th>Max Against (after last entry)</th><th>Max Profit before SL</th><th>Runs (pips per entry)</th></tr></thead>
-        <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={noLive ? 9 : 10}>{loading ? "Loading…" : "No TradingView trades in this period yet."}</td></tr> : pageRows.map((t) => {
+      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Closed (Pakistan time) / Opened / OB time / Chart / Session</th><th>Side / Result / Trend / Market</th><th>Entries (✓ filled) / SL</th><th>Take Profit</th><th>P/L (lots per chart)</th>{!noLive && <th>{LIVE} (MT5)</th>}<th>Max Move / Profit</th><th>Max Against (after last entry)</th><th>Max Profit before SL</th>{lux && <><th>Bounce Back (lots per chart)</th><th>Bounce Schedule (lots per chart)</th></>}<th>Runs (pips per entry)</th></tr></thead>
+        <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={(noLive ? 9 : 10) + (lux ? 2 : 0)}>{loading ? "Loading…" : "No TradingView trades in this period yet."}</td></tr> : pageRows.map((t) => {
           const n = filledOf(t), m = moneyOf.get(t.key), mv = maxMove(t), ag = against(t, n), lv = liveOf(t);
           const trend = t.trend ?? (/against/i.test(lv.find((l) => l.trend)?.trend ?? "") ? "against" : lv.some((l) => l.trend) ? "with" : null);
           const lvUsd = lv.reduce((sum, l) => sum + (l.usd ?? 0), 0);
@@ -490,6 +508,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
             <td className={mv && mv.pips > 0 ? "positive" : ""}>{mv == null ? "—" : <><b>{mv.pips >= 0 ? "+" : ""}{mv.pips}p</b> <span className="tv-from">from E{mv.lvl}</span><span className="entry-sub">Price {priceText(t.symbol, mv.price)}</span><span className="entry-sub">{slotsText(2 * mv.lvl - 1)} open: {usd(mv.usd)}</span></>}</td>
             <td className={ag && ag.pips > 0 ? "negative" : ""}>{ag == null ? "—" : <><b>-{ag.pips}p</b> <span className="tv-from">{t.side === "buy" ? "below" : "above"} E{n}</span><span className="entry-sub">Price {priceText(t.symbol, ag.price)}{(() => { const sl = Number(t.stopLoss); const hit = (t.result === "fail" || t.result === "worked") && Number.isFinite(sl) && Math.abs(ag.price - sl) <= spec(t.symbol).pip * 0.6; return hit ? <b className="negative"> · SL hit</b> : <span className="positive"> · came back</span>; })()}</span><span className="entry-sub">{slotsText(ag.k)} open: {usd(ag.usd)}</span>{t.afterSlResult && <span className={`entry-sub ${t.afterSlResult === "tp1" ? "positive" : "negative"}`}>After SL: {t.afterSlResult === "over" ? "70p+" : `-${t.afterSl}p`} beyond E4 · {t.afterSlResult === "tp1" ? "came back to TP1 ✓" : "no TP1 ✗"}</span>}</>}</td>
             <td className={m?.peak != null && m.peak > 0 ? "positive" : ""}>{m?.peak == null ? "—" : <b>{usd(m.peak)}</b>}</td>
+            {lux && (() => { const o = otherOf(t); return [otherCell(o.bb, 0), otherCell(o.bs, 1)]; })()}
             <td className="tv-runs">{t.runs || "—"}</td>
           </tr>;
         })}</tbody></table></div>

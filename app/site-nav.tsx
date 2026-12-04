@@ -9,7 +9,7 @@ const LINKS = [
   { href: "/tv-history", label: "Touch & Go (All OBs)" },
   { href: "/bounce-history", label: "Bounce Back" },
   { href: "/schedule-history", label: "Bounce Schedule" },
-  { href: "/gate-history", label: "Gate v2.2" },
+  { href: "/gate-history", label: "Golden Gate" },
 ];
 
 export default function SiteNav() {

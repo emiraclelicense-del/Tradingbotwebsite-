@@ -63,7 +63,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
   bgate: {
     name: "Golden Gate v2.2 (EXTENDED)",
     script: "BB_Gate_EX-GGv2.2.pine (bouncebackGate.pine, GATE = GG v2.2)",
-    tab: "Gate v2.2",
+    tab: "Golden Gate",
     href: "/gate-history",
     traded: "Traded by the Gate v2.2 EA (demo, magic 9988, alert ids _xi).",
     summary: "Bounce Schedule with the EXTENDED schedule and Kaiser's turn gate: it flips the H1 trend early or skips a zone when the trend is turning.",

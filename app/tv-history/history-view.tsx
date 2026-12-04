@@ -208,7 +208,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   // session of a trade: Bounce Schedule = its own schedule, by the OPEN time (the schedule gates entries); others = by the close
   const sessOfT = (t: TvTrade): Session => (sched ? schedSessionOf(t.openedAt ?? t.closedAt) : sessionOf(t.closedAt));
   const rangeOf = (v: Session) => (sched ? schedRange(v) : sessionRange(v));
-  const NAME = flux ? "Flux OB History" : gate ? "Gate v2.2 History" : sched ? "Bounce Schedule History" : bounce ? "Bounce Back History" : "Touch & Go History";
+  const NAME = flux ? "Flux OB History" : gate ? "Golden Gate History" : sched ? "Bounce Schedule History" : bounce ? "Bounce Back History" : "Touch & Go History";
   const [pot, setPot] = useState<"all" | "P1" | "P2" | "P3" | "P4">("all");
   const [trades, setTrades] = useState<TvTrade[]>([]);
   const [loading, setLoading] = useState(true);
@@ -482,7 +482,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${flux ? "flux" : gate ? "gate-v2-2" : sched ? "bounce-schedule" : bounce ? "bounce-back" : "touch-and-go"}-history-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `${flux ? "flux" : gate ? "golden-gate" : sched ? "bounce-schedule" : bounce ? "bounce-back" : "touch-and-go"}-history-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -490,7 +490,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   return <main className="dark-theme tv-wide">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">{flux ? "TRADINGVIEW · FLUX OB" : gate ? "TRADINGVIEW · BOUNCE GATE · EX-GGv2.2" : sched ? "TRADINGVIEW · BOUNCE BACK SCHEDULE" : bounce ? "TRADINGVIEW · BOUNCE BACK OB" : "TRADINGVIEW · OB TOUCH & GO"}</p>
-      <h1>{flux ? <>Flux OB <span>History</span></> : gate ? <>Gate v2.2 <span>History</span></> : sched ? <>Bounce Schedule <span>History</span></> : bounce ? <>Bounce Back <span>History</span></> : <>Touch &amp; Go <span>History</span></>}</h1><p className="subhead">{sched ? "Every trade the Bounce Back Schedule script closed (Bounce Back with the session schedule - Asia P1-P4, London P1 P3, New York P1 P2, pause 02:45-04:15 PKT - news pauses, pot P4 and every trade closed at 02:45 PKT; not traded by the EA)." : bounce ? "Every trade the Bounce Back OB script closed (its own strategy: an order block is traded only in an H1 ADX / trend pot - P1 with trend ADX 25-40, P2 against trend ADX 20-25, P3 against trend ADX above 40; not traded by the EA)." : flux ? "Every trade the OB TouchGo Flux script (Flux Volumized order blocks only, not traded by the EA) closed in the last month." : "Every trade the TradingView OB Touch & Go script closed in the last month."} P/L with the lots below for every chart (M5 and M12 use the M10 lots, M30 and H1 the M20 lots; E1.5 = halfway between E1 and E2; E1 → TP1, E1.5 + E2 → TP2, E2.5 + E3 → TP3, E3.5 + E4 → TP4).</p></div></section>
+      <h1>{flux ? <>Flux OB <span>History</span></> : gate ? <>Golden Gate <span>History</span></> : sched ? <>Bounce Schedule <span>History</span></> : bounce ? <>Bounce Back <span>History</span></> : <>Touch &amp; Go <span>History</span></>}</h1><p className="subhead">{sched ? "Every trade the Bounce Back Schedule script closed (Bounce Back with the session schedule - Asia P1-P4, London P1 P3, New York P1 P2, pause 02:45-04:15 PKT - news pauses, pot P4 and every trade closed at 02:45 PKT; not traded by the EA)." : bounce ? "Every trade the Bounce Back OB script closed (its own strategy: an order block is traded only in an H1 ADX / trend pot - P1 with trend ADX 25-40, P2 against trend ADX 20-25, P3 against trend ADX above 40; not traded by the EA)." : flux ? "Every trade the OB TouchGo Flux script (Flux Volumized order blocks only, not traded by the EA) closed in the last month." : "Every trade the TradingView OB Touch & Go script closed in the last month."} P/L with the lots below for every chart (M5 and M12 use the M10 lots, M30 and H1 the M20 lots; E1.5 = halfway between E1 and E2; E1 → TP1, E1.5 + E2 → TP2, E2.5 + E3 → TP3, E3.5 + E4 → TP4).</p></div></section>
 
     {!flux && <StrategyBox k={gate ? "bgate" : sched ? "bsched" : bounce ? "bounce" : "lux"} />}
 

@@ -147,3 +147,6 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .tv-strategy-card h2{font-size:19px;margin-bottom:6px}
 .tv-compare td{white-space:normal!important;min-width:0!important;vertical-align:top;color:#c4d0cd}
 .tv-compare th a{color:#70f1bb}
+
+/* pagination: type the page number */
+.tv-page-input{width:64px;margin:0 4px;padding:7px 8px;border:1px solid #344249;border-radius:7px;background:#0b1014;color:#edf5f3;font:700 13px Manrope;text-align:center}.tv-page-input:focus{outline:none;border-color:#70f1bb}

@@ -495,7 +495,9 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         })}</tbody></table></div>
       {shown.length > PAGE && <div className="pagination">
         <button type="button" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>← Previous</button>
-        <span>Page {Math.min(page, pages - 1) + 1} of {pages} · trades {Math.min(page, pages - 1) * PAGE + 1}–{Math.min(shown.length, (Math.min(page, pages - 1) + 1) * PAGE)} of {shown.length}</span>
+        <span>Page <input key={`${page}-${pages}`} className="tv-page-input" type="number" min={1} max={pages} defaultValue={Math.min(page, pages - 1) + 1} aria-label="Go to page"
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onBlur={(e) => { const v = Math.round(Number(e.currentTarget.value)); if (Number.isFinite(v) && v >= 1) setPage(Math.min(pages, v) - 1); else e.currentTarget.value = String(Math.min(page, pages - 1) + 1); }} /> of {pages} · trades {Math.min(page, pages - 1) * PAGE + 1}–{Math.min(shown.length, (Math.min(page, pages - 1) + 1) * PAGE)} of {shown.length}</span>
         <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>Next →</button>
       </div>}
     </section>

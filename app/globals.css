@@ -133,7 +133,7 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .tv-table .tv-pot{color:#c9a7ff}
 .tv-table .tv-pot-skip{color:#8d9a98}
 
-/* strategy explanations: "How this strategy works" box + /strategies page */
+/* strategy explanations: "How this strategy works" box */
 .tv-strategy{margin-bottom:18px;padding:14px 18px}
 .tv-strategy summary{cursor:pointer;color:#b7c3c0;font-size:14px;line-height:1.5}
 .tv-strategy summary b{color:#70f1bb;margin-right:4px}

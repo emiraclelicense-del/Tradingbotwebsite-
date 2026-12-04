@@ -1,4 +1,4 @@
-// How each TradingView strategy trades - shown on its history tab ("How this strategy works") and on /strategies.
+// How each TradingView strategy trades - shown on its history tab ("How this strategy works").
 
 export type StrategyKey = "lux" | "bounce" | "bsched";
 
@@ -66,7 +66,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
 export function StrategyBox({ k }: { k: StrategyKey }) {
   const s = STRATEGIES[k];
   return <details className="table-card tv-strategy">
-    <summary><b>How this strategy works</b> - {s.name}: {s.summary} <a href="/strategies">Compare all strategies</a></summary>
+    <summary><b>How this strategy works</b> - {s.name}: {s.summary}</summary>
     <div className="tv-strategy-body">
       <p className="tv-strategy-traded">{s.traded} TradingView script: <code>{s.script}</code>.</p>
       <h3>{s.name}</h3>

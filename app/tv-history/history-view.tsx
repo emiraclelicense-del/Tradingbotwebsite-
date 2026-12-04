@@ -23,10 +23,10 @@ const gateOf = (gi: string | null) => {
 };
 const dirText = (v: string | number) => (v === 1 ? "UP" : v === -1 ? "DOWN" : v === 0 ? "0" : String(v));
 const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er20 == null || t.rangeRatio == null ? "" : t.er20 <= 0.15 && t.rangeRatio < 1 ? "YES" : "NO");
-// time filter: Today / Yesterday (Pakistan days), 7 / 14 / 31 days, this month (1st until now), last month (1st - 30th / 31st),
+// time filter: Today / Yesterday (Pakistan days), 7 / 14 days, this month (1st until now), last month (1st - 30th / 31st),
 // or a custom From - To date range (Pakistan dates)
-type DayMode = "today" | "yesterday" | "7" | "14" | "31" | "month" | "lastmonth" | "custom";
-const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "31", label: "31 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Date range" }];
+type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "custom";
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Date range" }];
 const PKT = 5 * 3600000;
 const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;          // start of that Pakistan day (UTC ms)
 // 1st of this Pakistan month (back = 0) or of an earlier month (back = 1: last month), 00:00 PKT as UTC ms
@@ -219,7 +219,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [symbol, setSymbol] = useState("all");
   const [tf, setTf] = useState<string[]>([]);   // timeframes picked (multi select), empty = all
   const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
-  const [days, setDays] = useState<DayMode>("31");
+  const [days, setDays] = useState<DayMode>("month");
   const [dFrom, setDFrom] = useState(() => new Date(Date.now() + PKT - 7 * 86400000).toISOString().slice(0, 10));
   const [dTo, setDTo] = useState(pktToday);
   const [page, setPage] = useState(0);

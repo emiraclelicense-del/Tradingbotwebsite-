@@ -111,3 +111,4 @@ alter table public.tv_trades add constraint tv_trades_result_check check (result
 alter table public.tv_trades add column if not exists reason text;        -- result "blocked": why the first touch was not traded (pot / session / news ...)
 alter table public.tv_trades add column if not exists er20 numeric;       -- daily ER20 (efficiency ratio of the last 20 daily closes, up to yesterday) at the first fill / touch
 alter table public.tv_trades add column if not exists range_ratio numeric; -- yesterday's daily true range / SMA(20) of the daily true range, at the first fill / touch
+alter table public.tv_trades add column if not exists gate_info text;   -- Bounce Gate: the gate log of the zone (base, gap14, gap50, structure, fast, zone break, rule fired, trend used, pot, decision ...)

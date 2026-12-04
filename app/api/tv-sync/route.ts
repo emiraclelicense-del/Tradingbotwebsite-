@@ -11,6 +11,8 @@ import { createClient } from "@supabase/supabase-js";
 // that the MT5 EA ignores; they are stored with keys "FLUX|symbol|tf|OB id" (Flux OB History tab).
 // Bounce Back Schedule script (bouncebackSchedule.pine: + session schedule / news pauses / P4): "src":"bsched", ids "_bs"
 // -> keys "BSCHED|..." (own tab); its result 4 = closed at the session end 02:45 PKT (exit price in history field 21).
+// Bounce Gate script (bouncebackGate.pine, Kaiser's turn gates): "src":"bgate" + "combo" (e.g. "EX-GGv2.2"), ids "_xi" ...
+// -> keys "BGXI|..." (one tab per combination); same items as Bounce Schedule + field 25 = the gate log (gate_info).
 // Bounce Back OB script (bounceback.pine, its own strategy: OB Touch & Go traded only in the H1 ADX / trend pots P1-P3):
 // its ids end with "_adx" (Touch & Go: "_tg") and its history items carry the pot (0-3) in field 19 where Touch & Go
 // has the E1 fill time (unix s) -> stored with keys "BOUNCE|symbol|tf|OB id" (Bounce Back tab), never mixed.
@@ -19,7 +21,7 @@ import { createClient } from "@supabase/supabase-js";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; reason?: string | null; er20?: number | null; range_ratio?: number | null; from_history: boolean };
+type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; reason?: string | null; er20?: number | null; range_ratio?: number | null; gate_info?: string | null; from_history: boolean };
 
 // The chart history (Pine) is the reference for time / result / runs; a live close only adds the entry and SL,
 // and fills the rest while the history for that trade has not arrived yet.
@@ -29,7 +31,7 @@ function merge(base: Row | undefined, add: Row): Row {
   const other = hist === add ? base : add;
   return { ...hist, best_run: hist.best_run ?? other.best_run, runs: hist.runs ?? other.runs,
     entry: add.entry ?? base.entry, stop_loss: add.stop_loss ?? base.stop_loss, take_profit: add.take_profit ?? base.take_profit,
-    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? other.reason ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, from_history: base.from_history || add.from_history };
+    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? other.reason ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, from_history: base.from_history || add.from_history };
 }
 
 const COLS = "key, symbol, tf, side, closed_at, result, best_run, runs, entry, stop_loss, take_profit, tp_hit, filled, max_move, max_against, from_history";
@@ -49,6 +51,10 @@ const trendOf = (v: string | undefined) => (v === "1" || /^with$/i.test(v ?? "")
 const potOf = (v: unknown) => { const s = String(v ?? ""); return /^[1-4]$/.test(s) ? `P${s}` : s === "0" ? "SKIP" : /^(P[1-4]|SKIP)$/i.test(s) ? s.toUpperCase() : null; };
 // id of a live alert -> [OB id, Bounce Back?] ("1795..._tg" Touch & Go, "1795..._adx" Bounce Back)
 const idOf = (id: unknown): [string, "tg" | "adx" | "bs"] | null => typeof id !== "string" ? null : id.endsWith("_tg") ? [id.slice(0, -3), "tg"] : id.endsWith("_adx") ? [id.slice(0, -4), "adx"] : id.endsWith("_bs") ? [id.slice(0, -3), "bs"] : null;
+// Bounce Gate combination -> its id suffix / key prefix: "EX-GGv2.2" -> "xi" -> "BGXI|" (CL = c, EX = x; G0-G3 = 0-3, GGv2 g, GGv2.1 h, GGv2.2 i)
+const GATE_SFX: Record<string, string> = { G0: "0", G1: "1", G2: "2", G3: "3", GGv2: "g", "GGv2.1": "h", "GGv2.2": "i" };
+const gateSfx = (combo: unknown) => { const m = /^(CL|EX)-(.+)$/.exec(String(combo ?? "")); return m && GATE_SFX[m[2]] ? (m[1] === "EX" ? "x" : "c") + GATE_SFX[m[2]] : null; };
+const gatePre = (sfx: string) => `BG${sfx.toUpperCase()}|`;
 const fmt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
 
 // Start of the chart candle a close alert belongs to (the history table shows that time, not the alert time):
@@ -93,9 +99,10 @@ async function sync() {
       const env = JSON.parse(line), a = env.event === "message" && env.message ? JSON.parse(env.message) : null;
       if (a && a.src === "flux" && a.event === "history" && typeof a.trades === "string" && typeof a.tf === "string")
         for (const item of a.trades.split(";")) fluxItems.add(`${a.tf}|${item}`);
-      if (a && a.src === "bsched" && a.event === "history" && typeof a.tf === "string" && typeof a.trades === "string" && typeof env.time === "number") {
+      if (a && (a.src === "bsched" || a.src === "bgate") && a.event === "history" && typeof a.tf === "string" && typeof a.trades === "string" && typeof env.time === "number") {
         const ts = a.trades.split(";").map((it: string) => Number(it.split("|")[0])).filter((v: number) => Number.isFinite(v));
-        if (ts.length) schedHist.set(a.tf, [...(schedHist.get(a.tf) ?? []), { t: env.time, first: Math.min(...ts), last: Math.max(...ts), body: a.trades }]);
+        const hk = a.src === "bgate" ? `${gateSfx(a.combo)}|${a.tf}` : a.tf;
+        if (ts.length) schedHist.set(hk, [...(schedHist.get(hk) ?? []), { t: env.time, first: Math.min(...ts), last: Math.max(...ts), body: a.trades }]);
       }
     } catch { /* not JSON */ }
   }
@@ -129,28 +136,33 @@ async function sync() {
     const flux = a.src === "flux" || (typeof a.event === "string" && a.event.startsWith("flux_"));
     if (flux && typeof a.event === "string") a.event = a.event.replace(/^flux_/, "");
     const pre = flux ? "FLUX|" : "";
-    const id = idOf(a.id);
+    // Bounce Gate: its id ends with "_" + the combination suffix ("1795..._xi"), "src":"bgate" + "combo"
+    const gsfx = a.src === "bgate" ? gateSfx(a.combo) : null;
+    if (a.src === "bgate" && !gsfx) continue;
+    const gid = typeof a.id === "string" && gsfx && a.id.endsWith(`_${gsfx}`) ? a.id.slice(0, -gsfx.length - 1) : null;
+    const id: [string, string] | null = gid ? [gid, "bg"] : idOf(a.id);
     // live alerts: Bounce Back by its id ("_adx") or "src":"bounce"
-    const lpre = flux ? "FLUX|" : id?.[1] === "bs" || a.src === "bsched" ? "BSCHED|" : id?.[1] === "adx" || a.src === "bounce" ? "BOUNCE|" : "";
+    const lpre = gsfx ? gatePre(gsfx) : flux ? "FLUX|" : id?.[1] === "bs" || a.src === "bsched" ? "BSCHED|" : id?.[1] === "adx" || a.src === "bounce" ? "BOUNCE|" : "";
 
-    const oldSched = a.src === "bsched" && typeof env.time === "number" && schedFrom.has(tf) && env.time < schedFrom.get(tf)!;
+    const hk = gsfx ? `${gsfx}|${tf}` : tf;
+    const oldSched = (a.src === "bsched" || gsfx != null) && typeof env.time === "number" && schedFrom.has(hk) && env.time < schedFrom.get(hk)!;
     if (oldSched) continue;
     // Bounce Schedule is traded on M1 .. D1 only: alerts of other charts (seconds, weekly ...) never reach its tab
-    if (lpre === "BSCHED|" && !((/^\d+$/.test(tf) && Number(tf) >= 1 && Number(tf) <= 1440) || tf === "D" || tf === "1D")) continue;
+    if ((lpre === "BSCHED|" || gsfx) && !((/^\d+$/.test(tf) && Number(tf) >= 1 && Number(tf) <= 1440) || tf === "D" || tf === "1D")) continue;
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;
-        const [t, code, side, best, runs, obId, lims, sl, tps, hit, fil, move, against, trd, mk, ax, psl, psq, op, op2, ex, why, er, rr] = item.split("|");
+        const [t, code, side, best, runs, obId, lims, sl, tps, hit, fil, move, against, trd, mk, ax, psl, psq, op, op2, ex, why, er, rr, gi] = item.split("|");
         // Bounce Back: field 19 is its pot (one digit 0-3), Touch & Go has the E1 fill time there (unix s, or empty)
-        const bs = !flux && a.src === "bsched";
+        const bs = !flux && (a.src === "bsched" || gsfx != null);
         const bounce = !flux && (bs || a.src === "bounce" || /^[0-3]$/.test(op ?? ""));
-        const hp = flux ? pre : bs ? "BSCHED|" : bounce ? "BOUNCE|" : "";
+        const hp = flux ? pre : gsfx ? gatePre(gsfx) : bs ? "BSCHED|" : bounce ? "BOUNCE|" : "";
         const unix = Number(t);
         if (!Number.isFinite(unix) || !CODES[code] || (side !== "1" && side !== "-1")) continue;
         const k = `${hp}${symbol}|${tf}|${obId || `t${unix}`}`;
         rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: side === "1" ? "buy" : "sell", closed_at: new Date(unix * 1000).toISOString(), result: CODES[code],
           best_run: best ? Number(best) : null, runs: runs || null, entry: lims ? lims.split(",").join(", ") : null, stop_loss: sl || null,
-          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, reason: bs && why ? why : null, er20: bs ? num(er) : null, range_ratio: bs ? num(rr) : null, from_history: true }));
+          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, reason: bs && why ? why : null, er20: bs ? num(er) : null, range_ratio: bs ? num(rr) : null, gate_info: gsfx && gi ? gi : null, from_history: true }));
       }
       continue;
     }
@@ -174,14 +186,14 @@ async function sync() {
       const runs = msg.includes("RUNS ") ? msg.slice(msg.indexOf("RUNS ") + 5).trim() : null;
       rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: a.side, closed_at: unixIso(/CLOSED (\d{9,11})/.exec(msg)?.[1]) ?? new Date(candleOpen(tf, env.time, /\(LIVE\)/i.test(msg)) * 1000).toISOString(), result: closeResult(msg),
         best_run: null, runs, entry: limits.length ? limits.join(", ") : null, stop_loss: firstSl.get(k) ?? fmt(a.sl), take_profit: tps.length ? tps.join(" / ") : null,
-        tp_hit: /TARGET/i.test(msg) ? tps.length : Number(/AFTER TP(\d+)/i.exec(msg)?.[1] ?? 0), filled: typeof a.filled === "number" ? a.filled : null, max_move: null, max_against: num(/AGAINST E\d+ ([\d.]+)p/i.exec(msg)?.[1]), trend: trendOf(/TREND (WITH|AGAINST)/i.exec(msg)?.[1]), market: marketOf(/MARKET (BULLISH|BEARISH|RANGING)/i.exec(msg)?.[1]), adx: num(/ADX ([\d.]+)/i.exec(msg)?.[1]), opened_at: unixIso(/OPENED (\d+)/i.exec(msg)?.[1]), exit_price: num(/EXIT ([\d.]+)/i.exec(msg)?.[1]), pot: lpre === "BOUNCE|" || lpre === "BSCHED|" ? potOf(a.pot) ?? potOf(/POT (P[123]|SKIP)/i.exec(msg)?.[1]) : null, from_history: false }));
+        tp_hit: /TARGET/i.test(msg) ? tps.length : Number(/AFTER TP(\d+)/i.exec(msg)?.[1] ?? 0), filled: typeof a.filled === "number" ? a.filled : null, max_move: null, max_against: num(/AGAINST E\d+ ([\d.]+)p/i.exec(msg)?.[1]), trend: trendOf(/TREND (WITH|AGAINST)/i.exec(msg)?.[1]), market: marketOf(/MARKET (BULLISH|BEARISH|RANGING)/i.exec(msg)?.[1]), adx: num(/ADX ([\d.]+)/i.exec(msg)?.[1]), opened_at: unixIso(/OPENED (\d+)/i.exec(msg)?.[1]), exit_price: num(/EXIT ([\d.]+)/i.exec(msg)?.[1]), pot: lpre === "BOUNCE|" || lpre === "BSCHED|" || gsfx ? potOf(a.pot) ?? potOf(/POT (P[123]|SKIP)/i.exec(msg)?.[1]) : null, from_history: false }));
     }
   }
 
   // merge with what is stored already (an older sync may hold the history or the entry of the same trade)
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
   const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys()])];
-  let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio"];
+  let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio", "gate_info"];
   for (let i = 0; i < keys.length; i += 200) {
     const read = (cols: string) => db.from("tv_trades").select(cols).in("key", keys.slice(i, i + 200));
     let { data, error } = await read([COLS, ...extra].join(", "));
@@ -197,7 +209,7 @@ async function sync() {
   const list = [...rows.values()].map((r) => {
     // a trade never closes before it opened (a live close / result can carry the candle open time)
     const out: Record<string, unknown> = { ...r, ...(r.opened_at && r.opened_at > r.closed_at ? { closed_at: r.opened_at } : {}) };
-    for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio"]) if (!extra.includes(c)) delete out[c];
+    for (const c of ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio", "gate_info"]) if (!extra.includes(c)) delete out[c];
     return out;
   });
   // until the database allows result "closed" (Bounce Schedule, 02:45 PKT session end) / "blocked" (first touch not traded) those rows are left out,

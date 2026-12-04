@@ -1,6 +1,6 @@
 // How each TradingView strategy trades - shown on its history tab ("How this strategy works").
 
-export type StrategyKey = "lux" | "bounce" | "bsched";
+export type StrategyKey = "lux" | "bounce" | "bsched" | "bgate";
 
 type StrategyInfo = { name: string; script: string; tab: string; href: string; traded: string; summary: string; rules: string[] };
 
@@ -58,6 +58,21 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
       "A pending setup whose pot, session or news window closes is cancelled. First touch only: an order block is used up at its first E1 touch - if it had no limits then (pot, session, news closed, or another setup running), it is never traded on a later touch and is listed as NOT TRADED with the reason.",
       "H1 ADX and EMAs always from the last closed H1 candle (it changes once per hour, at the H1 close).",
       "Logged with every trade / order block: daily ER20 (net move / path of the last 20 daily closes, up to yesterday) and range ratio (yesterday's true range / 20-day average). Quiet choppy day = ER20 0.15 or lower and range ratio below 1.0 - a script setting can stop new entries then (off now).",
+    ],
+  },
+  bgate: {
+    name: "Golden Gate v2.2 (EXTENDED)",
+    script: "BB_Gate_EX-GGv2.2.pine (bouncebackGate.pine, GATE = GG v2.2)",
+    tab: "Gate v2.2",
+    href: "/gate-history",
+    traded: "Traded by the Gate v2.2 EA (demo, magic 9988, alert ids _xi).",
+    summary: "Bounce Schedule with the EXTENDED schedule and Kaiser's turn gate: it flips the H1 trend early or skips a zone when the trend is turning.",
+    rules: [
+      "Pots as Bounce Schedule (P1 with ADX 26-40, P2 against ADX 21-25, P3 against ADX above 40, P4 with ADX 20-25 Asia), but with the trend the gate uses. EXTENDED schedule: P1, P2 and P3 in every session (pause 02:45-04:15 PKT, news pauses, first touch only).",
+      "gap14 / gap50 = |H1 EMA 50 - EMA 200| / H1 ATR 14 / 50 (Wilder). Structure = M30 / H1 close through the last 3/3 swing. fast = M15 and H1 EMA 5/13 on the same side. Zone break = an M30-H4 zone touched at E1 and then hit at its SL in the last 8 hours.",
+      "High charts (M10-H4) flip the trend: HI_STRUCT gap14 below 1.25 and M30 + H1 structure against it; HI_BREAK gap14 below 1.25 and a zone break against it; HI_EARLY gap14 below 1.50 and M30 structure + fast against it (M10: 1.00 / 1.00 / 2.00).",
+      "Low charts (M1-M6): LO_TURN (M30 structure and M15 EMA 5/13 against the trend, gap14 below 1.25, H1 ADX 30-40) flips the trend and no skip is checked; otherwise LO_SKIP_G3 (gap50 below 1.50, fast against the zone) and LO_SKIP_G1 (gap14 below 1.00, M30 EMA 9/21 against the trend, with-trend zone) skip it.",
+      "Every touched zone is logged with its gate data: rule fired, trend used, pot and TRADE / SKIP (Excel: the gate columns).",
     ],
   },
 };

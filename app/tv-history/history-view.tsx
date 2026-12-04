@@ -180,7 +180,7 @@ const closedText = (iso: string) => new Date(iso).toLocaleString("en-GB", { day:
  *  "bounce" = the Bounce Back OB script (keys "BOUNCE|...", its own strategy: only the H1 ADX / trend pots P1-P3). */
 export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" | "bsched" }) {
   // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
-  const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = flux;
+  const flux = source === "flux", sched = source === "bsched", bounce = source === "bounce" || sched, noLive = flux, lux = source === "lux";
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
   // (told apart by the bot name the EA sends - "M5 Bounce Back (Demo.123)" / "M5 Bounce Schedule (Demo.123)" - or the
   // default magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule; anything else = Touch & Go)
@@ -208,6 +208,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [res, setRes] = useState<"all" | "target" | "be" | "sl" | "closed">("all");
   const [trendF, setTrendF] = useState<"all" | "with" | "against">("all");
   const [live, setLive] = useState<Map<string, LiveTrade[]>>(new Map());
+  // TradingView History tab: the Bounce Back / Bounce Schedule trades (their order blocks Touch & Go did not trade)
+  const [otherRows, setOtherRows] = useState<TvTrade[]>([]);
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
 
@@ -239,32 +241,75 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       }
       if (!alive) return;
       setLive(byKey);
-      setTrades((data ?? []).map((row) => ({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
+      const toTrade = (row: Record<string, any>): TvTrade => ({
         key: String(row.key), symbol: String(row.symbol), tf: String(row.tf), side: row.side === "sell" ? "sell" : "buy", closedAt: String(row.closed_at),
         result: (["target", "be", "worked", "fail", "closed", "blocked"].includes(String(row.result)) ? row.result : "fail") as Result,
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
         takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null, exitPrice: row.exit_price == null ? null : Number(row.exit_price),
         reason: row.reason ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
-      })));
+      });
+      setTrades((data ?? []).map(toTrade));
+      if (lux) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
+        const other: Record<string, any>[] = [];
+        for (const pre of ["BOUNCE|%", "BSCHED|%"]) {
+          for (let off = 0; off < 20000; off += 1000) {
+            const r = await supabase.from("tv_trades").select("*").gte("closed_at", from).like("key", pre).neq("result", "blocked").order("closed_at", { ascending: false }).range(off, off + 999);
+            if (r.error) break;
+            other.push(...(r.data ?? []));
+            if ((r.data ?? []).length < 1000) break;
+          }
+        }
+        if (!alive) return;
+        setOtherRows(other.map(toTrade));
+      }
       setLoading(false);
     }
     // show what is stored at once, then pull the newest TradingView alerts from the bridge (a few seconds) and refresh
     load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
     return () => { alive = false; };
-  }, [flux, bounce, sched, noLive]);
+  }, [flux, bounce, sched, noLive, lux]);
 
   const symbols = useMemo(() => [...new Set(trades.map((t) => t.symbol))].sort(), [trades]);
   // every timeframe M1 .. H1 always has its button (also before it has trades), plus any other timeframe that has trades
   const tfs = useMemo(() => [...new Set([...ALL_TFS, ...trades.filter((t) => symbol === "all" || t.symbol === symbol).map((t) => t.tf)])].sort((a, b) => tfMinutes(a) - tfMinutes(b)), [trades, symbol]);
-  const [shown, shownBlocked] = useMemo(() => {
+  // order blocks Bounce Back / Bounce Schedule traded but Touch & Go did not (TradingView History tab only), with why
+  const missed = useMemo(() => {
+    if (!lux || otherRows.length === 0) return [];
+    const obOf = (t: TvTrade) => t.key.split("|").pop() ?? "";
+    const tgKeys = new Set(trades.map((t) => `${t.symbol}|${t.tf}|${obOf(t)}`));
+    const tgBy = new Map<string, TvTrade[]>();
+    for (const t of trades) tgBy.set(`${t.symbol}|${t.tf}`, [...(tgBy.get(`${t.symbol}|${t.tf}`) ?? []), t]);
+    const zones = new Map<string, { bb?: TvTrade; bs?: TvTrade }>();
+    for (const o of otherRows) {
+      const k = `${o.symbol}|${o.tf}|${obOf(o)}`;
+      if (tgKeys.has(k)) continue;
+      const z = zones.get(k) ?? {};
+      if (o.key.startsWith("BSCHED|")) z.bs = o; else z.bb = o;
+      zones.set(k, z);
+    }
+    return [...zones.values()].map((z) => {
+      const t = (z.bb ?? z.bs)!, t0 = new Date(t.openedAt ?? t.closedAt).getTime(), tg = tgBy.get(`${t.symbol}|${t.tf}`) ?? [];
+      const opened = tg.map((x) => new Date(x.openedAt ?? x.closedAt).getTime());
+      const busy = tg.find((x) => new Date(x.openedAt ?? x.closedAt).getTime() <= t0 && t0 <= new Date(x.closedAt).getTime());
+      const last = Math.max(...opened, 0), first = Math.min(...opened, Infinity);
+      const why = tg.length === 0 ? `No Touch & Go alert on ${tfLabel(t.tf)}` : busy ? `Touch & Go trade running: ${zoneId(busy)}`
+        : t0 > last + 12 * 3600000 ? `No Touch & Go trade on ${tfLabel(t.tf)} since ${closedText(new Date(last).toISOString())} - alert off?`
+        : t0 < first ? `Before the Touch & Go ${tfLabel(t.tf)} data` : "Touch & Go had its limits on another (closer) order block";
+      return { t, bb: z.bb, bs: z.bs, why };
+    }).sort((a, b) => b.t.closedAt.localeCompare(a.t.closedAt));
+  }, [lux, trades, otherRows]);
+  const [shown, shownBlocked, shownMissed] = useMemo(() => {
     const today = pktMidnight(Date.now());
     const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
       : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
     const pass = (t: TvTrade) => (symbol === "all" || t.symbol === symbol) && (tf.length === 0 || tf.includes(t.tf)) && (session === "all" || sessOfT(t) === session) && (market === "all" || t.market === market) && (trendF === "all" || t.trend === trendF) && (pot === "all" || t.pot === pot) && new Date(t.closedAt).getTime() >= from && new Date(t.closedAt).getTime() < to;
     // "blocked" = an order block NOT traded (Bounce Schedule first touch rule): never a trade, listed apart (only with result "All")
     return [trades.filter((t) => t.result !== "blocked" && pass(t) && (res === "all" || (res === "sl" ? t.result === "fail" || t.result === "worked" : t.result === res))),
-      res === "all" ? trades.filter((t) => t.result === "blocked" && pass(t)) : []];
-  }, [trades, symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
+      res === "all" ? trades.filter((t) => t.result === "blocked" && pass(t)) : [],
+      res === "all" ? missed.filter((m) => pass(m.t)) : []];
+  }, [trades, missed, symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
   // back to page 1 whenever the filters change
   useEffect(() => { setPage(0); }, [symbol, tf, days, dFrom, dTo, session, market, res, trendF, pot]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
@@ -316,6 +361,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       ["P/L (USD, lots per chart)", 14], [`${LIVE} P/L (USD)`, 14], ["Max move (pips)", 11], ["Max move from", 9], ["Max move price", 12], ["Max move profit (USD)", 14],
       ["Max against (pips)", 11], ["Max against price", 12], ["After SL beyond E4 (pips)", 13], ["After SL: TP1 reached", 12], ["Max profit before SL (USD)", 15], ["Runs", 48], ...(bounce ? [["ADX pot", 8]] : []), ["Zone ID (same in every tab)", 30],
       ...(sched ? [["Traded", 7], ["Not traded: why (first touch)", 40], ["ER20", 7], ["Range ratio", 8], ["Quiet choppy day", 9]] : []),
+      ...(lux ? [["Traded by Touch & Go", 9], ["Bounce Back result", 15], ["Bounce Back P/L (USD)", 13], ["Bounce Schedule result", 15], ["Bounce Schedule P/L (USD)", 13], ["Why Touch & Go did not trade it", 50]] : []),
     ].map(([header, width]) => ({ header: String(header), width: Number(width) }));
     const colOf = (h: string) => ws.columns.findIndex((c) => c.header === h);
     const num = (v: string | undefined) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : v ?? "");
@@ -328,7 +374,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         m?.pl == null ? "" : Math.round(m.pl * 100) / 100, lv.length ? Math.round(lv.reduce((sum, l) => sum + (l.usd ?? 0), 0) * 100) / 100 : "",
         mv?.pips ?? "", mv ? `E${mv.lvl}` : "", mv ? Number(priceText(t.symbol, mv.price)) : "", mv ? Math.round(mv.usd * 100) / 100 : "",
         ag?.pips ?? "", ag ? Number(priceText(t.symbol, ag.price)) : "", t.afterSlResult === "over" ? "70+" : t.afterSl ?? "", t.afterSlResult === "tp1" ? "yes" : t.afterSlResult === "over" ? "no" : "", m?.peak == null ? "" : Math.round(m.peak * 100) / 100, t.runs, ...(bounce ? [t.pot ?? ""] : []), zoneId(t),
-        ...(sched ? ["yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : [])]);
+        ...(sched ? ["yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : []), ...(lux ? ["yes", "", "", "", "", ""] : [])]);
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };
     }
@@ -343,6 +389,19 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       set("ADX pot", t.pot ?? ""); set("Zone ID (same in every tab)", zoneId(t)); set("Traded", "no"); set("Not traded: why (first touch)", t.reason ?? ""); set("ER20", t.er20); set("Range ratio", t.rangeRatio); set("Quiet choppy day", quietOf(t));
       const row = ws.addRow(v);
       row.font = { color: { argb: "FF7F8C8D" } };
+    }
+    // order blocks Touch & Go did not trade (Bounce Back / Bounce Schedule did): "Traded by Touch & Go" = no, their results + why
+    for (const { t, bb, bs, why } of shownMissed) {
+      const v: (string | number)[] = ws.columns.map(() => "");
+      const set = (h: string, x: string | number | null | undefined) => { const i = colOf(h); if (i >= 0 && x != null) v[i] = x; };
+      const ob = obTimeIso(t.key), pl = (x?: TvTrade) => { const p = x ? money(x).pl : null; return p == null ? "" : Math.round(p * 100) / 100; };
+      set("Opened - E1 filled (PKT)", t.openedAt ? closedText(t.openedAt).replace(" PKT", "") : ""); set("OB time (PKT)", ob ? closedText(ob).replace(" PKT", "") : "");
+      set("Symbol", t.symbol); set("Chart", tfLabel(t.tf)); set("Session", SESSION_LABELS[sessOfT(t)]); set("Side", t.side.toUpperCase()); set("Result", "NOT TRADED");
+      set("Trend", t.trend ?? ""); set("Market", t.market ?? ""); set("H1 ADX", t.adx); ["E1", "E2", "E3", "E4"].forEach((h, k) => set(h, num(t.limits[k]))); set("SL", num(t.stopLoss));
+      set("Zone ID (same in every tab)", zoneId(t)); set("Traded by Touch & Go", "no");
+      set("Bounce Back result", bb ? RESULT_LABELS[bb.result] : "-"); set("Bounce Back P/L (USD)", pl(bb)); set("Bounce Schedule result", bs ? RESULT_LABELS[bs.result] : "-"); set("Bounce Schedule P/L (USD)", pl(bs));
+      set("Why Touch & Go did not trade it", why);
+      ws.addRow(v).font = { color: { argb: "FF7F8C8D" } };
     }
     for (const c of [20, 21, 25, 30]) ws.getColumn(c).numFmt = "#,##0.00";
     const head = ws.getRow(1);
@@ -413,7 +472,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
 
     {error && <p className="notice">{error}</p>}
     <section className="table-card">
-      <div className="table-title"><h2>Closed trades</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} trade${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={!shown.length && !shownBlocked.length} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
+      <div className="table-title"><h2>Closed trades</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} trade${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={!shown.length && !shownBlocked.length && !shownMissed.length} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
       <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Closed (Pakistan time) / Opened / OB time / Chart / Session</th><th>Side / Result / Trend / Market</th><th>Entries (✓ filled) / SL</th><th>Take Profit</th><th>P/L (lots per chart)</th>{!noLive && <th>{LIVE} (MT5)</th>}<th>Max Move / Profit</th><th>Max Against (after last entry)</th><th>Max Profit before SL</th><th>Runs (pips per entry)</th></tr></thead>
         <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={noLive ? 9 : 10}>{loading ? "Loading…" : "No TradingView trades in this period yet."}</td></tr> : pageRows.map((t) => {
           const n = filledOf(t), m = moneyOf.get(t.key), mv = maxMove(t), ag = against(t, n), lv = liveOf(t);
@@ -440,6 +499,19 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>Next →</button>
       </div>}
     </section>
+
+    {lux && shownMissed.length > 0 && <section className="table-card">
+      <div className="table-title"><h2>Not traded by Touch &amp; Go - traded by Bounce Back / Bounce Schedule</h2><span className="tv-title-right">{shownMissed.length} order block{shownMissed.length === 1 ? "" : "s"}{shownMissed.length > 100 ? " (newest 100 here, all in the Excel)" : ""}</span></div>
+      <p className="subhead">Touch &amp; Go keeps one setup per chart, on the fresh order block nearest to price; Bounce Back / Bounce Schedule take only an order block in an open pot, so they sometimes trade a different one. Not in the Touch &amp; Go totals above.</p>
+      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Opened (Pakistan time) / OB time / Chart</th><th>Side / Trend / Market</th><th>E1 / E4 / SL</th><th>Bounce Back (lots per chart)</th><th>Bounce Schedule (lots per chart)</th><th>Why Touch &amp; Go did not trade it</th></tr></thead>
+        <tbody>{shownMissed.slice(0, 100).map(({ t, bb, bs, why }) => <tr key={t.key}>
+          <td><b>{closedText(t.openedAt ?? t.closedAt)}</b>{obTimeIso(t.key) && <span className="entry-sub tv-obtime">OB: {closedText(obTimeIso(t.key)!)}</span>}<span className="entry-sub">{t.symbol} · {tfLabel(t.tf)} · {SESSION_LABELS[sessOfT(t)]}</span><span className="entry-sub">{zoneId(t)}</span></td>
+          <td><span className={`pill ${t.side === "buy" ? "gain" : "loss"}`}>{t.side === "buy" ? "BUY" : "SELL"}</span>{t.trend && <span className="entry-sub">{t.trend === "with" ? "With trend" : "Against trend"}</span>}{t.market && <span className="entry-sub">{t.market}{t.adx != null && ` · ADX ${t.adx.toFixed(1)}`}</span>}</td>
+          <td>{t.limits[0] ? <span className="entry-sub">E1 {t.limits[0]}</span> : "—"}{t.limits[3] && <span className="entry-sub">E4 {t.limits[3]}</span>}{t.stopLoss && <span className="entry-sub negative">SL {t.stopLoss}</span>}</td>
+          {[bb, bs].map((x, k) => { const p = x ? money(x).pl : null; return <td key={k} className={p == null ? "" : p > 0 ? "positive" : p < 0 ? "negative" : ""}>{x ? <><span className={`pill ${RESULT_TONE[x.result]}`}>{RESULT_LABELS[x.result]}</span>{p != null && <span className="entry-sub"><b>{usd(p)}</b></span>}<span className="entry-sub">{x.pot ?? ""}</span></> : <span className="tv-from">not traded</span>}</td>; })}
+          <td>{why}</td>
+        </tr>)}</tbody></table></div>
+    </section>}
 
     {sched && shownBlocked.length > 0 && <section className="table-card">
       <div className="table-title"><h2>Not traded - first touch blocked</h2><span className="tv-title-right">{shownBlocked.length} order block{shownBlocked.length === 1 ? "" : "s"}{shownBlocked.length > 100 ? " (newest 100 here, all in the Excel)" : ""}</span></div>

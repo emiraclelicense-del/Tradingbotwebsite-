@@ -52,6 +52,7 @@ const LOT_PLAN: Record<string, number[]> = {
 // every chart uses one of the 3 plans: below M15 (M5, M10, M12) -> M10 lots, M15 -> M15 lots, M20 and above (M30, H1) -> M20 lots
 const planOf = (tf: string) => (LOT_PLAN[tf] ? tf : tfMinutes(tf) < 15 ? "10" : "20");
 // Gate v2.2 (keys "BG..."): 100% of the lot at E1 on every chart, the other levels 0.01 markers (Kaiser, 4 Dec)
+// Golden Gate demo accounts: 1.00 lot at E1, the other levels 0.01 markers
 const GATE_LOTS = [1, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01];
 const lotsOf = (t: { tf: string; key: string }) => (t.key.startsWith("BG") ? GATE_LOTS : LOT_PLAN[planOf(t.tf)]);
 const PLAN_USERS: Record<string, string> = { "10": "M5 · M10 · M12", "15": "M15", "20": "M20 · M30 · H1" };
@@ -152,7 +153,7 @@ function money(t: TvTrade): { pl: number | null; peak: number | null } {
 }
 
 /** The same setup on the live MT5 account (Trade History): EA key "<account>_<magic>_<M10>_<OB id>_<setup>" <-> TradingView "XAUUSD|10|<OB id>". */
-type LiveTrade = { tf: string; obId: string; account: string; result: string; pips: number | null; usd: number | null; trend: string | null };
+type LiveTrade = { tf: string; obId: string; account: string; result: string; pips: number | null; usd: number | null; trend: string | null; golden: string | null };
 const liveKey = (tf: string, obId: string) => `${tf}|${obId}`;
 const LIVE_RESULT: Record<string, string> = { tp: "TP", sl: "SL", be: "BE", open: "Running" };
 
@@ -204,7 +205,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
   // (told apart by the bot name the EA sends - "M5 Bounce Back (Demo.123)" / "M5 Bounce Schedule (Demo.123)" - or the
   // default magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule; anything else = Touch & Go)
-  const eaStrat = (magic: string, bot: string) => (/Gate/i.test(bot) || magic === "9988" ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
+  const eaStrat = (magic: string, bot: string) => (/Gate/i.test(bot) || ["9988", "9981", "9982", "9983"].includes(magic) ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
   const eaMagicOk = (magic: string, bot: string) => eaStrat(magic, bot) === source;
   const LIVE = bounce ? "Demo account" : "Live account";
   // lots table: Gate = one plan for every chart
@@ -253,12 +254,18 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       if (!alive) return;
       if (loadError) setError("Could not load the TradingView history.");
       // the live account trades of the same period (MT5 EA -> Trade History), matched by chart + order block
-      const { data: eaRows } = noLive ? { data: [] } : await supabase.from("trade_entries").select("ea_key, bot_name, result, pips, profit_usd, trend").not("ea_key", "is", null).gte("created_at", new Date(Date.now() - 33 * 86400000).toISOString()).limit(2000);
+      // golden_info (Golden Gate EA exit profile log) only once the column exists - older databases load without it
+      const eaSel = async (cols: string) => supabase.from("trade_entries").select(cols).not("ea_key", "is", null).gte("created_at", new Date(Date.now() - 33 * 86400000).toISOString()).limit(2000);
+      let eaRes = noLive ? { data: [], error: null } : await eaSel("ea_key, bot_name, result, pips, profit_usd, trend, golden_info");
+      if (!noLive && eaRes.error) eaRes = await eaSel("ea_key, bot_name, result, pips, profit_usd, trend");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
+      const eaRows = (eaRes.data ?? []) as Record<string, any>[];
       const byKey = new Map<string, LiveTrade[]>();
-      for (const r of eaRows ?? []) {
+      for (const r of eaRows) {
         const parts = String(r.ea_key).split("_"), m = /^M(\d+)$/.exec(parts[2] ?? "");
         if (parts.length < 5 || !m || !eaMagicOk(parts[1] ?? "", String(r.bot_name ?? ""))) continue;
-        const lt: LiveTrade = { tf: m[1], obId: parts[3], account: String(r.bot_name ?? parts[0]).replace(/^.*\((.*)\)$/, "$1"), result: String(r.result), pips: r.pips == null ? null : Number(r.pips), usd: r.profit_usd == null ? null : Number(r.profit_usd), trend: r.trend ? String(r.trend) : null };
+        const golden = r.golden_info ? String(r.golden_info) : null, prof = golden ? golden.split("|")[0].replace(/^Golden /, "") + " · " : "";
+        const lt: LiveTrade = { tf: m[1], obId: parts[3], account: prof + String(r.bot_name ?? parts[0]).replace(/^.*\((.*)\)$/, "$1"), result: String(r.result), pips: r.pips == null ? null : Number(r.pips), usd: r.profit_usd == null ? null : Number(r.profit_usd), trend: r.trend ? String(r.trend) : null, golden };
         const k = liveKey(lt.tf, lt.obId);
         byKey.set(k, [...(byKey.get(k) ?? []), lt]);
       }
@@ -462,6 +469,21 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
           return ["yes", r(o.bb, false), pl(o.bb), r(o.bs, true), pl(o.bs), ""]; })() : [])]);
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };
+    }
+    // Golden Gate: one row per demo-account trade with its exit profile (THE GOLDEN TARGETS, Kaiser 4 Dec)
+    if (gate) {
+      const gs = wb.addWorksheet("Golden Targets", { views: [{ state: "frozen", ySplit: 1 }] });
+      gs.columns = [["Account", 18], ["Exit profile", 13], ["Chart", 7], ["Side", 6], ["Zone ID (same in every tab)", 30], ["Opened - E1 filled (PKT)", 18], ["E1", 10], ["SL", 10], ["Take profit", 30],
+        ["TP1 time UTC", 19], ["TP1 price", 10], ["Exit time UTC", 19], ["Exit price", 10], ["Exit reason", 12], ["P/L first half (USD)", 13], ["P/L second half (USD)", 13],
+        ["Golden Run: second half at TP2 would have made (USD)", 18], ["P/L total incl. markers (USD)", 14]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+      const utc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+      const nm = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : x ?? "");
+      for (const t of shown) for (const l of liveOf(t)) {
+        const g = (l.golden ?? "").split("|");
+        const row = gs.addRow([l.account.replace(/^.*· /, ""), g[0] ?? "", tfLabel(t.tf), t.side.toUpperCase(), zoneId(t), t.openedAt ? closedText(t.openedAt).replace(" PKT", "") : "", nm(t.limits[0]), nm(t.stopLoss), t.takeProfit,
+          utc(g[1]), nm(g[2]), utc(g[3]), nm(g[4]), g[5] ?? (l.result === "open" ? "OPEN" : ""), nm(g[6]), nm(g[7]), nm(g[8]), l.usd ?? ""]);
+        for (const ci of [15, 16, 17, 18]) { const c = row.getCell(ci); if (typeof c.value === "number") c.font = { color: { argb: c.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
+      }
     }
     // order blocks NOT traded (first touch blocked): same columns, "Traded" = no + why; the first touch in "Opened"
     for (const t of shownBlocked) {

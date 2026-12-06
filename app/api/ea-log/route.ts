@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 //   {"ea_key":"...","event":"open"|"close","trade_date":"2026-11-24","bot_name":"OB Touch XAUUSD","session":"london",
 //    "timeframe":"M10","side":"buy","entry":"4128.10-4131.40","layers":3,"active_entry":"E3 4130.20","stop_loss":"4125.00",
 //    "take_profit":"4135.00-4160.00","result":"open"|"tp"|"sl"|"be","pips":12.5,"profit_usd":70.92,"comment":"..."}
+// Golden Gate EA (v1.10+) also sends "golden": "Golden Run|TP1 unix|TP1 price|exit unix|exit price|exit reason|P/L 1st half|P/L 2nd half|2nd half at TP2".
 // Header "x-ea-token" must equal the Vercel env EA_LOG_TOKEN. Rows are written with SUPABASE_SERVICE_ROLE_KEY (server only).
 
 export const runtime = "nodejs";
@@ -53,20 +54,27 @@ export async function POST(request: Request) {
   };
   // EA trend ("With trend" / "Against trend", H1 EMA 50/200 at the first fill)
   const trend = text(body.trend, 60);
+  // Golden Targets (Golden Gate EA): stored only when sent, so the other EAs' rows never lose / need the column
+  const golden = text(body.golden, 300);
+  const full = golden ? { ...row, golden_info: golden } : row;
+  // the golden_info column not created yet (SQL not run): the row is still saved without it
+  const noCol = (e: { message: string } | null) => !!e && /golden_info/.test(e.message);
 
   const db = createClient(url, key, { auth: { persistSession: false } });
   const { data: existing, error: findError } = await db.from("trade_entries").select("id, result, trend").eq("ea_key", eaKey).maybeSingle();
   if (findError) return Response.json({ error: findError.message }, { status: 500 });
 
   if (!existing) {
-    const { error } = await db.from("trade_entries").insert({ ...row, trend, comment: text(body.comment, 1000) });
+    let { error } = await db.from("trade_entries").insert({ ...full, trend, comment: text(body.comment, 1000) });
+    if (noCol(error)) ({ error } = await db.from("trade_entries").insert({ ...row, trend, comment: text(body.comment, 1000) }));
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ ok: true, action: "inserted" });
   }
   // a late / repeated "open" never turns a finished trade back into a running one
   if (event === "open" && existing.result !== "open") return Response.json({ ok: true, action: "ignored" });
   // comment, proof, MAE / MFE edited by the admin stay as they are; the trend is only filled when still empty
-  const { error } = await db.from("trade_entries").update(existing.trend || !trend ? row : { ...row, trend }).eq("id", existing.id);
+  let { error } = await db.from("trade_entries").update(existing.trend || !trend ? full : { ...full, trend }).eq("id", existing.id);
+  if (noCol(error)) ({ error } = await db.from("trade_entries").update(existing.trend || !trend ? row : { ...row, trend }).eq("id", existing.id));
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ ok: true, action: "updated" });
 }

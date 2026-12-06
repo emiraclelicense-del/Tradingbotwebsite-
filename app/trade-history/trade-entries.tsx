@@ -6,7 +6,7 @@ import { supabase } from "../supabase";
 type Side = "buy" | "sell";
 type Outcome = "tp" | "sl" | "be" | "open";
 type Session = "asian" | "london" | "newyork";
-type TradeEntry = { id: string; date: string; botName: string; session: Session | null; trend: string; timeframe: string; side: Side; entry: string; layers: number | null; activeEntry: string; stopLoss: string; takeProfit: string; maxMove: number | null; mae: string; mfe: string; comment: string; result: Outcome; pips: number | null; profitUsd: number | null; proofUrl: string };
+type TradeEntry = { id: string; date: string; botName: string; session: Session | null; trend: string; timeframe: string; side: Side; entry: string; layers: number | null; activeEntry: string; stopLoss: string; takeProfit: string; maxMove: number | null; mae: string; mfe: string; comment: string; result: Outcome; pips: number | null; profitUsd: number | null; proofUrl: string; golden: string };
 
 const TIMEFRAMES = ["M10", "M12", "M15", "M20", "M30", "Emiracle", "Range of Candle"];
 const SESSION_LABELS: Record<Session, string> = { asian: "Asian", london: "London", newyork: "New York" };
@@ -57,7 +57,7 @@ const toEntry = (row: Record<string, unknown>): TradeEntry => ({
   layers: row.layers == null ? null : Number(row.layers), activeEntry: row.active_entry ? String(row.active_entry) : "",
   stopLoss: row.stop_loss ? String(row.stop_loss) : "", takeProfit: row.take_profit ? String(row.take_profit) : "",
   maxMove: row.max_move == null ? null : Number(row.max_move), mae: row.mae ? String(row.mae) : "", mfe: row.mfe ? String(row.mfe) : "", comment: row.comment ? String(row.comment) : "",
-  pips: row.pips == null ? null : Number(row.pips), profitUsd: row.profit_usd == null ? null : Number(row.profit_usd), proofUrl: row.proof_url ? String(row.proof_url) : "",
+  pips: row.pips == null ? null : Number(row.pips), profitUsd: row.profit_usd == null ? null : Number(row.profit_usd), proofUrl: row.proof_url ? String(row.proof_url) : "", golden: row.golden_info ? String(row.golden_info) : "",
 });
 
 type Props = {
@@ -248,7 +248,7 @@ export default function TradeEntries({ isAdmin, botNames, inScope, scopeLabel }:
           <b className={`cell-stack ${row.profitUsd == null ? "" : row.profitUsd > 0 ? "positive" : row.profitUsd < 0 ? "negative" : ""}`}>{row.profitUsd == null ? "—" : signedUsd(row.profitUsd)}</b></td>
         <td>{row.layers ?? "—"}</td>
         <td>{row.activeEntry ? <b>{row.activeEntry}</b> : "—"}</td>
-        <td><span className={`pill ${row.result === "tp" ? "gain" : row.result === "sl" ? "loss" : row.result === "open" ? "open" : "be"}`}>{OUTCOME_LABELS[row.result]}</span></td>
+        <td><span className={`pill ${row.result === "tp" ? "gain" : row.result === "sl" ? "loss" : row.result === "open" ? "open" : "be"}`}>{OUTCOME_LABELS[row.result]}</span>{row.golden && (() => { const g = row.golden.split("|"); return <span className="entry-sub">{g[0]}{g[5] ? ` · ${g[5]}` : ""}{g[6] ? ` · 1st ${g[6]}` : ""}{g[7] ? ` · 2nd ${g[7]}` : ""}{g[8] ? ` · at TP2 ${g[8]}` : ""}</span>; })()}</td>
         <td className="entries-comment-cell" title={row.comment || undefined}>{row.comment || "—"}</td>
         <td>{row.maxMove != null ? <b>+{row.maxMove} pips</b> : "—"}</td>
         {isAdmin && <td><button className="edit" type="button" onClick={() => startEdit(row)} aria-label={`Edit ${row.botName} trade on ${row.date}`}>Edit</button><button className="delete" onClick={() => removeEntry(row)} aria-label={`Delete ${row.botName} trade on ${row.date}`}>×</button></td>}

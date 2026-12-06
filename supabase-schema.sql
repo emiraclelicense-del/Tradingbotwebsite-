@@ -35,6 +35,7 @@ alter table public.trade_entries alter column pips drop not null;
 alter table public.trade_entries add column if not exists mae text;
 alter table public.trade_entries add column if not exists mfe text;
 alter table public.trade_entries add column if not exists profit_usd numeric;
+alter table public.trade_entries add column if not exists golden_info text;   -- Golden Gate EA: profile | TP1 time | TP1 price | exit time | exit price | exit reason | P/L 1st half | P/L 2nd half | Run: 2nd half at TP2
 alter table public.trade_entries alter column trade_date drop not null;
 alter table public.trade_entries alter column bot_name drop not null;
 alter table public.trade_entries alter column entry drop not null;

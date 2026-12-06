@@ -65,7 +65,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
     script: "BB_Gate_EX-GGv2.2.pine (bouncebackGate.pine, GATE = GG v2.2)",
     tab: "Golden Gate",
     href: "/gate-history",
-    traded: "Traded by the Gate v2.2 EA (demo, magic 9988, alert ids _xi).",
+    traded: "Traded by three demo EAs (alert ids _xi), one per exit profile - THE GOLDEN TARGETS: D1 Golden Strike EA (magic 9981), D2 Golden Split EA (9982), D3 Golden Run EA (9983). 1.00 lot at E1, the other levels 0.01 markers.",
     summary: "Bounce Schedule with the EXTENDED schedule and Kaiser's turn gate: it flips the H1 trend early or skips a zone when the trend is turning.",
     rules: [
       "Pots as Bounce Schedule (P1 with ADX 26-40, P2 against ADX 21-25, P3 against ADX above 40, P4 with ADX 20-25 Asia), but with the trend the gate uses. EXTENDED schedule: P1, P2 and P3 in every session (pause 02:45-04:15 PKT, news pauses, first touch only).",
@@ -73,6 +73,11 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
       "High charts (M10-H4) flip the trend: HI_STRUCT gap14 below 1.25 and M30 + H1 structure against it; HI_BREAK gap14 below 1.25 and a zone break against it; HI_EARLY gap14 below 1.50 and M30 structure + fast against it (M10: 1.00 / 1.00 / 2.00).",
       "Low charts (M1-M6): LO_TURN (M30 structure and M15 EMA 5/13 against the trend, gap14 below 1.25, H1 ADX 30-40) flips the trend and no skip is checked; otherwise LO_SKIP_G3 (gap50 below 1.50, fast against the zone) and LO_SKIP_G1 (gap14 below 1.00, M30 EMA 9/21 against the trend, with-trend zone) skip it.",
       "Every touched zone is logged with its gate data: rule fired, trend used, pot and TRADE / SKIP (Excel: the gate columns).",
+      "THE GOLDEN TARGETS (exit profile per demo account; Golden Gate decides the direction, the Golden Targets how the profit is taken). Same for all three: the whole lot at E1, the original zone SL, TP1 / TP2 as above, unfilled limits cancelled at TP1, daily flat 02:45 PKT.",
+      "Golden Strike: 100% closed at TP1 (or 100% at the SL first).",
+      "Golden Split: at TP1 50% of everything filled (E1-E4) is closed and the SL of the rest moves to E1 + 10 pips; the other 50% at TP2 (M10 and higher too: TP2, never TP3 / TP4, no trailing) or at entry + 10 pips if price comes back first.",
+      "Golden Run: at TP1 50% of everything filled (E1-E4) is closed and the SL of the rest moves to E1 + 10 pips; the other 50% has no TP: it closes at the first M5 candle that CLOSES on the wrong side of the M5 EMA50 (BUY below, SELL above; only after TP1, wicks don't count), at entry + 10 pips, or at the daily flat. Logged: what that half would have made at TP2.",
+      "Logged per demo trade (Excel sheet Golden Targets): exit profile, TP1 time / price, exit time / price / reason (TP1 / TP2 / RUNNER EMA / SL / ENTRY STOP / DAILY FLAT), P/L first and second half.",
     ],
   },
 };

@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   // EA trend ("With trend" / "Against trend", H1 EMA 50/200 at the first fill)
   const trend = text(body.trend, 60);
   // Golden Targets (Golden Gate EA): stored only when sent, so the other EAs' rows never lose / need the column
-  const golden = text(body.golden, 300);
+  const golden = text(body.golden, 800);
   const full = golden ? { ...row, golden_info: golden } : row;
   // the golden_info column not created yet (SQL not run): the row is still saved without it
   const noCol = (e: { message: string } | null) => !!e && /golden_info/.test(e.message);

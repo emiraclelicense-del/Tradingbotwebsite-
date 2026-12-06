@@ -205,7 +205,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
   // (told apart by the bot name the EA sends - "M5 Bounce Back (Demo.123)" / "M5 Bounce Schedule (Demo.123)" - or the
   // default magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule; anything else = Touch & Go)
-  const eaStrat = (magic: string, bot: string) => (/Gate/i.test(bot) || ["9988", "9981", "9982", "9983"].includes(magic) ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
+  const eaStrat = (magic: string, bot: string) => (/Gate|Golden/i.test(bot) || ["9988", "9981", "9982", "9983"].includes(magic) ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
   const eaMagicOk = (magic: string, bot: string) => eaStrat(magic, bot) === source;
   const LIVE = bounce ? "Demo account" : "Live account";
   // lots table: Gate = one plan for every chart
@@ -475,14 +475,18 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       const gs = wb.addWorksheet("Golden Targets", { views: [{ state: "frozen", ySplit: 1 }] });
       gs.columns = [["Account", 18], ["Exit profile", 13], ["Chart", 7], ["Side", 6], ["Zone ID (same in every tab)", 30], ["Opened - E1 filled (PKT)", 18], ["E1", 10], ["SL", 10], ["Take profit", 30],
         ["TP1 time UTC", 19], ["TP1 price", 10], ["Exit time UTC", 19], ["Exit price", 10], ["Exit reason", 12], ["P/L first half (USD)", 13], ["P/L second half (USD)", 13],
-        ["Golden Run: second half at TP2 would have made (USD)", 18], ["P/L total incl. markers (USD)", 14]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+        ["Golden Run: second half at TP2 would have made (USD)", 18], ["P/L total incl. markers (USD)", 14],
+        ["Virtual Golden Strike (USD)", 14], ["Virtual Golden Split (USD)", 14], ["Zone depth d ($)", 9], ["Session", 10], ["Largest move for, to the daily close ($)", 14], ["Largest move against, to the daily close ($)", 14], ["Repeat flag", 7],
+        ["Virtual Run with the zone stop (USD)", 14], ["Virtual 100-pip stop on an M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Stop traded", 13], ["M5 close beyond the 100-pip stop (pips)", 12], ["Virtual exit reasons (Run zone; Strike; Split; M5 close; touch)", 50]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
       const utc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
       const nm = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : x ?? "");
       for (const t of shown) for (const l of liveOf(t)) {
         const g = (l.golden ?? "").split("|");
         const row = gs.addRow([l.account.replace(/^.*· /, ""), g[0] ?? "", tfLabel(t.tf), t.side.toUpperCase(), zoneId(t), t.openedAt ? closedText(t.openedAt).replace(" PKT", "") : "", nm(t.limits[0]), nm(t.stopLoss), t.takeProfit,
-          utc(g[1]), nm(g[2]), utc(g[3]), nm(g[4]), g[5] ?? (l.result === "open" ? "OPEN" : ""), nm(g[6]), nm(g[7]), nm(g[8]), l.usd ?? ""]);
-        for (const ci of [15, 16, 17, 18]) { const c = row.getCell(ci); if (typeof c.value === "number") c.font = { color: { argb: c.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
+          utc(g[1]), nm(g[2]), utc(g[3]), nm(g[4]), g[5] ?? (l.result === "open" ? "OPEN" : ""), nm(g[6]), nm(g[7]), nm(g[8]), l.usd ?? "",
+          nm(g[9]), nm(g[10]), nm(g[11]), g[12] ?? "", nm(g[13]), nm(g[14]), g[15] === "1" ? "yes" : g[15] === "0" ? "no" : "",
+          nm(g[16]), nm(g[17]), nm(g[18]), g[19] ?? "", nm(g[20]), g[21] ?? ""]);
+        for (const ci of [15, 16, 17, 18, 19, 20, 26, 27, 28]) { const c = row.getCell(ci); if (typeof c.value === "number") c.font = { color: { argb: c.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       }
     }
     // order blocks NOT traded (first touch blocked): same columns, "Traded" = no + why; the first touch in "Opened"

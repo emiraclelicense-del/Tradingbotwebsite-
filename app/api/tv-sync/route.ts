@@ -23,14 +23,15 @@ export const dynamic = "force-dynamic";
 
 type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; reason?: string | null; er20?: number | null; range_ratio?: number | null; gate_info?: string | null; virtual_info?: string | null; from_history: boolean };
 
-// The chart history (Pine) is the reference for time / result / runs; a live close only adds the entry and SL,
+// The chart history (Pine) is the reference for time / result / runs / the ORIGINAL SL (a live close after TP1 carries the moved
+// stop, entry + 10 pips - Kaiser 7 Dec); a live close only adds the entry and SL,
 // and fills the rest while the history for that trade has not arrived yet.
 function merge(base: Row | undefined, add: Row): Row {
   if (!base) return add;
   const hist = add.from_history ? add : base.from_history ? base : add;
   const other = hist === add ? base : add;
   return { ...hist, best_run: hist.best_run ?? other.best_run, runs: hist.runs ?? other.runs,
-    entry: add.entry ?? base.entry, stop_loss: add.stop_loss ?? base.stop_loss, take_profit: add.take_profit ?? base.take_profit,
+    entry: add.entry ?? base.entry, stop_loss: hist.stop_loss ?? other.stop_loss, take_profit: add.take_profit ?? base.take_profit,
     tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? other.reason ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, virtual_info: pickV(hist.virtual_info, other.virtual_info), from_history: base.from_history || add.from_history };
 }
 

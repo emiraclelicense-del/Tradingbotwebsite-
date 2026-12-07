@@ -7,8 +7,7 @@ const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/trade-history", label: "Trade History" },
   { href: "/tv-history", label: "Touch & Go (All OBs)" },
-  { href: "/bounce-history", label: "Bounce Back" },
-  { href: "/schedule-history", label: "Bounce Schedule" },
+  // Bounce Back (/bounce-history) and Bounce Schedule (/schedule-history) are hidden from the menu; the pages still work by URL
   { href: "/gate-history", label: "Golden Gate" },
   { href: "/golden-demos", label: "Golden Demos" },
 ];

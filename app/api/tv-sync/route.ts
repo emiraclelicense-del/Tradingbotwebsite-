@@ -140,6 +140,38 @@ async function sync() {
     const symbol = typeof a.symbol === "string" ? a.symbol.replace(/^.*:/, "").toUpperCase() : "";
     const tf = typeof a.tf === "string" ? a.tf : "";
     if (!symbol || !tf) continue;
+    // Golden RR Feed (GoldenRR_Feed.pine, "src":"rr"): only its "history" items are stored - the script result of Golden Rebound
+    // (play 1, keys "GRB|...") and Golden Reclaim (play 2, "GRC|...") per zone; its zone / gate alerts are for the EA.
+    // item: trigger unix|play|trade side|zone id|E1|SL|d|level|stop|traded|why|gate|own result|v0..v6|move for|move against|break|touch|2b|beyond|gate inputs
+    if (a.src === "rr") {
+      if (a.event === "history" && typeof a.items === "string")
+        for (const item of a.items.split(";")) {
+          const p = item.split("|"), unix = Number(p[0]);
+          if (p.length < 27 || !Number.isFinite(unix) || (p[1] !== "1" && p[1] !== "2") || (p[2] !== "1" && p[2] !== "-1") || !p[3]) continue;
+          const own = num(p[12]);
+          const k = `${p[1] === "1" ? "GRB" : "GRC"}|${symbol}|${tf}|${p[3]}`;
+          const at = new Date(unix * 1000).toISOString();
+          rows.set(k, { key: k, symbol, tf, side: p[2] === "1" ? "buy" : "sell", closed_at: at, opened_at: at, result: p[9] === "1" ? (own == null ? "be" : own > 0 ? "target" : own < 0 ? "fail" : "be") : "blocked",
+            best_run: null, runs: null, entry: p[7] || null, stop_loss: p[8] || null, take_profit: null, tp_hit: null, filled: null, max_move: num(p[20]), max_against: num(p[21]),
+            reason: p[10] || null, gate_info: p[26] || null, virtual_info: item, from_history: true });
+        }
+      continue;
+    }
+    // Golden Break Script (GoldenBreak_Script.pine, "src":"brk"): the script result of every breaker ("GBRK|..."), history items only
+    // item: time|breaker side|zone id|zone side|E1|SL|d|entry|SL E4|TP|triggered|why|result|exit unix|exit price|size|speed|adx|trend|v100 close|v100 touch|move for|move against|beyond|session|touch
+    if (a.src === "brk") {
+      if (a.event === "history" && typeof a.items === "string")
+        for (const item of a.items.split(";")) {
+          const p = item.split("|"), unix = Number(p[0]);
+          if (p.length < 26 || !Number.isFinite(unix) || (p[1] !== "1" && p[1] !== "-1") || !p[2]) continue;
+          const res = num(p[12]);
+          const k = `GBRK|${symbol}|${tf}|${p[2]}`;
+          rows.set(k, { key: k, symbol, tf, side: p[1] === "1" ? "buy" : "sell", closed_at: unixIso(p[13]) ?? new Date(unix * 1000).toISOString(), opened_at: new Date(unix * 1000).toISOString(),
+            result: p[10] === "1" ? (res == null ? "be" : res > 0 ? "target" : res < 0 ? "fail" : "be") : "blocked", best_run: null, runs: null, entry: p[7] || null, stop_loss: p[8] || null, take_profit: p[9] || null,
+            tp_hit: null, filled: null, max_move: num(p[21]), max_against: num(p[22]), adx: num(p[17]), reason: p[11] || null, virtual_info: item, from_history: true });
+        }
+      continue;
+    }
     // Flux OB script: own key space, event without its "flux_" prefix
     const flux = a.src === "flux" || (typeof a.event === "string" && a.event.startsWith("flux_"));
     if (flux && typeof a.event === "string") a.event = a.event.replace(/^flux_/, "");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 
@@ -11,8 +11,38 @@ import { supabase } from "../supabase";
 
 type Play = "Golden Bounce" | "Golden Break" | "Golden Rebound" | "Golden Reclaim";
 const PLAYS: Play[] = ["Golden Bounce", "Golden Break", "Golden Rebound", "Golden Reclaim"];
-type Range = "since" | "month" | "lastmonth" | "7" | "all";
-const RANGES: [Range, string][] = [["since", "Since 2 Nov"], ["month", "This month"], ["lastmonth", "Last month"], ["7", "7 days"], ["all", "All"]];
+
+// time filter (Pakistan days, like the Golden Gate History page)
+type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "since" | "all" | "custom";
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "since", label: "Since 2 Nov" }, { value: "all", label: "All time" }, { value: "custom", label: "Date range" }];
+const PKT = 5 * 3600000;
+const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;
+const pktMonthStart = (back: number) => { const d = new Date(Date.now() + PKT); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1) - PKT; };
+const pktDayStart = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) - PKT;
+const pktToday = () => new Date(Date.now() + PKT).toISOString().slice(0, 10);
+const PAGE = 50;
+const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"];
+const TF_GROUPS: [string, string[]][] = [["M1–M6", ["1", "2", "3", "4", "5", "6"]], ["M10–M30", ["10", "12", "15", "20", "30"]]];
+// forex sessions by the trade time, with US / UK summer time (same as the history pages)
+type Session = "asian" | "london" | "newyork";
+const SESSION_LABELS: Record<Session, string> = { asian: "Asian", london: "London", newyork: "New York" };
+const nthSunday = (y: number, m: number, from: number) => { const d = new Date(Date.UTC(y, m, from)); d.setUTCDate(from + ((7 - d.getUTCDay()) % 7)); return d; };
+const lastSunday = (y: number, m: number) => { const d = new Date(Date.UTC(y, m + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d; };
+const usSummer = (d: Date) => { const y = d.getUTCFullYear(); const a = nthSunday(y, 2, 8), b = nthSunday(y, 10, 1); a.setUTCHours(7); b.setUTCHours(6); return d >= a && d < b; };
+const ukSummer = (d: Date) => { const y = d.getUTCFullYear(); const a = lastSunday(y, 2), b = lastSunday(y, 9); a.setUTCHours(1); b.setUTCHours(1); return d >= a && d < b; };
+const sessionHours = (d: Date) => { const ny = usSummer(d) ? 12 : 13; return { ny, nyEnd: ny + 9, london: ukSummer(d) ? 7 : 8 }; };
+const sessionOf = (iso: string): Session => { const d = new Date(iso), h = d.getUTCHours() + d.getUTCMinutes() / 60, s = sessionHours(d); return h >= s.ny && h < s.nyEnd ? "newyork" : h >= s.london && h < s.ny ? "london" : "asian"; };
+const pktH = (gmt: number) => { const h = ((gmt + 5) % 24 + 24) % 24; return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
+const sessionRange = (v: Session) => { const s = sessionHours(new Date()); return v === "newyork" ? `${pktH(s.ny)}–${pktH(s.nyEnd)}` : v === "london" ? `${pktH(s.london)}–${pktH(s.ny)}` : `${pktH(s.nyEnd)}–${pktH(s.london)}`; };
+const pktText = (iso: string) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Karachi" }) + " PKT" : "—");
+
+// one row of the table, whatever the strategy / source
+type Res = "win" | "be" | "loss" | "open" | "notraded";
+const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
+const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
+const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
+type Row = { key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[] };
+
 
 type ScriptZone = { key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
@@ -31,19 +61,6 @@ const playOf = (bot: string): Play | null => PLAYS.find((p) => bot.includes(p)) 
 // Monday of the week (UTC) of an ISO time
 const weekOf = (iso: string) => { const d = new Date(iso); const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7))); return m.toISOString().slice(0, 10); };
 
-function rangeStart(r: Range): string | null {
-  const now = new Date();
-  if (r === "since") return "2026-11-02";
-  if (r === "month") return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
-  if (r === "lastmonth") return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
-  if (r === "7") return new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
-  return null;
-}
-function rangeEnd(r: Range): string | null {
-  const now = new Date();
-  return r === "lastmonth" ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10) : null;
-}
-
 // the golden field columns of each play (what the EA sends, "|" separated)
 const GOLDEN_COLS: Record<Play, string[]> = {
   "Golden Bounce": ["exit profile", "TP1 time UTC", "TP1 price", "exit time UTC", "exit price", "exit reason", "P/L first half", "P/L second half", "Run: 2nd half at TP2", "virtual Strike", "virtual Split", "zone depth d", "session", "move for", "move against", "repeat", "virtual Run zone stop", "virtual 100p M5 close", "virtual 100p touch", "stop traded", "M5 close beyond (pips)", "virtual reasons"],
@@ -58,14 +75,23 @@ GOLDEN_COLS["Golden Break"] = GOLDEN_COLS["Golden Rebound"];
 const TIME_COLS = new Set(["TP1 time UTC", "exit time UTC", "trigger time UTC"]);
 
 export default function GoldenDemosPage() {
-  const [range, setRange] = useState<Range>("since");
   const [script, setScript] = useState<ScriptZone[]>([]);
   const [live, setLive] = useState<Live[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"script" | "brs" | "rbs" | "rcs" | Play>("script");
   const [brk, setBrk] = useState<BrRow[]>([]);
   const [rr, setRr] = useState<{ rb: RrRow[]; rc: RrRow[] }>({ rb: [], rc: [] });
+  const [strat, setStrat] = useState<number>(-1);              // -1 = all four, else index in PLAYS
+  const [demo, setDemo] = useState(false);                     // false = the TradingView script, true = the demo account EA
+  const [tf, setTf] = useState<string[]>([]);
+  const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
+  const [days, setDays] = useState<DayMode>("all");
+  const [dFrom, setDFrom] = useState(() => new Date(Date.now() + PKT - 7 * 86400000).toISOString().slice(0, 10));
+  const [dTo, setDTo] = useState(pktToday);
+  const [session, setSession] = useState<"all" | Session>("all");
+  const [side, setSide] = useState<"all" | "buy" | "sell">("all");
+  const [res, setRes] = useState<"all" | Res>("all");
+  const [page, setPage] = useState(0);
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
 
@@ -128,32 +154,77 @@ export default function GoldenDemosPage() {
     return () => { alive = false; };
   }, []);
 
-  const start = rangeStart(range), end = rangeEnd(range);
-  const inRange = (iso: string) => { const d = iso.slice(0, 10); return (!start || d >= start) && (!end || d < end); };
-  const sShown = useMemo(() => script.filter((z) => inRange(z.touch)), [script, range]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lShown = useMemo(() => live.filter((t) => inRange(t.date || t.created)), [live, range]); // eslint-disable-line react-hooks/exhaustive-deps
+  // filters shared by everything on the page (time, chart, session, side)
+  const today = pktMidnight(Date.now());
+  const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
+    : days === "all" ? [0, Infinity] : days === "since" ? [pktDayStart("2026-11-02"), Infinity] : days === "month" ? [pktMonthStart(0), Infinity] : days === "lastmonth" ? [pktMonthStart(1), pktMonthStart(0)]
+    : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
+  const dayLabel = days === "custom" ? `${dFrom || "…"} to ${dTo || "…"}` : DAY_OPTIONS.find((d) => d.value === days)?.label ?? days;
+  const pass = (iso: string, rowTf: string, rowSide: string) => {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) && ms >= from && ms < to && (tf.length === 0 || tf.includes(rowTf)) && (session === "all" || sessionOf(iso) === session) && (side === "all" || rowSide.toLowerCase() === side);
+  };
+  const demoTf = (s: string) => { const m = /^([MH])(\d+)$/i.exec(s.trim()); return m ? String(m[1].toUpperCase() === "H" ? Number(m[2]) * 60 : Number(m[2])) : s; };
+  const sShown = script.filter((z) => pass(z.touch, z.tf, z.side));
+  const lShown = live.filter((t) => pass(t.created || t.date, demoTf(t.tf), t.side));
+  const brShown = brk.filter((x) => pass(x.t, x.tf, x.side));
+  const rrOf = (which: "rbs" | "rcs") => (which === "rbs" ? rr.rb : rr.rc).filter((x) => pass(x.trig, x.tf, x.side));
 
   const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
   const sRun = sum(sShown.map((z) => z.run)), sStrike = sum(sShown.map((z) => z.strike)), sSplit = sum(sShown.map((z) => z.split));
-  const sKnown = sShown.filter((z) => z.run != null), sWins = sKnown.filter((z) => (z.run ?? 0) > 0).length;
-  const weeks = useMemo(() => {
+  const weeks = (() => {
     const m = new Map<string, { n: number; run: number; strike: number; split: number }>();
     for (const z of sShown) { const w = weekOf(z.touch); const o = m.get(w) ?? { n: 0, run: 0, strike: 0, split: 0 }; o.n++; o.run += z.run ?? 0; o.strike += z.strike ?? 0; o.split += z.split ?? 0; m.set(w, o); }
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [sShown]);
-  const rrOf = (which: "rbs" | "rcs") => (which === "rbs" ? rr.rb : rr.rc).filter((x) => inRange(x.trig));
-  const rrSum = (which: "rbs" | "rcs") => { const xs = rrOf(which), t = xs.filter((x) => x.traded); return { n: xs.length, traded: t.length, wins: t.filter((x) => (x.own ?? 0) > 0).length, usd: sum(t.map((x) => x.own)), allOwn: sum(xs.map((x) => (x.m5 ? x.v[5] : x.v[0]))) }; };
+  })();
+  const rrSum = (which: "rbs" | "rcs") => { const xs = rrOf(which), t = xs.filter((x) => x.traded); return { n: xs.length, traded: t.length, wins: t.filter((x) => (x.own ?? 0) > 0).length, usd: sum(t.map((x) => x.own)) }; };
   const rbS = rrSum("rbs"), rcS = rrSum("rcs");
-  const brShown = brk.filter((x) => inRange(x.t)), brT = brShown.filter((x) => x.trig);
+  const brT = brShown.filter((x) => x.trig);
   const brS = { n: brShown.length, traded: brT.length, wins: brT.filter((x) => (x.res ?? 0) > 0).length, usd: sum(brT.map((x) => x.res)) };
   const per = (p: Play) => { const t = lShown.filter((x) => x.play === p); const closed = t.filter((x) => x.result !== "open"); return { n: t.length, open: t.length - closed.length, wins: closed.filter((x) => (x.usd ?? 0) > 0).length, closed: closed.length, usd: sum(closed.map((x) => x.usd)) }; };
+
+  // the rows of one strategy, from the script or from its demo account
+  const mv = (a: number | null, b: number | null) => (a == null && b == null ? "" : `+${a ?? "—"} / -${Math.abs(b ?? 0) || "—"}`);
+  // take-profit prices: Bounce TP1 / TP2 of the script, Break its TP, Rebound / Reclaim first target (0.5 / 1 zone) + 1 / 3 / 4 zones
+  const fx = (v: number) => v.toFixed(2);
+  const rrTps = (x: RrRow, i: number) => { const l = num(x.lvl), d = x.d, dir = x.side.toLowerCase() === "buy" ? 1 : -1; if (l == null || d == null) return [];
+    return [`TP1 (half) ${fx(l + dir * (i === 2 ? 0.5 : 1) * d)}`, `1 zone ${fx(l + dir * d)}`, `3 zones ${fx(l + dir * 3 * d)}`, `4 zones ${fx(l + dir * 4 * d)}`]; };
+  const scriptRows = (i: number): Row[] => i === 0
+    ? sShown.map((z) => ({ key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: z.sl, exit: z.vres || z.result, other: [["Golden Strike", z.strike], ["Golden Split", z.split]], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [] }))
+    : i === 1
+      ? brShown.map((x) => ({ key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.stp, exit: x.why, other: [["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [] }))
+      : rrOf(i === 2 ? "rbs" : "rcs").map((x) => ({ key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : ""), other: [["All out 1 zone", x.v[2]], ["All out 3 zones", x.v[3]], ["All out 4 zones", x.v[4]], ["100p stop M5 close", x.v[5]]], move: mv(x.mfe, x.mae), tps: rrTps(x, i) }));
+  const demoRows = (i: number): Row[] => lShown.filter((t) => t.play === PLAYS[i]).map((t) => ({ key: t.id, play: i, tf: demoTf(t.tf), side: t.side, t: t.created || t.date, res: t.result === "open" ? "open" : resOf(t.usd), usd: t.usd, entry: t.entry, stop: "",
+    exit: (i === 0 ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]) ?? t.result, other: [["Account", t.bot], ["Pips", t.pips]], move: "", tps: [] }));
+  const rowsOf = (i: number) => (demo ? demoRows(i) : scriptRows(i));
+  const statOf = (rows: Row[]) => {
+    const traded = rows.filter((r) => r.res !== "notraded"), closed = traded.filter((r) => r.res !== "open");
+    const wins = closed.filter((r) => r.res === "win").length;
+    return { n: rows.length, traded: traded.length, closed: closed.length, wins, be: closed.filter((r) => r.res === "be").length, losses: closed.filter((r) => r.res === "loss").length,
+      skipped: rows.length - traded.length, open: traded.length - closed.length, usd: sum(closed.map((r) => r.usd)) };
+  };
+  const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
+  const shown = res === "all" ? all : all.filter((r) => r.res === res);
+  const st = statOf(all);
+  const other = strat < 0 ? [0, 1, 2, 3].flatMap(demo ? scriptRows : demoRows) : (demo ? scriptRows : demoRows)(strat);
+  const otherSt = statOf(other);
+  // every chart: trades, win rate and P/L of each strategy (script or demo, the filters above)
+  const tfTable = (() => {
+    const ps = strat < 0 ? [0, 1, 2, 3] : [strat];
+    const per = ps.map((i) => rowsOf(i).filter((r) => res === "all" || r.res === res));
+    const tfs = ALL_TFS.filter((t) => per.some((rows) => rows.some((r) => r.tf === t)));
+    return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => statOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => statOf(rows)) };
+  })();
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
+  useEffect(() => { setPage(0); }, [strat, demo, tf, days, dFrom, dTo, session, side, res]);
 
   async function exportExcel() {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     const sumWs = wb.addWorksheet("Summary");
     sumWs.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }];
-    sumWs.addRow(["Golden Gate demos", RANGES.find(([v]) => v === range)?.[1] ?? ""]).font = { bold: true, size: 14 };
+    sumWs.addRow(["Golden Gate demos", dayLabel, tf.length ? tf.map(tfLabel).join(" ") : "all charts", session === "all" ? "all sessions" : SESSION_LABELS[session], side === "all" ? "both sides" : side]).font = { bold: true, size: 14 };
     sumWs.addRow([]);
     sumWs.addRow(["Golden Bounce from the script (1 lot at E1)", "Zones", "Golden Run", "Golden Strike", "Golden Split"]).font = { bold: true };
     sumWs.addRow(["Total", sShown.length, Math.round(sRun * 100) / 100, Math.round(sStrike * 100) / 100, Math.round(sSplit * 100) / 100]);
@@ -193,58 +264,100 @@ export default function GoldenDemosPage() {
   }
 
   const cls = (v: number) => (v > 0 ? "positive" : v < 0 ? "negative" : "");
-  const rowsOf = (p: Play) => lShown.filter((x) => x.play === p);
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+  const SRC = demo ? "Demo account" : "Script";
 
   return <main className="dark-theme">
     <SiteNav />
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE</p><h1>Golden <span>Demos</span></h1>
-      <p className="subhead">The four Golden Gate plays: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Golden Bounce from the TradingView script since 2 Nov; every demo account trade from the day its EA runs.</p></div></section>
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · 4 STRATEGIES</p><h1>Golden <span>Demos</span></h1>
+      <p className="subhead">The four Golden Gate strategies: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
+
+    <section className="stats golden4" aria-label="The four strategies">
+      {PLAYS.map((p, i) => {
+        const s = statOf(scriptRows(i)), d = statOf(demoRows(i));
+        return <article key={p} className={strat === i ? "active" : ""} onClick={() => setStrat(strat === i ? -1 : i)}>
+          <span>{p}</span>
+          <strong className={cls(s.usd)}>{s.closed ? usd(s.usd) : loading ? "…" : "no data yet"}</strong>
+          <span>Script: {s.closed} trades{s.closed ? `, ${pct(s.wins, s.closed)} wins` : ""}{s.skipped ? `, ${s.skipped} not traded` : ""}</span>
+          {i === 0 && sShown.length > 0 && <span>Strike {usd(sStrike)} · Split {usd(sSplit)}</span>}
+          <span>Demo: {d.closed ? `${usd(d.usd)} (${d.closed} trades${d.open ? `, ${d.open} open` : ""})` : d.open ? `${d.open} open` : "no trades yet"}</span>
+        </article>;
+      })}
+    </section>
 
     <section className="history-filters" aria-label="Filters">
+      <fieldset className="time-filter"><legend>Strategy</legend><div className="time-filter-buttons">
+        <button type="button" className={strat < 0 ? "active" : ""} aria-pressed={strat < 0} onClick={() => setStrat(-1)}>All 4</button>
+        {PLAYS.map((p, i) => <button key={p} type="button" className={strat === i ? "active" : ""} aria-pressed={strat === i} onClick={() => setStrat(i)}>{p.replace("Golden ", "")}</button>)}
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Results from</legend><div className="time-filter-buttons">
+        <button type="button" className={!demo ? "active" : ""} aria-pressed={!demo} onClick={() => setDemo(false)}>Script (TradingView)</button>
+        <button type="button" className={demo ? "active" : ""} aria-pressed={demo} onClick={() => setDemo(true)}>Demo account (EA)</button>
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
+        {["all", ...ALL_TFS].map((v) => { const on = v === "all" ? tf.length === 0 : tf.includes(v); return <button key={v} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>; })}
+        {TF_GROUPS.map(([label, gr]) => { const on = tf.length === gr.length && gr.every((x) => tf.includes(x)); return <button key={label} type="button" className={`tv-tf-group${on ? " active" : ""}`} aria-pressed={on} onClick={() => setTf(on ? [] : gr)}>{label}</button>; })}
+      </div></fieldset>
       <fieldset className="time-filter"><legend>Time</legend><div className="time-filter-buttons">
-        {RANGES.map(([v, label]) => <button key={v} type="button" className={range === v ? "active" : ""} aria-pressed={range === v} onClick={() => setRange(v)}>{label}</button>)}
+        {DAY_OPTIONS.map(({ value, label }) => <button key={value} type="button" className={days === value ? "active" : ""} aria-pressed={days === value} onClick={() => setDays(value)}>{label}</button>)}
+        {days === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label></span>}
       </div></fieldset>
-      <fieldset className="time-filter"><legend>Show</legend><div className="time-filter-buttons">
-        {(["script", "brs", "rbs", "rcs", ...PLAYS] as const).map((v) => <button key={v} type="button" className={tab === v ? "active" : ""} aria-pressed={tab === v} onClick={() => setTab(v)}>{v === "script" ? "Bounce (script)" : v === "brs" ? "Break (script)" : v === "rbs" ? "Rebound (script)" : v === "rcs" ? "Reclaim (script)" : `${v.replace("Golden ", "")} (demo)`}</button>)}
+      <fieldset className="time-filter"><legend>Session</legend><div className="time-filter-buttons">
+        {(["all", "asian", "london", "newyork"] as const).map((v) => <button key={v} type="button" className={session === v ? "active" : ""} aria-pressed={session === v} onClick={() => setSession(v)} title={v === "all" ? undefined : `${SESSION_LABELS[v]}: ${sessionRange(v)} Pakistan time`}>{v === "all" ? "All" : <>{SESSION_LABELS[v]}<span className="tv-range">{sessionRange(v)}</span></>}</button>)}
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Side</legend><div className="time-filter-buttons">
+        {([["all", "All"], ["buy", "Buy"], ["sell", "Sell"]] as const).map(([v, label]) => <button key={v} type="button" className={side === v ? "active" : ""} aria-pressed={side === v} onClick={() => setSide(v)}>{label}</button>)}
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Result</legend><div className="time-filter-buttons">
+        {([["all", "All"], ["win", "Win"], ["be", "Breakeven"], ["loss", "Loss"], ["notraded", "Not traded"], ["open", "Open"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
       </div></fieldset>
     </section>
-    {error && <p className="notice">{error}</p>}
 
-    <section className="stats" aria-label="Golden Bounce from the script">
-      <article><span>Bounce (script): zones</span><strong>{loading ? "…" : sShown.length}</strong></article>
-      <article><span>Win rate (Golden Run)</span><strong>{sKnown.length ? `${Math.round((sWins / sKnown.length) * 100)}%` : "—"}</strong></article>
-      <article><span>Golden Run, 1 lot</span><strong className={cls(sRun)}>{sShown.length ? usd(sRun) : "—"}</strong></article>
-      <article><span>Golden Strike, 1 lot</span><strong className={cls(sStrike)}>{sShown.length ? usd(sStrike) : "—"}</strong></article>
-      <article><span>Golden Split, 1 lot</span><strong className={cls(sSplit)}>{sShown.length ? usd(sSplit) : "—"}</strong></article>
+    <section className="stats tv-stats" aria-label="Results">
+      <article><span>Trades ({SRC.toLowerCase()})</span><strong>{st.closed}</strong></article>
+      <article><span>Win</span><strong className="positive">{st.wins}</strong></article>
+      <article><span>Breakeven</span><strong>{st.be}</strong></article>
+      <article><span>Loss</span><strong className="negative">{st.losses}</strong></article>
+      <article><span>Not traded</span><strong>{st.skipped}</strong></article>
+      <article><span>Win rate</span><strong>{pct(st.wins, st.closed)}</strong></article>
+      <article><span>Total P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
+      <article><span>{demo ? "Script" : "Demo account"} P/L ({otherSt.closed} trades)</span><strong className={cls(otherSt.usd)}>{otherSt.closed ? usd(otherSt.usd) : "—"}</strong></article>
+      <article><span>Open</span><strong>{st.open}</strong></article>
     </section>
-    <section className="stats" aria-label="Break, Rebound and Reclaim from the script">
-      <article><span>Break (script): {brS.n} breakers, {brS.traded} triggered{brS.traded ? `, ${Math.round((brS.wins / brS.traded) * 100)}% wins` : ""}</span><strong className={cls(brS.usd)}>{brS.traded ? usd(brS.usd) : loading ? "…" : "no data yet"}</strong></article>
-      <article><span>Rebound (script): {rbS.n} triggers, {rbS.traded} traded{rbS.traded ? `, ${Math.round((rbS.wins / rbS.traded) * 100)}% wins` : ""}</span><strong className={cls(rbS.usd)}>{rbS.traded ? usd(rbS.usd) : loading ? "…" : "no data yet"}</strong></article>
-      <article><span>Reclaim (script): {rcS.n} triggers, {rcS.traded} traded{rcS.traded ? `, ${Math.round((rcS.wins / rcS.traded) * 100)}% wins` : ""}</span><strong className={cls(rcS.usd)}>{rcS.traded ? usd(rcS.usd) : loading ? "…" : "no data yet"}</strong></article>
-    </section>
-    <section className="stats" aria-label="Live demo accounts">
-      {PLAYS.map((p) => { const s = per(p); return <article key={p}><span>{p} (demo): {s.n} trades{s.open ? `, ${s.open} open` : ""}{s.closed ? `, ${Math.round((s.wins / s.closed) * 100)}% wins` : ""}</span><strong className={cls(s.usd)}>{s.closed ? usd(s.usd) : "no trades yet"}</strong></article>; })}
+
+    {error && <p className="notice">{error}</p>}
+    <section className="table-card">
+      <div className="table-title"><h2>{strat < 0 ? "All 4 strategies" : PLAYS[strat]} · {SRC}</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} row${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={loading} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Time (Pakistan) / Chart / Session</th><th>Strategy</th><th>Side / Result</th><th>Entry / Stop</th><th>Take profit</th><th>Exit / why</th><th>P/L (1 lot)</th><th>Other results</th><th>Move +/- ($)</th></tr></thead>
+        <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={9}>{loading ? "Loading…" : demo ? "No demo account trades yet - the EA sends its trades from the day it runs." : "No script results for these filters yet - they come when the strategy's TradingView alerts run."}</td></tr> : pageRows.map((r) => <tr key={r.key}>
+          <td><b>{pktText(r.t)}</b><span className="entry-sub">XAUUSD · {tfLabel(r.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(r.t)]} session</span></td>
+          <td>{PLAYS[r.play]}</td>
+          <td><span className={`pill ${r.side.toLowerCase() === "buy" ? "gain" : "loss"}`}>{r.side.toUpperCase()}</span><span className="cell-stack"><span className={`pill ${RES_TONE[r.res]}`}>{RES_LABEL[r.res]}</span></span></td>
+          <td>{r.entry || "—"}{r.stop && <span className="entry-sub negative">Stop {r.stop}</span>}</td>
+          <td className={r.tps.length ? "positive" : ""}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
+          <td style={{ whiteSpace: "normal", minWidth: 160 }}>{r.exit || "—"}</td>
+          <td className={cls(r.usd ?? 0)}><b>{r.usd == null ? "—" : usd(r.usd)}</b></td>
+          <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(v)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
+          <td>{r.move || "—"}</td></tr>)}</tbody></table></div>
+      {shown.length > PAGE && <div className="pagination">
+        <button type="button" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>← Previous</button>
+        <span>Page {Math.min(page, pages - 1) + 1} of {pages} · rows {Math.min(page, pages - 1) * PAGE + 1}–{Math.min(shown.length, (Math.min(page, pages - 1) + 1) * PAGE)} of {shown.length}</span>
+        <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>Next →</button>
+      </div>}
     </section>
 
     <section className="table-card">
-      <div className="hero-top"><h2>{tab === "script" ? "Golden Bounce from the TradingView script (1 lot at E1, virtual exits)" : tab === "brs" ? "Golden Break from the TradingView script (runner exit; version 1 as virtual, 1 lot)" : tab === "rbs" ? "Golden Rebound from the TradingView script (1 lot from the entry level)" : tab === "rcs" ? "Golden Reclaim from the TradingView script (1 lot from the entry level)" : `${tab}: demo account trades`}</h2><button className="primary" type="button" onClick={exportExcel} disabled={loading}>Export Excel</button></div>
-      {tab === "brs" ? <div className="table-wrap"><table className="entries-table"><thead><tr><th>Fill / touch UTC</th><th>Chart</th><th>Side</th><th>Entry</th><th>Triggered</th><th>Exit</th><th>Result (runner)</th><th>Version 1</th><th>Size</th><th>100p M5 close</th><th>100p touch</th><th>Move +/-</th></tr></thead>
-        <tbody>{brShown.length === 0 ? <tr><td className="empty" colSpan={12}>{loading ? "Loading…" : "No script results yet - they come when the Golden Break alerts run (the last 40 days are sent when an alert starts)."}</td></tr> : [...brShown].reverse().slice(0, 300).map((x) => <tr key={x.key}>
-          <td>{utc(x.t)}</td><td>{tfLabel(x.tf)}</td><td>{x.side.toUpperCase()}</td><td>{x.entry}</td><td>{x.trig ? "yes" : "no"}</td><td>{x.why}</td><td className={cls(x.res ?? 0)}>{x.res == null ? "—" : usd(x.res)}</td><td>{x.v1 == null ? "—" : usd(x.v1)}</td><td>{x.size}</td><td>{x.v100c == null ? "—" : usd(x.v100c)}</td><td>{x.v100t == null ? "—" : usd(x.v100t)}</td><td>{x.mfe ?? "—"} / {x.mae ?? "—"}</td></tr>)}</tbody></table></div>
-      : tab === "rbs" || tab === "rcs" ? <div className="table-wrap"><table className="entries-table"><thead><tr><th>Trigger UTC</th><th>Chart</th><th>Side</th><th>d</th><th>Level</th><th>Traded</th><th>Result</th><th>1 zone</th><th>3 zones</th><th>4 zones</th><th>100p M5 close</th><th>Move +/-</th></tr></thead>
-        <tbody>{rrOf(tab).length === 0 ? <tr><td className="empty" colSpan={12}>{loading ? "Loading…" : "No script results yet - they come when the Golden RR Feed alerts run (the last 40 days are sent when an alert starts)."}</td></tr> : [...rrOf(tab)].reverse().slice(0, 300).map((x) => <tr key={x.key}>
-          <td>{utc(x.trig)}</td><td>{tfLabel(x.tf)}</td><td>{x.side.toUpperCase()}</td><td>{x.d ?? "—"}</td><td>{x.lvl}</td><td>{x.traded ? "yes" : <span title={x.why}>no: {x.why}</span>}</td>
-          <td className={cls(x.own ?? 0)}>{x.own == null ? "—" : usd(x.own)}</td><td>{x.v[2] == null ? "—" : usd(x.v[2])}</td><td>{x.v[3] == null ? "—" : usd(x.v[3])}</td><td>{x.v[4] == null ? "—" : usd(x.v[4])}</td><td>{x.v[5] == null ? "—" : usd(x.v[5])}</td><td>{x.mfe ?? "—"} / {x.mae ?? "—"}</td></tr>)}</tbody></table></div>
-      : tab === "script" ? <>
-        <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Zones</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th></tr></thead>
-          <tbody>{weeks.length === 0 ? <tr><td className="empty" colSpan={5}>{loading ? "Loading…" : "No zones in this period."}</td></tr> : weeks.map(([w, o]) => <tr key={w}><td>{w}</td><td>{o.n}</td><td className={cls(o.run)}><b>{usd(o.run)}</b></td><td className={cls(o.strike)}>{usd(o.strike)}</td><td className={cls(o.split)}>{usd(o.split)}</td></tr>)}</tbody></table></div>
-        <div className="table-wrap"><table className="entries-table"><thead><tr><th>Touch UTC</th><th>Chart</th><th>Side</th><th>E1</th><th>Script result</th><th>Virtual</th><th>Run</th><th>Strike</th><th>Split</th></tr></thead>
-          <tbody>{[...sShown].reverse().slice(0, 300).map((z) => <tr key={z.key + z.touch}><td>{utc(z.touch)}</td><td>{tfLabel(z.tf)}</td><td>{z.side.toUpperCase()}</td><td>{z.entry}</td><td>{z.result}</td><td>{z.vres || "—"}</td><td className={cls(z.run ?? 0)}>{z.run == null ? "—" : usd(z.run)}</td><td>{z.strike == null ? "—" : usd(z.strike)}</td><td>{z.split == null ? "—" : usd(z.split)}</td></tr>)}</tbody></table></div>
-        {sShown.length > 300 && <p className="subhead">Newest 300 of {sShown.length} zones shown - all of them are in the Excel file.</p>}
-      </> : <div className="table-wrap"><table className="entries-table"><thead><tr><th>Date</th><th>Account</th><th>Chart</th><th>Side</th><th>Entry</th><th>Result</th><th>P/L</th><th>Exit</th></tr></thead>
-        <tbody>{rowsOf(tab).length === 0 ? <tr><td className="empty" colSpan={8}>{loading ? "Loading…" : "No trades yet - the demo account sends its trades from the day its EA runs."}</td></tr> : rowsOf(tab).map((t) => <tr key={t.id}>
-          <td>{t.date}</td><td>{t.bot}</td><td>{t.tf}</td><td>{t.side.toUpperCase()}</td><td>{t.entry}</td><td>{t.result}</td><td className={cls(t.usd ?? 0)}>{t.usd == null ? "—" : usd(t.usd)}</td>
-          <td>{tab === "Golden Bounce" ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]}</td></tr>)}</tbody></table></div>}
+      <div className="table-title"><h2>Every chart · {SRC}</h2><span className="tv-title-right">trades · win rate · P/L (1 lot)</span></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Chart</th>{tfTable.ps.map((i) => <th key={i}>{PLAYS[i]}</th>)}</tr></thead>
+        <tbody>{tfTable.rows.length === 0 ? <tr><td className="empty" colSpan={1 + tfTable.ps.length}>{loading ? "Loading…" : "No results for these filters yet."}</td></tr> : <>
+          {tfTable.rows.map((r) => <tr key={r.tf}><td><b>{tfLabel(r.tf)}</b></td>{r.cells.map((c, k) => <td key={k}>{c.closed ? <><b className={cls(c.usd)}>{usd(c.usd)}</b><span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not traded` : ""}</span></> : c.skipped ? <span className="entry-sub">{c.skipped} not traded</span> : "—"}</td>)}</tr>)}
+          <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? usd(c.usd) : "—"}</b><span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins</span></td>)}</tr></>}</tbody></table></div>
     </section>
+
+    {!demo && (strat === 0 || strat < 0) && weeks.length > 0 && <section className="table-card">
+      <div className="table-title"><h2>Golden Bounce from the script, by week</h2></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Zones</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th></tr></thead>
+        <tbody>{weeks.map(([w, o]) => <tr key={w}><td>{w}</td><td>{o.n}</td><td className={cls(o.run)}><b>{usd(o.run)}</b></td><td className={cls(o.strike)}>{usd(o.strike)}</td><td className={cls(o.split)}>{usd(o.split)}</td></tr>)}</tbody></table></div>
+    </section>}
   </main>;
 }

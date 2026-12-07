@@ -153,3 +153,4 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .tv-table td.tv-why{white-space:normal;min-width:170px;max-width:230px;line-height:1.4}.tv-table td.tv-why .entry-sub{white-space:normal;color:#b7c3c0}
 .tv-table .tv-gate{color:#f0b35a}
 .time-filter-buttons .tv-tf-group{font-weight:800}
+.stats.golden4{grid-template-columns:repeat(4,minmax(0,1fr))}.stats.golden4 article{cursor:pointer}.stats.golden4 article.active{border-color:#35bd83;box-shadow:inset 0 0 0 1px #35bd83}.stats.golden4 strong{margin-bottom:8px}.stats.golden4 span{margin-bottom:4px}@media(max-width:900px){.stats.golden4{grid-template-columns:repeat(2,minmax(0,1fr))}}

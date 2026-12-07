@@ -14,7 +14,7 @@ const PLAYS: Play[] = ["Golden Bounce", "Golden Break", "Golden Rebound", "Golde
 
 // time filter (Pakistan days, like the Golden Gate History page)
 type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "since" | "all" | "custom";
-const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "since", label: "Since 2 Nov" }, { value: "all", label: "All time" }, { value: "custom", label: "Date range" }];
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "all", label: "All time" }, { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "since", label: "Since 2 Nov" }, { value: "custom", label: "Date range" }];
 const PKT = 5 * 3600000;
 const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;
 const pktMonthStart = (back: number) => { const d = new Date(Date.now() + PKT); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1) - PKT; };

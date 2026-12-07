@@ -19,7 +19,7 @@ type ScriptZone = { key: string; tf: string; side: string; touch: string; result
 type RrRow = { key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string };
 const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
-type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null };
+type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null };
 type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[] };
 
 const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
@@ -52,6 +52,9 @@ const GOLDEN_COLS: Record<Play, string[]> = {
   "Golden Reclaim": [],
 };
 GOLDEN_COLS["Golden Reclaim"] = GOLDEN_COLS["Golden Rebound"];
+// the Golden Break EA v1.30 is the same engine as Rebound / Reclaim (the old Breaker-based build sent the shorter list above)
+const BREAK_OLD = GOLDEN_COLS["Golden Break"];
+GOLDEN_COLS["Golden Break"] = GOLDEN_COLS["Golden Rebound"];
 const TIME_COLS = new Set(["TP1 time UTC", "exit time UTC", "trigger time UTC"]);
 
 export default function GoldenDemosPage() {
@@ -113,7 +116,7 @@ export default function GoldenDemosPage() {
       const toBr = (r: Record<string, unknown>): BrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), t: String(r.opened_at ?? r.closed_at), trig: p[10] === "1", why: p[11] ?? "", entry: p[7] ?? "", stp: p[8] ?? "", tp: p[9] ?? "", res: num(p[12]), exit: unixUtc(p[13]), size: p[15] ?? "", speed: p[16] ?? "", adx: p[17] ?? "",
-          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]) };
+          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]) };
       };
       if (!alive) return;
       setBrk(brRows.map(toBr));
@@ -167,9 +170,9 @@ export default function GoldenDemosPage() {
     zs.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Candle time UTC", 17], ["Touch / fill time UTC", 17], ["Script result", 12], ["E1", 10], ["SL", 10], ["Take profit", 26], ["Virtual result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
     for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? ""]);
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
-    bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
-      ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : "no", x.why, x.res ?? "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond]);
+    bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
+      ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : "no", x.why, x.res ?? "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond, x.v1 ?? ""]);
     for (const [nm, which] of [["Rebound from the script", "rbs"], ["Reclaim from the script", "rcs"]] as const) {
       const ws = wb.addWorksheet(nm, { views: [{ state: "frozen", ySplit: 1 }] });
       ws.columns = [["Zone ID", 30], ["Chart", 7], ["Trade side", 7], ["First touch UTC", 17], ["Break UTC", 17], ["Trigger UTC", 17], ["d ($)", 8], ["Entry level", 10], ["Stop", 10], ["Traded", 7], ["Why not", 30], ["Gate", 7], ["Result own exit (USD)", 13],
@@ -224,10 +227,10 @@ export default function GoldenDemosPage() {
     </section>
 
     <section className="table-card">
-      <div className="hero-top"><h2>{tab === "script" ? "Golden Bounce from the TradingView script (1 lot at E1, virtual exits)" : tab === "brs" ? "Golden Break from the TradingView script (Breaker v1 rules, 1 lot)" : tab === "rbs" ? "Golden Rebound from the TradingView script (1 lot from the entry level)" : tab === "rcs" ? "Golden Reclaim from the TradingView script (1 lot from the entry level)" : `${tab}: demo account trades`}</h2><button className="primary" type="button" onClick={exportExcel} disabled={loading}>Export Excel</button></div>
-      {tab === "brs" ? <div className="table-wrap"><table className="entries-table"><thead><tr><th>Fill / touch UTC</th><th>Chart</th><th>Side</th><th>Entry</th><th>Triggered</th><th>Exit</th><th>Result</th><th>Size</th><th>100p M5 close</th><th>100p touch</th><th>Move +/-</th></tr></thead>
-        <tbody>{brShown.length === 0 ? <tr><td className="empty" colSpan={11}>{loading ? "Loading…" : "No script results yet - they come when the Golden Break Script alerts run (the last 40 days are sent when an alert starts)."}</td></tr> : [...brShown].reverse().slice(0, 300).map((x) => <tr key={x.key}>
-          <td>{utc(x.t)}</td><td>{tfLabel(x.tf)}</td><td>{x.side.toUpperCase()}</td><td>{x.entry}</td><td>{x.trig ? "yes" : "no"}</td><td>{x.why}</td><td className={cls(x.res ?? 0)}>{x.res == null ? "—" : usd(x.res)}</td><td>{x.size}</td><td>{x.v100c == null ? "—" : usd(x.v100c)}</td><td>{x.v100t == null ? "—" : usd(x.v100t)}</td><td>{x.mfe ?? "—"} / {x.mae ?? "—"}</td></tr>)}</tbody></table></div>
+      <div className="hero-top"><h2>{tab === "script" ? "Golden Bounce from the TradingView script (1 lot at E1, virtual exits)" : tab === "brs" ? "Golden Break from the TradingView script (runner exit; version 1 as virtual, 1 lot)" : tab === "rbs" ? "Golden Rebound from the TradingView script (1 lot from the entry level)" : tab === "rcs" ? "Golden Reclaim from the TradingView script (1 lot from the entry level)" : `${tab}: demo account trades`}</h2><button className="primary" type="button" onClick={exportExcel} disabled={loading}>Export Excel</button></div>
+      {tab === "brs" ? <div className="table-wrap"><table className="entries-table"><thead><tr><th>Fill / touch UTC</th><th>Chart</th><th>Side</th><th>Entry</th><th>Triggered</th><th>Exit</th><th>Result (runner)</th><th>Version 1</th><th>Size</th><th>100p M5 close</th><th>100p touch</th><th>Move +/-</th></tr></thead>
+        <tbody>{brShown.length === 0 ? <tr><td className="empty" colSpan={12}>{loading ? "Loading…" : "No script results yet - they come when the Golden Break alerts run (the last 40 days are sent when an alert starts)."}</td></tr> : [...brShown].reverse().slice(0, 300).map((x) => <tr key={x.key}>
+          <td>{utc(x.t)}</td><td>{tfLabel(x.tf)}</td><td>{x.side.toUpperCase()}</td><td>{x.entry}</td><td>{x.trig ? "yes" : "no"}</td><td>{x.why}</td><td className={cls(x.res ?? 0)}>{x.res == null ? "—" : usd(x.res)}</td><td>{x.v1 == null ? "—" : usd(x.v1)}</td><td>{x.size}</td><td>{x.v100c == null ? "—" : usd(x.v100c)}</td><td>{x.v100t == null ? "—" : usd(x.v100t)}</td><td>{x.mfe ?? "—"} / {x.mae ?? "—"}</td></tr>)}</tbody></table></div>
       : tab === "rbs" || tab === "rcs" ? <div className="table-wrap"><table className="entries-table"><thead><tr><th>Trigger UTC</th><th>Chart</th><th>Side</th><th>d</th><th>Level</th><th>Traded</th><th>Result</th><th>1 zone</th><th>3 zones</th><th>4 zones</th><th>100p M5 close</th><th>Move +/-</th></tr></thead>
         <tbody>{rrOf(tab).length === 0 ? <tr><td className="empty" colSpan={12}>{loading ? "Loading…" : "No script results yet - they come when the Golden RR Feed alerts run (the last 40 days are sent when an alert starts)."}</td></tr> : [...rrOf(tab)].reverse().slice(0, 300).map((x) => <tr key={x.key}>
           <td>{utc(x.trig)}</td><td>{tfLabel(x.tf)}</td><td>{x.side.toUpperCase()}</td><td>{x.d ?? "—"}</td><td>{x.lvl}</td><td>{x.traded ? "yes" : <span title={x.why}>no: {x.why}</span>}</td>
@@ -241,7 +244,7 @@ export default function GoldenDemosPage() {
       </> : <div className="table-wrap"><table className="entries-table"><thead><tr><th>Date</th><th>Account</th><th>Chart</th><th>Side</th><th>Entry</th><th>Result</th><th>P/L</th><th>Exit</th></tr></thead>
         <tbody>{rowsOf(tab).length === 0 ? <tr><td className="empty" colSpan={8}>{loading ? "Loading…" : "No trades yet - the demo account sends its trades from the day its EA runs."}</td></tr> : rowsOf(tab).map((t) => <tr key={t.id}>
           <td>{t.date}</td><td>{t.bot}</td><td>{t.tf}</td><td>{t.side.toUpperCase()}</td><td>{t.entry}</td><td>{t.result}</td><td className={cls(t.usd ?? 0)}>{t.usd == null ? "—" : usd(t.usd)}</td>
-          <td>{tab === "Golden Bounce" ? t.golden[5] : tab === "Golden Break" ? t.golden[9] : t.golden[11]}</td></tr>)}</tbody></table></div>}
+          <td>{tab === "Golden Bounce" ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]}</td></tr>)}</tbody></table></div>}
     </section>
   </main>;
 }

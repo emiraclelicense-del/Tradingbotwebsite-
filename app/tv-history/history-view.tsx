@@ -222,7 +222,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const [symbol, setSymbol] = useState("all");
   const [tf, setTf] = useState<string[]>([]);   // timeframes picked (multi select), empty = all
   const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
-  const [days, setDays] = useState<DayMode>("month");
+  const [days, setDays] = useState<DayMode>("all");
   const [dFrom, setDFrom] = useState(() => new Date(Date.now() + PKT - 7 * 86400000).toISOString().slice(0, 10));
   const [dTo, setDTo] = useState(pktToday);
   const [page, setPage] = useState(0);

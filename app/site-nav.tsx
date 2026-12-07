@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/bounce-history", label: "Bounce Back" },
   { href: "/schedule-history", label: "Bounce Schedule" },
   { href: "/gate-history", label: "Golden Gate" },
+  { href: "/golden-demos", label: "Golden Demos" },
 ];
 
 export default function SiteNav() {

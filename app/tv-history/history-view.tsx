@@ -205,7 +205,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
   // (told apart by the bot name the EA sends - "M5 Bounce Back (Demo.123)" / "M5 Bounce Schedule (Demo.123)" - or the
   // default magic in the ea_key: 9966 Bounce Back, 9977 Bounce Schedule; anything else = Touch & Go)
-  const eaStrat = (magic: string, bot: string) => (/Gate|Golden/i.test(bot) || ["9988", "9981", "9982", "9983"].includes(magic) ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
+  const eaStrat = (magic: string, bot: string) => (/Golden (Break|Rebound|Reclaim)/i.test(bot) || ["9955", "9990", "9991"].includes(magic) ? "golden" : /Gate|Golden/i.test(bot) || ["9988", "9981", "9982", "9983"].includes(magic) ? "bgate" : /Bounce Schedule/i.test(bot) || magic === "9977" ? "bsched" : /Bounce Back/i.test(bot) || magic === "9966" ? "bounce" : "lux");
   const eaMagicOk = (magic: string, bot: string) => eaStrat(magic, bot) === source;
   const LIVE = bounce ? "Demo account" : "Live account";
   // lots table: Gate = one plan for every chart

@@ -42,8 +42,8 @@ const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOS
 const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
 type Row = { key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
-  times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string };
-const BLANK = { times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "" };
+  times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
+const BLANK = { times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
 const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9988": 0, "9992": 1, "9955": 1, "9990": 2, "9991": 3 };
 const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(v) && v > 1e8 ? new Date((v > 1e11 ? v : v * 1000)).toISOString() : ""; };
@@ -52,10 +52,10 @@ const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(
 type ScriptZone = { key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
   closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
-type RrRow = { key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string };
+type RrRow = { key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null };
 const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
-type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string };
+type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null };
 type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[]; eaKey: string };
 
 const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
@@ -138,7 +138,7 @@ export default function GoldenDemosPage() {
       const toRr = (r: Record<string, unknown>): RrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
-          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "" };
+          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]) };
       };
       const brRows: Record<string, unknown>[] = [];
       for (let from = 0; ; from += 1000) {
@@ -150,7 +150,7 @@ export default function GoldenDemosPage() {
       const toBr = (r: Record<string, unknown>): BrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), t: String(r.opened_at ?? r.closed_at), trig: p[10] === "1", why: p[11] ?? "", entry: p[7] ?? "", stp: p[8] ?? "", tp: p[9] ?? "", res: num(p[12]), exit: unixUtc(p[13]), size: p[15] ?? "", speed: p[16] ?? "", adx: p[17] ?? "",
-          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]), zid: p[2] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", exitPx: p[14] ?? "", trend: p[18] ?? "" };
+          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]), zid: p[2] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", exitPx: p[14] ?? "", trend: p[18] ?? "", strike: num(p[27]), split: num(p[28]) };
       };
       if (!alive) return;
       setBrk(brRows.map(toBr));
@@ -204,7 +204,7 @@ export default function GoldenDemosPage() {
   const bounceRow = (z: ScriptZone): Row => {
     const n = Math.max(1, Math.min(4, z.filled ?? 1)), obIso = isoOfUnix(z.key.split("|").pop()?.split("_")[0]);
     return { ...BLANK, key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.closed || z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: z.sl, exit: z.vres || z.result,
-      other: [["Golden Run", z.run], ["Golden Strike", z.strike], ["Golden Split", z.split]], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
+      strike: z.strike, split: z.split, other: [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
       times: [["Opened (E1 filled)", z.touch], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ["SL", z.sl, false]],
@@ -212,7 +212,7 @@ export default function GoldenDemosPage() {
       moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: z.runs ? [`Runs: ${z.runs}`] : [], zid: (z.key.split("|").pop() ?? "").split("_")[0] };
   };
   const breakRow = (x: BrRow): Row => ({ ...BLANK, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.stp, exit: x.why,
-    other: [["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
+    strike: x.trig ? x.strike : null, split: x.trig ? x.split : null, other: [["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
     times: [["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)], ["Exit", isoUtc(x.exit)]],
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
     levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], ["Stop entry", x.entry, x.trig], ["SL (E4)", x.stp, false]],
@@ -220,7 +220,7 @@ export default function GoldenDemosPage() {
     moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`, details: [...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), `Session: ${x.sess}`], zid: x.zid });
   const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
     return { ...BLANK, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : "zone stop"),
-      other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
+      strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
       times: [["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
       levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
@@ -241,13 +241,12 @@ export default function GoldenDemosPage() {
     const traded = rows.filter((r) => r.res !== "notraded"), closed = traded.filter((r) => r.res !== "open");
     const wins = closed.filter((r) => r.res === "win").length;
     return { n: rows.length, traded: traded.length, closed: closed.length, wins, be: closed.filter((r) => r.res === "be").length, losses: closed.filter((r) => r.res === "loss").length,
-      skipped: rows.length - traded.length, open: traded.length - closed.length, usd: sum(closed.map((r) => r.usd)) };
+      skipped: rows.length - traded.length, open: traded.length - closed.length, usd: sum(closed.map((r) => r.usd)),
+      strike: sum(closed.map((r) => r.strike)), split: sum(closed.map((r) => r.split)), hasTargets: closed.some((r) => r.strike != null || r.split != null) };
   };
   const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
   const shown = res === "all" ? all : all.filter((r) => r.res === res);
   const st = statOf(all);
-  const other = strat < 0 ? [0, 1, 2, 3].flatMap(demo ? scriptRows : demoRows) : (demo ? scriptRows : demoRows)(strat);
-  const otherSt = statOf(other);
   // every chart: trades, win rate and P/L of each strategy (script or demo, the filters above)
   const tfTable = (() => {
     const ps = strat < 0 ? [0, 1, 2, 3] : [strat];
@@ -282,13 +281,13 @@ export default function GoldenDemosPage() {
     for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? ""]);
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
-      ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : "no", x.why, x.res ?? "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond, x.v1 ?? ""]);
+      ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14], ["Golden Strike: all out at the TP (USD)", 13], ["Golden Split: half at the TP, half at TP2 (USD)", 13]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : "no", x.why, x.res ?? "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond, x.v1 ?? "", x.strike ?? "", x.split ?? ""]);
     for (const [nm, which] of [["Rebound from the script", "rbs"], ["Reclaim from the script", "rcs"]] as const) {
       const ws = wb.addWorksheet(nm, { views: [{ state: "frozen", ySplit: 1 }] });
       ws.columns = [["Zone ID", 30], ["Chart", 7], ["Trade side", 7], ["First touch UTC", 17], ["Break UTC", 17], ["Trigger UTC", 17], ["d ($)", 8], ["Entry level", 10], ["Stop", 10], ["Traded", 7], ["Why not", 30], ["Gate", 7], ["Result own exit (USD)", 13],
-        ...RR_V.map((v) => [`Virtual ${v} (USD)`, 13]), ["Move for ($)", 9], ["Move against ($)", 9], ["Stop traded", 12], ["M5 close beyond the stop (pips)", 11], ["Gate inputs (base, gap14, gap50, struct M30, struct H1, fast M15, fast H1, fast, M30 EMA, zone break, rule, trend used, pot, session, H1 ADX)", 60]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-      for (const x of rrOf(which)) ws.addRow([x.key.replace(/^GR[BC]\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, x.brk, utc(x.trig), x.d ?? "", num(x.lvl) ?? x.lvl, num(x.stp) ?? x.stp, x.traded ? "yes" : "no", x.why, x.gate, x.own ?? "", ...x.v.map((v) => v ?? ""), x.mfe ?? "", x.mae ?? "", x.m5 ? "M5 close 100p" : "zone", x.beyond, x.ginp]);
+        ...RR_V.map((v) => [`Virtual ${v} (USD)`, 13]), ["Move for ($)", 9], ["Move against ($)", 9], ["Stop traded", 12], ["M5 close beyond the stop (pips)", 11], ["Golden Strike: all out at TP1 (USD)", 13], ["Golden Split: half at TP1, half at TP2 (USD)", 13], ["Gate inputs (base, gap14, gap50, struct M30, struct H1, fast M15, fast H1, fast, M30 EMA, zone break, rule, trend used, pot, session, H1 ADX)", 60]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+      for (const x of rrOf(which)) ws.addRow([x.key.replace(/^GR[BC]\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, x.brk, utc(x.trig), x.d ?? "", num(x.lvl) ?? x.lvl, num(x.stp) ?? x.stp, x.traded ? "yes" : "no", x.why, x.gate, x.own ?? "", ...x.v.map((v) => v ?? ""), x.mfe ?? "", x.mae ?? "", x.m5 ? "M5 close 100p" : "zone", x.beyond, x.strike ?? "", x.split ?? "", x.ginp]);
     }
     for (const p of PLAYS) {
       const ws = wb.addWorksheet(p, { views: [{ state: "frozen", ySplit: 1 }] });
@@ -319,7 +318,7 @@ export default function GoldenDemosPage() {
           <span>{p}</span>
           <strong className={cls(s.usd)}>{s.closed ? usd(s.usd) : loading ? "…" : "no data yet"}</strong>
           <span>Script: {s.closed} trades{s.closed ? `, ${pct(s.wins, s.closed)} wins` : ""}{s.skipped ? `, ${s.skipped} not traded` : ""}</span>
-          {i === 0 && sShown.length > 0 && <span>Strike {usd(sStrike)} · Split {usd(sSplit)}</span>}
+          {s.closed > 0 && <span>Run {usd(s.usd)} · Strike {s.hasTargets ? usd(s.strike) : "—"} · Split {s.hasTargets ? usd(s.split) : "—"}</span>}
           <span>Demo: {d.closed ? `${usd(d.usd)} (${d.closed} trades${d.open ? `, ${d.open} open` : ""})` : d.open ? `${d.open} open` : "no trades yet"}</span>
         </article>;
       })}
@@ -360,15 +359,15 @@ export default function GoldenDemosPage() {
       <article><span>Loss</span><strong className="negative">{st.losses}</strong></article>
       <article><span>Not traded</span><strong>{st.skipped}</strong></article>
       <article><span>Win rate</span><strong>{pct(st.wins, st.closed)}</strong></article>
-      <article><span>Total P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
-      <article><span>{demo ? "Script" : "Demo account"} P/L ({otherSt.closed} trades)</span><strong className={cls(otherSt.usd)}>{otherSt.closed ? usd(otherSt.usd) : "—"}</strong></article>
-      <article><span>Open</span><strong>{st.open}</strong></article>
+      <article><span>Golden Run P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
+      <article><span>Golden Strike P/L (all at TP1)</span><strong className={cls(st.strike)}>{st.hasTargets ? usd(st.strike) : "—"}</strong></article>
+      <article><span>Golden Split P/L (half TP1, half TP2)</span><strong className={cls(st.split)}>{st.hasTargets ? usd(st.split) : "—"}</strong></article>
     </section>
 
     {error && <p className="notice">{error}</p>}
     <section className="table-card">
       <div className="table-title"><h2>{strat < 0 ? "All 4 strategies" : PLAYS[strat]} · {SRC}</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} row${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={loading} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
-      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Time (Pakistan) / Opened / Zone / Chart / Session</th><th>Strategy / Side / Result / Trend / Gate</th><th>Zone / Entry (✓ filled) / Stop</th><th>Take Profit</th><th>P/L (1 lot) / Exit</th>{!demo && <th>Demo account (MT5)</th>}<th>Max Move for / against</th><th>Other results (virtual, 1 lot)</th><th>Details</th></tr></thead>
+      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Time (Pakistan) / Opened / Zone / Chart / Session</th><th>Strategy / Side / Result / Trend / Gate</th><th>Zone / Entry (✓ filled) / Stop</th><th>Take Profit</th><th>P/L 1 lot: Run / Strike / Split · Exit</th>{!demo && <th>Demo account (MT5)</th>}<th>Max Move for / against</th><th>Other results (virtual, 1 lot)</th><th>Details</th></tr></thead>
         <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={demo ? 8 : 9}>{loading ? "Loading…" : demo ? "No demo account trades yet - the EA sends its trades from the day it runs." : "No script results for these filters yet - they come when the strategy's TradingView alerts run."}</td></tr> : pageRows.map((r) => { const dm = demo ? [] : demoOf(r); return <tr key={r.key}>
           <td><b>{pktText(r.t)}</b>{r.times.filter(([, v]) => v).map(([k, v]) => <span key={k} className="entry-sub tv-opened">{k}: {pktText(v)}</span>)}<span className="entry-sub">XAUUSD · {tfLabel(r.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(r.t)]} session</span></td>
           <td><span className="entry-sub"><b>{PLAYS[r.play]}</b></span><span className={`pill ${r.side.toLowerCase() === "buy" ? "gain" : "loss"}`}>{r.side.toUpperCase()}</span><span className="cell-stack"><span className={`pill ${RES_TONE[r.res]}`}>{RES_LABEL[r.res]}</span></span>
@@ -376,7 +375,7 @@ export default function GoldenDemosPage() {
             {r.pot && <span className={`entry-sub tv-pot tv-pot-${r.pot.toLowerCase()}`}>{r.pot === "P1" ? "P1 · with trend" : r.pot === "P2" ? "P2 · fade weak trend" : r.pot === "P3" ? "P3 · exhaustion fade" : r.pot === "P4" ? "P4 · weak trend" : `Pot ${r.pot}`}</span>}{r.gate && <span className="entry-sub tv-gate">{r.gate}</span>}</td>
           <td className="tv-levels">{r.levels.filter(([, v]) => v).map(([k, v, on]) => <span key={k} className={`entry-sub ${on ? "tv-lvl-on" : k.startsWith("SL") || k.startsWith("Stop") || k === "Zone SL" ? "negative" : ""}`}>{on ? "✓ " : ""}{k} {v}</span>)}</td>
           <td className={`tv-tps ${r.tps.length ? "positive" : ""}`}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
-          <td><b className={cls(r.usd ?? 0)}>{money(r.usd)}</b><span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
+          <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span></>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
           <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>
           <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(v)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
@@ -389,11 +388,11 @@ export default function GoldenDemosPage() {
     </section>
 
     <section className="table-card">
-      <div className="table-title"><h2>Every chart · {SRC}</h2><span className="tv-title-right">trades · win rate · P/L (1 lot)</span></div>
+      <div className="table-title"><h2>Every chart · {SRC}</h2><span className="tv-title-right">Golden Run / Strike / Split · trades · win rate (1 lot)</span></div>
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Chart</th>{tfTable.ps.map((i) => <th key={i}>{PLAYS[i]}</th>)}</tr></thead>
         <tbody>{tfTable.rows.length === 0 ? <tr><td className="empty" colSpan={1 + tfTable.ps.length}>{loading ? "Loading…" : "No results for these filters yet."}</td></tr> : <>
-          {tfTable.rows.map((r) => <tr key={r.tf}><td><b>{tfLabel(r.tf)}</b></td>{r.cells.map((c, k) => <td key={k}>{c.closed ? <><b className={cls(c.usd)}>{usd(c.usd)}</b><span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not traded` : ""}</span></> : c.skipped ? <span className="entry-sub">{c.skipped} not traded</span> : "—"}</td>)}</tr>)}
-          <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? usd(c.usd) : "—"}</b><span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins</span></td>)}</tr></>}</tbody></table></div>
+          {tfTable.rows.map((r) => <tr key={r.tf}><td><b>{tfLabel(r.tf)}</b></td>{r.cells.map((c, k) => <td key={k}>{c.closed ? <><b className={cls(c.usd)}>Run {usd(c.usd)}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not traded` : ""}</span></> : c.skipped ? <span className="entry-sub">{c.skipped} not traded</span> : "—"}</td>)}</tr>)}
+          <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? `Run ${usd(c.usd)}` : "—"}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins</span></td>)}</tr></>}</tbody></table></div>
     </section>
 
     {!demo && (strat === 0 || strat < 0) && weeks.length > 0 && <section className="table-card">

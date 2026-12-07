@@ -41,16 +41,22 @@ type Res = "win" | "be" | "loss" | "open" | "notraded";
 const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
 const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
-type Row = { key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[] };
+type Row = { key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+  times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string };
+const BLANK = { times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "" };
+// EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
+const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9988": 0, "9992": 1, "9955": 1, "9990": 2, "9991": 3 };
+const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(v) && v > 1e8 ? new Date((v > 1e11 ? v : v * 1000)).toISOString() : ""; };
 
 
-type ScriptZone = { key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string };
+type ScriptZone = { key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
+  closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
-type RrRow = { key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string };
+type RrRow = { key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string };
 const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
-type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null };
-type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[] };
+type BrRow = { key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string };
+type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[]; eaKey: string };
 
 const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
 const usd = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -101,7 +107,7 @@ export default function GoldenDemosPage() {
       setLoading(true);
       const rows: Record<string, unknown>[] = [];
       for (let from = 0; ; from += 1000) {
-        const res = await supabase.from("tv_trades").select("key, tf, side, closed_at, opened_at, result, entry, stop_loss, take_profit, virtual_info")
+        const res = await supabase.from("tv_trades").select("*")
           .like("key", "BGXI|%").gte("closed_at", "2026-10-01").order("closed_at", { ascending: true }).range(from, from + 999);
         if (res.error) { setError("Could not load the TradingView history."); break; }
         rows.push(...(res.data ?? []));
@@ -110,7 +116,9 @@ export default function GoldenDemosPage() {
       const sz: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map((r) => {
         const v = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), touch: String(r.opened_at ?? r.closed_at), result: String(r.result), entry: String(r.entry ?? "").split(",")[0] ?? "", sl: String(r.stop_loss ?? ""), tp: String(r.take_profit ?? ""),
-          vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]) };
+          vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]),
+          closed: String(r.closed_at ?? ""), limits: r.entry ? String(r.entry).split(/\s*,\s*/) : [], filled: r.filled == null ? null : Number(r.filled), runs: String(r.runs ?? ""), maxMove: r.max_move == null ? null : Number(r.max_move), maxAgainst: r.max_against == null ? null : Number(r.max_against),
+          trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: String(r.reason ?? "") };
       });
       const { data: eaRows, error: eaErr } = await supabase.from("trade_entries").select("*")
         .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
@@ -118,7 +126,7 @@ export default function GoldenDemosPage() {
       if (eaErr) setError("Could not load the demo account trades.");
       const lv: Live[] = (eaRows ?? []).map((r: Record<string, unknown>) => ({ id: String(r.id), date: String(r.trade_date ?? ""), created: String(r.created_at ?? ""), bot: String(r.bot_name ?? ""), play: playOf(String(r.bot_name ?? "")),
         tf: String(r.timeframe ?? ""), side: String(r.side ?? ""), entry: String(r.entry ?? ""), result: String(r.result ?? ""), usd: r.profit_usd == null ? null : Number(r.profit_usd), pips: r.pips == null ? null : Number(r.pips),
-        golden: r.golden_info ? String(r.golden_info).split("|") : [] }));
+        golden: r.golden_info ? String(r.golden_info).split("|") : [], eaKey: String(r.ea_key ?? "") }));
       // Golden Rebound / Reclaim script results
       const rrRows: Record<string, unknown>[] = [];
       for (let from = 0; ; from += 1000) {
@@ -130,7 +138,7 @@ export default function GoldenDemosPage() {
       const toRr = (r: Record<string, unknown>): RrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
-          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "" };
+          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "" };
       };
       const brRows: Record<string, unknown>[] = [];
       for (let from = 0; ; from += 1000) {
@@ -142,7 +150,7 @@ export default function GoldenDemosPage() {
       const toBr = (r: Record<string, unknown>): BrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), t: String(r.opened_at ?? r.closed_at), trig: p[10] === "1", why: p[11] ?? "", entry: p[7] ?? "", stp: p[8] ?? "", tp: p[9] ?? "", res: num(p[12]), exit: unixUtc(p[13]), size: p[15] ?? "", speed: p[16] ?? "", adx: p[17] ?? "",
-          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]) };
+          v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]), zid: p[2] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", exitPx: p[14] ?? "", trend: p[18] ?? "" };
       };
       if (!alive) return;
       setBrk(brRows.map(toBr));
@@ -185,17 +193,49 @@ export default function GoldenDemosPage() {
 
   // the rows of one strategy, from the script or from its demo account
   const mv = (a: number | null, b: number | null) => (a == null && b == null ? "" : `+${a ?? "—"} / -${Math.abs(b ?? 0) || "—"}`);
-  // take-profit prices: Bounce TP1 / TP2 of the script, Break its TP, Rebound / Reclaim first target (0.5 / 1 zone) + 1 / 3 / 4 zones
   const fx = (v: number) => v.toFixed(2);
+  const isoUtc = (u: string) => (u ? new Date(`${u.replace(" ", "T")}:00Z`).toISOString() : "");   // "2026-12-05 02:05" (UTC) -> ISO
+  const money = (v: number | null) => (v == null ? "—" : usd(v));
+  // gate inputs of Rebound / Reclaim: base, gap14, gap50, struct M30, struct H1, fast M15, fast H1, fast, M30 EMA, zone break, rule, trend used, pot, session, H1 ADX
+  const gin = (s: string) => { const f = s.split(","); return { rule: f[10] ?? "", trend: Number(f[11]), pot: f[12] ?? "", sess: f[13] ?? "", adx: f[14] ?? "", zoneBreak: f[9] ?? "" }; };
   const rrTps = (x: RrRow, i: number) => { const l = num(x.lvl), d = x.d, dir = x.side.toLowerCase() === "buy" ? 1 : -1; if (l == null || d == null) return [];
     return [`TP1 (half) ${fx(l + dir * (i === 2 ? 0.5 : 1) * d)}`, `1 zone ${fx(l + dir * d)}`, `3 zones ${fx(l + dir * 3 * d)}`, `4 zones ${fx(l + dir * 4 * d)}`]; };
-  const scriptRows = (i: number): Row[] => i === 0
-    ? sShown.map((z) => ({ key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: z.sl, exit: z.vres || z.result, other: [["Golden Strike", z.strike], ["Golden Split", z.split]], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [] }))
-    : i === 1
-      ? brShown.map((x) => ({ key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.stp, exit: x.why, other: [["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [] }))
-      : rrOf(i === 2 ? "rbs" : "rcs").map((x) => ({ key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : ""), other: [["All out 1 zone", x.v[2]], ["All out 3 zones", x.v[3]], ["All out 4 zones", x.v[4]], ["100p stop M5 close", x.v[5]]], move: mv(x.mfe, x.mae), tps: rrTps(x, i) }));
-  const demoRows = (i: number): Row[] => lShown.filter((t) => t.play === PLAYS[i]).map((t) => ({ key: t.id, play: i, tf: demoTf(t.tf), side: t.side, t: t.created || t.date, res: t.result === "open" ? "open" : resOf(t.usd), usd: t.usd, entry: t.entry, stop: "",
-    exit: (i === 0 ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]) ?? t.result, other: [["Account", t.bot], ["Pips", t.pips]], move: "", tps: [] }));
+  const trendOf = (side: string, t: number) => (!Number.isFinite(t) || t === 0 ? null : (side.toLowerCase() === "buy" ? 1 : -1) * t > 0 ? "with" as const : "against" as const);
+  const bounceRow = (z: ScriptZone): Row => {
+    const n = Math.max(1, Math.min(4, z.filled ?? 1)), obIso = isoOfUnix(z.key.split("|").pop()?.split("_")[0]);
+    return { ...BLANK, key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.closed || z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: z.sl, exit: z.vres || z.result,
+      other: [["Golden Run", z.run], ["Golden Strike", z.strike], ["Golden Split", z.split]], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
+      times: [["Opened (E1 filled)", z.touch], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
+      pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
+      levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ["SL", z.sl, false]],
+      exitSub: [`Script: ${z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
+      moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: z.runs ? [`Runs: ${z.runs}`] : [], zid: (z.key.split("|").pop() ?? "").split("_")[0] };
+  };
+  const breakRow = (x: BrRow): Row => ({ ...BLANK, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.stp, exit: x.why,
+    other: [["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
+    times: [["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)], ["Exit", isoUtc(x.exit)]],
+    trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
+    levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], ["Stop entry", x.entry, x.trig], ["SL (E4)", x.stp, false]],
+    exitSub: [...(x.exitPx ? [`Exit ${x.exitPx}`] : []), ...(x.size ? [`Size ${x.size}`] : []), ...(x.speed ? [`Speed15 ${x.speed}`] : [])],
+    moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`, details: [...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), `Session: ${x.sess}`], zid: x.zid });
+  const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
+    return { ...BLANK, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : "zone stop"),
+      other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
+      times: [["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
+      trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
+      levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
+      exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,
+      details: [...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid };
+  };
+  const scriptRows = (i: number): Row[] => i === 0 ? sShown.map(bounceRow) : i === 1 ? brShown.map(breakRow) : rrOf(i === 2 ? "rbs" : "rcs").map((x) => rrRow(x, i));
+  // demo trades: ea_key "<login>_<magic>_<M5>_<zone id>_<setup>" -> strategy, chart and zone (to show them next to the script row)
+  const demoInfo = (t: Live) => { const p = t.eaKey.split("_"); const play = MAGIC_PLAY[p[1] ?? ""] ?? (t.play ? PLAYS.indexOf(t.play) : -1); return { play, tf: demoTf(p[2] ?? t.tf), zid: p[3] ?? "" }; };
+  const demoBy = new Map<string, Live[]>();
+  for (const t of live) { const d = demoInfo(t); const k = `${d.play}|${d.tf}|${d.zid}`; demoBy.set(k, [...(demoBy.get(k) ?? []), t]); }
+  const demoOf = (r: Row) => demoBy.get(`${r.play}|${r.tf}|${r.zid}`) ?? [];
+  const demoRows = (i: number): Row[] => lShown.filter((t) => demoInfo(t).play === i).map((t) => ({ ...BLANK, key: t.id, play: i, tf: demoInfo(t).tf, side: t.side, t: t.created || t.date, res: t.result === "open" ? "open" : resOf(t.usd), usd: t.usd, entry: t.entry, stop: "",
+    exit: (i === 0 ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]) ?? t.result, other: [["Pips", t.pips]], move: "", tps: [],
+    levels: [["Entry", t.entry, true]], exitSub: [t.bot], details: GOLDEN_COLS[PLAYS[i]].map((c, k) => (t.golden[k] ? `${c}: ${TIME_COLS.has(c) ? unixUtc(t.golden[k]) : t.golden[k]}` : "")).filter(Boolean), zid: demoInfo(t).zid }));
   const rowsOf = (i: number) => (demo ? demoRows(i) : scriptRows(i));
   const statOf = (rows: Row[]) => {
     const traded = rows.filter((r) => r.res !== "notraded"), closed = traded.filter((r) => r.res !== "open");
@@ -328,17 +368,19 @@ export default function GoldenDemosPage() {
     {error && <p className="notice">{error}</p>}
     <section className="table-card">
       <div className="table-title"><h2>{strat < 0 ? "All 4 strategies" : PLAYS[strat]} · {SRC}</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} row${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={loading} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
-      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Time (Pakistan) / Chart / Session</th><th>Strategy</th><th>Side / Result</th><th>Entry / Stop</th><th>Take profit</th><th>Exit / why</th><th>P/L (1 lot)</th><th>Other results</th><th>Move +/- ($)</th></tr></thead>
-        <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={9}>{loading ? "Loading…" : demo ? "No demo account trades yet - the EA sends its trades from the day it runs." : "No script results for these filters yet - they come when the strategy's TradingView alerts run."}</td></tr> : pageRows.map((r) => <tr key={r.key}>
-          <td><b>{pktText(r.t)}</b><span className="entry-sub">XAUUSD · {tfLabel(r.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(r.t)]} session</span></td>
-          <td>{PLAYS[r.play]}</td>
-          <td><span className={`pill ${r.side.toLowerCase() === "buy" ? "gain" : "loss"}`}>{r.side.toUpperCase()}</span><span className="cell-stack"><span className={`pill ${RES_TONE[r.res]}`}>{RES_LABEL[r.res]}</span></span></td>
-          <td>{r.entry || "—"}{r.stop && <span className="entry-sub negative">Stop {r.stop}</span>}</td>
-          <td className={r.tps.length ? "positive" : ""}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
-          <td style={{ whiteSpace: "normal", minWidth: 160 }}>{r.exit || "—"}</td>
-          <td className={cls(r.usd ?? 0)}><b>{r.usd == null ? "—" : usd(r.usd)}</b></td>
+      <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Time (Pakistan) / Opened / Zone / Chart / Session</th><th>Strategy / Side / Result / Trend / Gate</th><th>Zone / Entry (✓ filled) / Stop</th><th>Take Profit</th><th>P/L (1 lot) / Exit</th>{!demo && <th>Demo account (MT5)</th>}<th>Max Move for / against</th><th>Other results (virtual, 1 lot)</th><th>Details</th></tr></thead>
+        <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={demo ? 8 : 9}>{loading ? "Loading…" : demo ? "No demo account trades yet - the EA sends its trades from the day it runs." : "No script results for these filters yet - they come when the strategy's TradingView alerts run."}</td></tr> : pageRows.map((r) => { const dm = demo ? [] : demoOf(r); return <tr key={r.key}>
+          <td><b>{pktText(r.t)}</b>{r.times.filter(([, v]) => v).map(([k, v]) => <span key={k} className="entry-sub tv-opened">{k}: {pktText(v)}</span>)}<span className="entry-sub">XAUUSD · {tfLabel(r.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(r.t)]} session</span></td>
+          <td><span className="entry-sub"><b>{PLAYS[r.play]}</b></span><span className={`pill ${r.side.toLowerCase() === "buy" ? "gain" : "loss"}`}>{r.side.toUpperCase()}</span><span className="cell-stack"><span className={`pill ${RES_TONE[r.res]}`}>{RES_LABEL[r.res]}</span></span>
+            {r.trend && <span className={`entry-sub ${r.trend === "with" ? "positive" : "negative"}`}>{r.trend === "with" ? "With trend" : "Against trend"}</span>}{r.market && <span className="entry-sub">{r.market}</span>}
+            {r.pot && <span className={`entry-sub tv-pot tv-pot-${r.pot.toLowerCase()}`}>{r.pot === "P1" ? "P1 · with trend" : r.pot === "P2" ? "P2 · fade weak trend" : r.pot === "P3" ? "P3 · exhaustion fade" : r.pot === "P4" ? "P4 · weak trend" : `Pot ${r.pot}`}</span>}{r.gate && <span className="entry-sub tv-gate">{r.gate}</span>}</td>
+          <td className="tv-levels">{r.levels.filter(([, v]) => v).map(([k, v, on]) => <span key={k} className={`entry-sub ${on ? "tv-lvl-on" : k.startsWith("SL") || k.startsWith("Stop") || k === "Zone SL" ? "negative" : ""}`}>{on ? "✓ " : ""}{k} {v}</span>)}</td>
+          <td className={`tv-tps ${r.tps.length ? "positive" : ""}`}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
+          <td><b className={cls(r.usd ?? 0)}>{money(r.usd)}</b><span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
+          {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
+          <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>
           <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(v)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
-          <td>{r.move || "—"}</td></tr>)}</tbody></table></div>
+          <td style={{ whiteSpace: "normal", minWidth: 220 }}>{r.details.length ? r.details.map((x, k) => <span key={k} className="entry-sub">{x}</span>) : "—"}</td></tr>; })}</tbody></table></div>
       {shown.length > PAGE && <div className="pagination">
         <button type="button" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>← Previous</button>
         <span>Page {Math.min(page, pages - 1) + 1} of {pages} · rows {Math.min(page, pages - 1) * PAGE + 1}–{Math.min(shown.length, (Math.min(page, pages - 1) + 1) * PAGE)} of {shown.length}</span>

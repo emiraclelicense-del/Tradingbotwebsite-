@@ -65,6 +65,16 @@ const num = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x))
 const stop100 = (entry: string, side: string) => { const e = num(entry); return e == null ? "" : (e - (side.toLowerCase() === "sell" ? -10 : 10)).toFixed(2); };
 // charts M1..M6 (Kaiser 2b: the Golden Bounce virtual results use the 100-pip M5-close stop there)
 const low6 = (tf: string) => /^[1-6]$/.test(tf);
+// Data check 7 Dec (script results rebuilt from OANDA 1-minute candles):
+// - M5 charts: TradingView gave the scripts NO 1-minute candles before the week of 16 Nov, the script then used the whole M5 candle
+//   (fills at the candle open, no M5-close stop, only the 200-pip emergency stop) -> those results are not shown.
+const NO_1MIN_BEFORE: Record<string, number> = { "5": Date.parse("2026-11-15T23:00:00Z") };
+const no1min = (tf: string, iso: string) => { const c = NO_1MIN_BEFORE[tf]; const t = Date.parse(iso); return c != null && Number.isFinite(t) && t < c; };
+// - Golden Break charts M5, M10, M12, M15, M20, M30, H1 (an M6 alert ran by mistake); results of the current script only (31 fields, v1.30)
+const BREAK_TFS = new Set(["5", "10", "12", "15", "20", "30", "60"]);
+// - Golden Bounce M1-M6: rows of the old script (before the 2b virtual results: zone SL / zone TP1) that the new alert did not resend
+const bounceOld = (tf: string, iso: string, vres: string, strike: number | null) =>
+  low6(tf) && (Date.parse(iso) < Date.parse("2026-10-28T00:00:00Z") || vres === "FAIL (SL)" || ((vres === "TARGET" || vres === "BE after TP") && strike != null && Math.abs(strike - 700) > 1));
 const utc = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 16).replace("T", " ") : "");
 const unixUtc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 16).replace("T", " ") : "");
 const playOf = (bot: string): Play | null => PLAYS.find((p) => bot.includes(p)) ?? null;
@@ -89,6 +99,7 @@ export default function GoldenDemosPage() {
   const [live, setLive] = useState<Live[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [hidden, setHidden] = useState<string[]>([]);
   const [brk, setBrk] = useState<BrRow[]>([]);
   const [rr, setRr] = useState<{ rb: RrRow[]; rc: RrRow[] }>({ rb: [], rc: [] });
   const [strat, setStrat] = useState<number>(-1);              // -1 = all four, else index in PLAYS
@@ -117,13 +128,16 @@ export default function GoldenDemosPage() {
         rows.push(...(res.data ?? []));
         if ((res.data ?? []).length < 1000) break;
       }
-      const sz: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map((r) => {
+      const szAll: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map((r) => {
         const v = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), touch: String(r.opened_at ?? r.closed_at), result: String(r.result), entry: String(r.entry ?? "").split(",")[0] ?? "", sl: String(r.stop_loss ?? ""), tp: String(r.take_profit ?? ""),
           vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]),
           closed: String(r.closed_at ?? ""), limits: r.entry ? String(r.entry).split(/\s*,\s*/) : [], filled: r.filled == null ? null : Number(r.filled), runs: String(r.runs ?? ""), maxMove: r.max_move == null ? null : Number(r.max_move), maxAgainst: r.max_against == null ? null : Number(r.max_against),
           trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: String(r.reason ?? "") };
       });
+      const bOld = szAll.filter((z) => bounceOld(z.tf, z.touch, z.vres, z.strike)).length;
+      const bNo1 = szAll.filter((z) => !bounceOld(z.tf, z.touch, z.vres, z.strike) && no1min(z.tf, z.touch)).length;
+      const sz = szAll.filter((z) => !bounceOld(z.tf, z.touch, z.vres, z.strike) && !no1min(z.tf, z.touch));
       const { data: eaRows, error: eaErr } = await supabase.from("trade_entries").select("*")
         .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
         .order("created_at", { ascending: false }).limit(5000);
@@ -157,7 +171,15 @@ export default function GoldenDemosPage() {
           v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]), zid: p[2] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", exitPx: p[14] ?? "", trend: p[18] ?? "", strike: num(p[27]), split: num(p[28]), runE4: num(p[29]), m5stop: p[30] === "M5" };
       };
       if (!alive) return;
-      setBrk(brRows.map(toBr));
+      const brAll = brRows.map((r) => ({ row: toBr(r), n: String(r.virtual_info ?? "").split("|").length }));
+      const brBad = (x: { row: BrRow; n: number }) => !BREAK_TFS.has(x.row.tf) || x.n < 31;
+      const kOld = brAll.filter(brBad).length, kNo1 = brAll.filter((x) => !brBad(x) && no1min(x.row.tf, x.row.t)).length;
+      setBrk(brAll.filter((x) => !brBad(x) && !no1min(x.row.tf, x.row.t)).map((x) => x.row));
+      setHidden([
+        bNo1 + kNo1 ? `${bNo1 + kNo1} M5 results before 16 Nov (Bounce ${bNo1}, Break ${kNo1}): TradingView had no 1-minute candles for them, so the script result is not exact.` : "",
+        kOld ? `${kOld} Break results of charts / script versions that are not the current Golden Break (M6 alert by mistake, old H1 v1.20).` : "",
+        bOld ? `${bOld} Bounce M1–M6 results of the old script (before the 100-pip M5-close stop / 70-pip TP1).` : "",
+      ].filter(Boolean));
       setRr({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
       setScript(sz); setLive(lv); setLoading(false);
     }
@@ -369,6 +391,7 @@ export default function GoldenDemosPage() {
     </section>
 
     {error && <p className="notice">{error}</p>}
+    {hidden.length > 0 && <p className="notice">Not shown (data check): {hidden.join(" ")}</p>}
     <section className="table-card">
       <div className="table-title"><h2>{strat < 0 ? "All 4 strategies" : PLAYS[strat]} · {SRC}</h2><span className="tv-title-right">{loading ? "Loading…" : `${shown.length} row${shown.length === 1 ? "" : "s"}`}<button type="button" className="tv-export" disabled={loading} onClick={() => { exportExcel().catch(() => setError("Could not make the Excel file.")); }}>Export Excel</button></span></div>
       <div className="table-wrap"><table className="entries-table tv-table"><thead><tr><th>Time (Pakistan) / Opened / Zone / Chart / Session</th><th>Strategy / Side / Result / Trend / Gate</th><th>Zone / Entry (✓ filled) / Stop</th><th>Take Profit</th><th>P/L 1 lot: Run / Strike / Split · Exit</th>{!demo && <th>Demo account (MT5)</th>}<th>Max Move for / against</th><th>Other results (virtual, 1 lot)</th><th>Details</th></tr></thead>

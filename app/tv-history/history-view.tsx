@@ -7,6 +7,8 @@ import { supabase } from "../supabase";
 import { bounceRecalc, recalcSource } from "../golden-demos/recalc-data";
 
 type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
+// the reopen swap test (Kaiser 8 Dec) starts with the 9 Dec window: an older "REOPEN SKIP" tag came from a recalculation, not the test
+const RS_FROM = "2026-12-08T23:00";
 type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null; recalc?: string; recalcGap?: number };
 
 const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)", closed: "CLOSED 02:45", blocked: "NOT TRADED" };
@@ -278,7 +280,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         result: (["target", "be", "worked", "fail", "closed", "blocked"].includes(String(row.result)) ? row.result : "fail") as Result,
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
         takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null, exitPrice: row.exit_price == null ? null : Number(row.exit_price),
-        reason: row.reason ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
+        reason: row.reason && !(row.reason === "REOPEN SKIP" && String(row.opened_at ?? row.closed_at) < RS_FROM) ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
         gateInfo: row.gate_info ? String(row.gate_info) : null, virtualInfo: row.virtual_info ? String(row.virtual_info) : null,
       });
       // Golden Gate: where TradingView had no 1-minute candles (NO 1-MIN DATA, blank, CLOSED 02:45 = $0, old script row) the
@@ -460,7 +462,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       ["P/L (USD, lots per chart)", 14], [`${LIVE} P/L (USD)`, 14], ["Max move (pips)", 11], ["Max move from", 9], ["Max move price", 12], ["Max move profit (USD)", 14],
       ["Max against (pips)", 11], ["Max against price", 12], ["After SL beyond E4 (pips)", 13], ["After SL: TP1 reached", 12], ["Max profit before SL (USD)", 15], ["Runs", 48], ...(bounce ? [["ADX pot", 8]] : []), ["Zone ID (same in every tab)", 30],
       ...(sched ? [["Traded", 7], ["Not traded: why (first touch)", 40], ["ER20", 7], ["Range ratio", 8], ["Quiet choppy day", 9]] : []),
-      ...(gate ? GATE_COLS : []),
+      ...(gate ? [...GATE_COLS, ["Tag", 14] as [string, number]] : []),
       ...(lux ? [["Traded by Touch & Go", 9], ["Bounce Back result", 40], ["Bounce Back P/L (USD)", 13], ["Bounce Schedule result", 40], ["Bounce Schedule P/L (USD)", 13], ["Why Touch & Go did not trade it", 50]] : []),
     ].map(([header, width]) => ({ header: String(header), width: Number(width) }));
     const colOf = (h: string) => ws.columns.findIndex((c) => c.header === h);
@@ -474,7 +476,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         m?.pl == null ? "" : Math.round(m.pl * 100) / 100, lv.length ? Math.round(lv.reduce((sum, l) => sum + (l.usd ?? 0), 0) * 100) / 100 : "",
         mv?.pips ?? "", mv ? `E${mv.lvl}` : "", mv ? Number(priceText(t.symbol, mv.price)) : "", mv ? Math.round(mv.usd * 100) / 100 : "",
         ag?.pips ?? "", ag ? Number(priceText(t.symbol, ag.price)) : "", t.afterSlResult === "over" ? "70+" : t.afterSl ?? "", t.afterSlResult === "tp1" ? "yes" : t.afterSlResult === "over" ? "no" : "", m?.peak == null ? "" : Math.round(m.peak * 100) / 100, t.runs, ...(bounce ? [t.pot ?? ""] : []), zoneId(t),
-        ...(sched ? ["yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : []), ...(gate ? gateCells(t) : []), ...(lux ? (() => { const o = otherOf(t), r = (x: TvTrade | undefined, bs: boolean) => !x ? `not traded: ${whyNot(t, bs)}` : x.result === "blocked" ? `not traded: first touch blocked: ${x.reason ?? ""}` : RESULT_LABELS[x.result], pl = (x?: TvTrade) => { const p = x && x.result !== "blocked" ? money(x).pl : null; return p == null ? "" : Math.round(p * 100) / 100; };
+        ...(sched ? [t.reason === "REOPEN SKIP" ? "paper (reopen skip)" : "yes", "", t.er20 ?? "", t.rangeRatio ?? "", quietOf(t)] : []), ...(gate ? [...gateCells(t), t.reason === "REOPEN SKIP" ? "reopen skip" : ""] : []), ...(lux ? (() => { const o = otherOf(t), r = (x: TvTrade | undefined, bs: boolean) => !x ? `not traded: ${whyNot(t, bs)}` : x.result === "blocked" ? `not traded: first touch blocked: ${x.reason ?? ""}` : RESULT_LABELS[x.result], pl = (x?: TvTrade) => { const p = x && x.result !== "blocked" ? money(x).pl : null; return p == null ? "" : Math.round(p * 100) / 100; };
           return ["yes", r(o.bb, false), pl(o.bb), r(o.bs, true), pl(o.bs), ""]; })() : [])]);
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };

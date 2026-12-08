@@ -86,8 +86,12 @@ const GOLDEN_COLS: Record<Play, string[]> = {
 GOLDEN_COLS["Golden Reclaim"] = GOLDEN_COLS["Golden Rebound"];
 // the Golden Break EA v1.30 is the same engine as Rebound / Reclaim (the old Breaker-based build sent the shorter list above)
 const BREAK_OLD = GOLDEN_COLS["Golden Break"];
-GOLDEN_COLS["Golden Break"] = GOLDEN_COLS["Golden Rebound"];
-const TIME_COLS = new Set(["TP1 time UTC", "exit time UTC", "trigger time UTC"]);
+// + the reopen swap fill log (Golden Break EA v1.50, Kaiser 8 Dec): "trigger time" = time placed, "gate" = REOPEN SWAP, "entry level" = level asked
+GOLDEN_COLS["Golden Break"] = [...GOLDEN_COLS["Golden Rebound"], "fill time UTC", "status"];
+const TIME_COLS = new Set(["TP1 time UTC", "exit time UTC", "trigger time UTC", "fill time UTC"]);
+// tags of the reopen window test (Kaiser 8 Dec): Bounce paper trade (script) / Break stop order at the Bounce SL (demo)
+const isSwap = (t: Live) => t.golden[3] === "REOPEN SWAP";
+const tagOf = (t: Live) => (isSwap(t) ? "reopen swap" : "");
 
 export default function GoldenDemosPage() {
   const [script, setScript] = useState<ScriptZone[]>([]);
@@ -128,7 +132,7 @@ export default function GoldenDemosPage() {
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), touch: String(r.opened_at ?? r.closed_at), result: String(r.result), entry: String(r.entry ?? "").split(",")[0] ?? "", sl: String(r.stop_loss ?? ""), tp: String(r.take_profit ?? ""),
           vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]),
           closed: String(r.closed_at ?? ""), limits: r.entry ? String(r.entry).split(/\s*,\s*/) : [], filled: r.filled == null ? null : Number(r.filled), runs: String(r.runs ?? ""), maxMove: r.max_move == null ? null : Number(r.max_move), maxAgainst: r.max_against == null ? null : Number(r.max_against),
-          trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: String(r.reason ?? "") };
+          trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: r.reason === "REOPEN SKIP" && String(r.opened_at ?? r.closed_at) < "2026-12-08T23:00" ? "" : String(r.reason ?? "") };
       });
       const szFix: ScriptZone[] = szAll.map((z) => {
         // only where the script has no result of its own (recalc-data.ts): no 1-minute candles, blank, CLOSED 02:45 = $0, old script row
@@ -271,8 +275,9 @@ export default function GoldenDemosPage() {
   for (const t of live) { const d = demoInfo(t); const k = `${d.play}|${d.tf}|${d.zid}`; demoBy.set(k, [...(demoBy.get(k) ?? []), t]); }
   const demoOf = (r: Row) => demoBy.get(`${r.play}|${r.tf}|${r.zid}`) ?? [];
   const demoRows = (i: number): Row[] => lShown.filter((t) => demoInfo(t).play === i).map((t) => ({ ...BLANK, key: t.id, play: i, tf: demoInfo(t).tf, side: t.side, t: t.created || t.date, res: t.result === "open" ? "open" : resOf(t.usd), usd: t.usd, entry: t.entry, stop: "",
+    ...(isSwap(t) && !t.golden[5] ? { res: "notraded" } : {}),
     exit: (i === 0 ? t.golden[5] : t.golden.length === BREAK_OLD.length ? t.golden[9] : t.golden[11]) ?? t.result, other: [["Pips", t.pips]], move: "", tps: [],
-    levels: [["Entry", t.entry, true]], exitSub: [t.bot], details: GOLDEN_COLS[PLAYS[i]].map((c, k) => (t.golden[k] ? `${c}: ${TIME_COLS.has(c) ? unixUtc(t.golden[k]) : t.golden[k]}` : "")).filter(Boolean), zid: demoInfo(t).zid }));
+    levels: [["Entry", t.entry, true]], exitSub: [t.bot, ...(isSwap(t) ? [`REOPEN SWAP · ${t.golden[30] || ""}`] : [])], details: GOLDEN_COLS[PLAYS[i]].map((c, k) => (t.golden[k] ? `${c}: ${TIME_COLS.has(c) ? unixUtc(t.golden[k]) : t.golden[k]}` : "")).filter(Boolean), zid: demoInfo(t).zid }));
   const rowsOf = (i: number) => (demo ? demoRows(i) : scriptRows(i));
   const statOf = (rows: Row[]) => {
     const traded = rows.filter((r) => r.res !== "notraded"), closed = traded.filter((r) => r.res !== "open");
@@ -314,9 +319,9 @@ export default function GoldenDemosPage() {
     sumWs.addRow(["Live demo accounts", "Trades", "Closed", "Wins", "P/L (USD)"]).font = { bold: true };
     for (const p of PLAYS) { const s = per(p); sumWs.addRow([p, s.n, s.closed, s.wins, Math.round(s.usd * 100) / 100]); }
     const zs = wb.addWorksheet("Bounce from the script", { views: [{ state: "frozen", ySplit: 1 }] });
-    zs.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Candle time UTC", 17], ["Touch / fill time UTC", 17], ["Script result", 12], ["E1", 10], ["SL", 10], ["Take profit", 26], ["Virtual result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13], ["Result source", 34]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+    zs.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Candle time UTC", 17], ["Touch / fill time UTC", 17], ["Script result", 12], ["E1", 10], ["SL", 10], ["Take profit", 26], ["Virtual result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13], ["Result source", 34], ["Tag", 12]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
     const srcOf = (z: ScriptZone) => !z.recalc ? "script (TradingView)" : recalcSource(z.recalc, z.recalcGap);
-    for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? "", srcOf(z)]);
+    for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? "", srcOf(z), z.reason === "REOPEN SKIP" ? "reopen skip" : ""]);
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
       ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14], ["Golden Strike: all out at the TP (USD)", 13], ["Golden Split: half at the TP, half at TP2 (USD)", 13], ["Traded stop", 12], ["Virtual runner with the zone stop E4 (USD)", 13]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
@@ -330,8 +335,8 @@ export default function GoldenDemosPage() {
     for (const p of PLAYS) {
       const ws = wb.addWorksheet(p, { views: [{ state: "frozen", ySplit: 1 }] });
       const gc = GOLDEN_COLS[p];
-      ws.columns = [["Date", 11], ["Account", 26], ["Chart", 7], ["Side", 6], ["Entry", 20], ["Result", 8], ["Pips", 8], ["P/L (USD)", 12], ...gc.map((c) => [c, c === "gate inputs" || c === "virtual reasons" ? 50 : 14])].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-      for (const t of lShown.filter((x) => x.play === p)) ws.addRow([t.date, t.bot, t.tf, t.side.toUpperCase(), t.entry, t.result, t.pips ?? "", t.usd ?? "", ...gc.map((c, k) => (TIME_COLS.has(c) ? unixUtc(t.golden[k]) : num(t.golden[k]) ?? t.golden[k] ?? ""))]);
+      ws.columns = [["Date", 11], ["Account", 26], ["Tag", 12], ["Chart", 7], ["Side", 6], ["Entry", 20], ["Result", 8], ["Pips", 8], ["P/L (USD)", 12], ...gc.map((c) => [c, c === "gate inputs" || c === "virtual reasons" ? 50 : 14])].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+      for (const t of lShown.filter((x) => x.play === p)) ws.addRow([t.date, t.bot, tagOf(t), t.tf, t.side.toUpperCase(), t.entry, isSwap(t) && !t.golden[5] ? t.golden[30] || "not filled" : t.result, t.pips ?? "", t.usd ?? "", ...gc.map((c, k) => (TIME_COLS.has(c) ? unixUtc(t.golden[k]) : num(t.golden[k]) ?? t.golden[k] ?? ""))]);
     }
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");

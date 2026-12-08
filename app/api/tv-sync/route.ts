@@ -203,7 +203,7 @@ async function sync() {
         const k = `${hp}${symbol}|${tf}|${obId || `t${unix}`}`;
         rows.set(k, merge(rows.get(k), { key: k, symbol, tf, side: side === "1" ? "buy" : "sell", closed_at: new Date(unix * 1000).toISOString(), result: CODES[code],
           best_run: best ? Number(best) : null, runs: runs || null, entry: lims ? lims.split(",").join(", ") : null, stop_loss: sl || null,
-          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, reason: bs && why ? why : null, er20: bs ? num(er) : null, range_ratio: bs ? num(rr) : null, gate_info: gsfx && gi ? gi : null, virtual_info: gsfx && vparts.length >= 2 && vparts[0] ? vparts.join("|") : null, from_history: true }));
+          take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, reason: bs ? why || "" : null, er20: bs ? num(er) : null, range_ratio: bs ? num(rr) : null, gate_info: gsfx && gi ? gi : null, virtual_info: gsfx && vparts.length >= 2 && vparts[0] ? vparts.join("|") : null, from_history: true }));
       }
       continue;
     }

@@ -3,15 +3,7 @@
 import { useEffect, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-// Results TradingView could not follow on 1-minute candles (it keeps them only from 16 Nov: Bounce NO 1-MIN DATA / blank /
-// CLOSED 02:45 = $0, Break M5 before 16 Nov) recalculated on 1-minute candles with the Golden_Break / Golden_Bounce v1.31 rules
-// (checked against the script: same result to the cent); zones + levels + gate decisions from the stored rows;
-// src O = OANDA candles exported from TradingView (from 9 Nov), G = another feed; gap = the feed never reached E1 inside the
-// chart candle, the closest minute (gap in pips) counts as the touch
-import RECALC_JSON from "./recalc.json";
-type Recalc = { break: Record<string, { v: string; src: string }>; bounce: Record<string, { v: string; touch: string; src: string; gap?: number }> };
-const RECALC = RECALC_JSON as unknown as Recalc;
-const recalcNote = (src: string, gap?: number) => `Recalculated on 1-minute candles (${src === "O" ? "OANDA, the same candles as TradingView" : src === "G" ? "another feed close to OANDA, before 9 Nov" : "OANDA + another feed"}): TradingView had no 1-minute candles for this result${gap != null ? `; that feed came within ${gap} pips of E1 in this candle, that minute counts as the touch` : ""}`;
+import { RECALC, recalcNote, recalcSource, low6, no1min, bounceOld, bounceRecalc } from "./recalc-data";
 
 // The four Golden Gate demo accounts (Kaiser 6-7 Dec): Golden Bounce, Golden Break, Golden Rebound, Golden Reclaim.
 // 1) "From the script": Golden Bounce from the TradingView Golden Gate script history (tv_trades BGXI|..., every zone the
@@ -72,19 +64,12 @@ const usd = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en
 const num = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : null);
 // 100 pips (gold: $10) from the entry against the side: the M5-close stop (Kaiser 2b, Golden Break from 7 Dec)
 const stop100 = (entry: string, side: string) => { const e = num(entry); return e == null ? "" : (e - (side.toLowerCase() === "sell" ? -10 : 10)).toFixed(2); };
-// charts M1..M6 (Kaiser 2b: the Golden Bounce virtual results use the 100-pip M5-close stop there)
-const low6 = (tf: string) => /^[1-6]$/.test(tf);
 // Data check 7 Dec (script results rebuilt from OANDA 1-minute candles):
 // - M5 charts: TradingView gave the scripts NO 1-minute candles before the week of 16 Nov, the script then used the whole M5 candle
 //   (fills at the candle open, no M5-close stop, only the 200-pip emergency stop) -> those results are not shown.
-const NO_1MIN_BEFORE: Record<string, number> = { "5": Date.parse("2026-11-15T23:00:00Z") };
-const no1min = (tf: string, iso: string, vres = "") => { const c = NO_1MIN_BEFORE[tf]; const t = Date.parse(iso); return vres === "NO 1-MIN DATA" || (c != null && Number.isFinite(t) && t < c); };
 // (scripts v1.31 do this themselves: Break / Rebound / Reclaim do not send such a result, Bounce sends the virtual result "NO 1-MIN DATA")
 // - Golden Break charts M5, M10, M12, M15, M20, M30, H1 (an M6 alert ran by mistake); results of the current script only (31 fields, v1.30)
 const BREAK_TFS = new Set(["5", "10", "12", "15", "20", "30", "60"]);
-// - Golden Bounce M1-M6: rows of the old script (before the 2b virtual results: zone SL / zone TP1) that the new alert did not resend
-const bounceOld = (tf: string, iso: string, vres: string, strike: number | null) =>
-  low6(tf) && (Date.parse(iso) < Date.parse("2026-10-28T00:00:00Z") || vres === "FAIL (SL)" || ((vres === "TARGET" || vres === "BE after TP") && strike != null && Math.abs(strike - 700) > 1));
 const utc = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 16).replace("T", " ") : "");
 const unixUtc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 16).replace("T", " ") : "");
 const playOf = (bot: string): Play | null => PLAYS.find((p) => bot.includes(p)) ?? null;
@@ -146,18 +131,17 @@ export default function GoldenDemosPage() {
           trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: String(r.reason ?? "") };
       });
       const szFix: ScriptZone[] = szAll.map((z) => {
-        const rc = RECALC.bounce[z.key];
-        // only where the script has no result of its own: no 1-minute candles, blank (old version), CLOSED 02:45 = $0 (fixed in v1.31)
-        const need = no1min(z.tf, z.touch, z.vres) || z.vres === "" || (z.vres === "CLOSED 02:45" && z.strike === 0);
-        if (!rc || bounceOld(z.tf, z.touch, z.vres, z.strike) || !need) return z;
+        // only where the script has no result of its own (recalc-data.ts): no 1-minute candles, blank, CLOSED 02:45 = $0, old script row
+        const rc = bounceRecalc(z.key, z.tf, z.touch, `${z.candle}|${z.vres}|${z.strike ?? ""}`);
+        if (!rc) return z;
         const v = rc.v.split("|");
         return { ...z, touch: rc.touch, vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]), recalc: rc.src, recalcGap: rc.gap };
       });
       const hideB = (z: ScriptZone) => !z.recalc && no1min(z.tf, z.touch, z.vres);
-      const bOld = szFix.filter((z) => bounceOld(z.tf, z.touch, z.vres, z.strike)).length;
-      const bNo1 = szFix.filter((z) => !bounceOld(z.tf, z.touch, z.vres, z.strike) && hideB(z)).length;
+      const bOld = szFix.filter((z) => !z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)).length;
+      const bNo1 = szFix.filter((z) => !(!z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)) && hideB(z)).length;
       const bRec = szFix.filter((z) => z.recalc).length;
-      const sz = szFix.filter((z) => !bounceOld(z.tf, z.touch, z.vres, z.strike) && !hideB(z));
+      const sz = szFix.filter((z) => (z.recalc || !bounceOld(z.tf, z.touch, z.vres, z.strike)) && !hideB(z));
       const { data: eaRows, error: eaErr } = await supabase.from("trade_entries").select("*")
         .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
         .order("created_at", { ascending: false }).limit(5000);
@@ -331,7 +315,7 @@ export default function GoldenDemosPage() {
     for (const p of PLAYS) { const s = per(p); sumWs.addRow([p, s.n, s.closed, s.wins, Math.round(s.usd * 100) / 100]); }
     const zs = wb.addWorksheet("Bounce from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     zs.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Candle time UTC", 17], ["Touch / fill time UTC", 17], ["Script result", 12], ["E1", 10], ["SL", 10], ["Take profit", 26], ["Virtual result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13], ["Result source", 34]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-    const srcOf = (z: ScriptZone) => !z.recalc ? "script (TradingView)" : `recalculated, ${z.recalc === "O" ? "OANDA 1-min" : "other feed 1-min"}${z.recalcGap != null ? `, touch = closest minute (${z.recalcGap}p)` : ""}`;
+    const srcOf = (z: ScriptZone) => !z.recalc ? "script (TradingView)" : recalcSource(z.recalc, z.recalcGap);
     for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? "", srcOf(z)]);
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],

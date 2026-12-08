@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { StrategyBox } from "../strategy-info";
 import { supabase } from "../supabase";
+import { bounceRecalc, recalcSource } from "../golden-demos/recalc-data";
 
 type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
-type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null };
+type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null; recalc?: string; recalcGap?: number };
 
 const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)", closed: "CLOSED 02:45", blocked: "NOT TRADED" };
 const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked: "be", fail: "loss", closed: "be", blocked: "be" };
@@ -272,7 +273,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       if (!alive) return;
       setLive(byKey);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
-      const toTrade = (row: Record<string, any>): TvTrade => ({
+      const toTrade0 = (row: Record<string, any>): TvTrade => ({
         key: String(row.key), symbol: String(row.symbol), tf: String(row.tf), side: row.side === "sell" ? "sell" : "buy", closedAt: String(row.closed_at),
         result: (["target", "be", "worked", "fail", "closed", "blocked"].includes(String(row.result)) ? row.result : "fail") as Result,
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
@@ -280,6 +281,14 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         reason: row.reason ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
         gateInfo: row.gate_info ? String(row.gate_info) : null, virtualInfo: row.virtual_info ? String(row.virtual_info) : null,
       });
+      // Golden Gate: where TradingView had no 1-minute candles (NO 1-MIN DATA, blank, CLOSED 02:45 = $0, old script row) the
+      // recalculated result and fill / touch minute, the same as the Golden Demos Bounce tab (recalc-data.ts)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
+      const toTrade = (row: Record<string, any>): TvTrade => {
+        const t = toTrade0(row);
+        const rc = gate ? bounceRecalc(t.key, t.tf, t.openedAt ?? t.closedAt, t.virtualInfo) : null;
+        return rc ? { ...t, openedAt: rc.touch, virtualInfo: rc.v, recalc: rc.src, recalcGap: rc.gap } : t;
+      };
       setTrades((data ?? []).map(toTrade));
       if (lux) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
@@ -402,7 +411,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const avgRun = winMoves.length ? winMoves.reduce((sum, v) => sum + v, 0) / winMoves.length : null;
 
   // Kaiser's gate log columns (Excel, Gate tab)
-  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14]];
+  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual result source", 34]];
   // candle time | touch time (real first touch of E1 / E1 fill) | gate log | virtual result at 1 lot (Strike / Split / Run)
   const gateCells = (t: TvTrade): (string | number)[] => {
     const g = gateOf(t.gateInfo), v = (t.virtualInfo ?? "").split("|"), iso = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -410,9 +419,9 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     // older rows (before the virtual log): the candle open from the touch time
     const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
     const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
-    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4])];
+    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), t.recalc ? recalcSource(t.recalc, t.recalcGap) : v[1] ? "script (TradingView)" : ""];
     return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt]
-      : [candle, iso(touchMs), ...GATE_COLS.slice(2, -4).map(() => ""), ...virt];
+      : [candle, iso(touchMs), ...GATE_COLS.slice(2, -5).map(() => ""), ...virt];
   };
   // the trades now shown (all filters) as an Excel file (.xlsx); exceljs is loaded only when the button is clicked
   async function exportExcel() {

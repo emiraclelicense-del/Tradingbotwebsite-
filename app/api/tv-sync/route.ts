@@ -115,10 +115,16 @@ async function sync() {
   }
   // start of the newest history run per chart: inside one run every batch continues after the previous one (newer trades);
   // a new run (alert created / restarted) starts again from the oldest trades. The same batch sent twice at once (two alerts) counts once.
+  // TradingView runs a closed live candle twice, so one candle close can send TWO consecutive batches, and the bridge may list the
+  // second one first: batches within 20 s are one group (oldest first .. newest last), so that order never looks like a new run.
   const schedFrom = new Map<string, number>();
   for (const [tf, list] of schedHist) {
-    const h: typeof list = [];
-    for (const x of [...list].sort((p, q) => p.t - q.t)) { const p = h[h.length - 1]; if (!p || p.body !== x.body || x.t - p.t > 60) h.push(x); }
+    const h: { t: number; first: number; last: number; body: string }[] = [];
+    for (const x of [...list].sort((p, q) => p.t - q.t)) {
+      const p = h[h.length - 1];
+      if (p && (x.t - p.t <= 20 || (p.body === x.body && x.t - p.t <= 60))) { p.first = Math.min(p.first, x.first); p.last = Math.max(p.last, x.last); p.body = x.body; }
+      else h.push({ ...x });
+    }
     let i = h.length - 1;
     while (i > 0 && h[i].first >= h[i - 1].last) i--;
     schedFrom.set(tf, h[i].t);

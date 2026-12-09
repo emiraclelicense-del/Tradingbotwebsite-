@@ -10,6 +10,7 @@ const LINKS = [
   // Bounce Back (/bounce-history) and Bounce Schedule (/schedule-history) are hidden from the menu; the pages still work by URL
   { href: "/gate-history", label: "Golden Gate" },
   { href: "/golden-demos", label: "Golden Demos" },
+  { href: "/m1-data", label: "M1 Data" },
 ];
 
 export default function SiteNav() {

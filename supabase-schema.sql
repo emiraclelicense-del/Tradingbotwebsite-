@@ -114,3 +114,22 @@ alter table public.tv_trades add column if not exists er20 numeric;       -- dai
 alter table public.tv_trades add column if not exists range_ratio numeric; -- yesterday's daily true range / SMA(20) of the daily true range, at the first fill / touch
 alter table public.tv_trades add column if not exists gate_info text;   -- Bounce Gate: the gate log of the zone (base, gap14, gap50, structure, fast, zone break, rule fired, trend used, pot, decision ...)
 alter table public.tv_trades add column if not exists virtual_info text;   -- Bounce Gate: candle unix | virtual result | Golden Strike | Golden Split | Golden Run P/L (USD, 1 lot at E1)
+
+-- M1 Data page: raw 1-minute candles from the TradingView "M1 Feed" script (alert webhook -> /api/m1-feed, every hour)
+create table if not exists public.m1_candles (
+  symbol text not null,
+  t timestamptz not null,          -- candle open time (UTC)
+  o numeric not null,
+  h numeric not null,
+  l numeric not null,
+  c numeric not null,
+  v numeric,                       -- TradingView volume (tick count for OANDA)
+  source text not null default 'tv',
+  created_at timestamptz not null default now(),
+  primary key (symbol, t)
+);
+alter table public.m1_candles enable row level security;
+drop policy if exists "Anyone can view m1 candles" on public.m1_candles;
+create policy "Anyone can view m1 candles" on public.m1_candles for select using (true);
+grant select on public.m1_candles to anon, authenticated;
+grant select, insert, update on public.m1_candles to service_role;

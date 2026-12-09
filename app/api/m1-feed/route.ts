@@ -1,0 +1,48 @@
+import { createClient } from "@supabase/supabase-js";
+import { timingSafeEqual } from "node:crypto";
+
+// TradingView M1 Feed script -> m1_candles (raw 1-minute candles, M1 Data page).
+// The alert webhook posts {"src":"m1","token":"...","symbol":"XAUUSD","c":"<open unix s>,<o>,<h>,<l>,<c>,<v>;..."}
+// every hour (the last hour's candles) and, when the alert starts, the older candles of the chart (one hour per minute).
+// TradingView webhooks cannot send headers, so the token is in the body: it must equal the Vercel env M1_FEED_TOKEN
+// (or EA_LOG_TOKEN when M1_FEED_TOKEN is not set). Rows are upserted by (symbol, t), so a candle sent twice is stored once.
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function tokenOk(given: unknown, expected: string) {
+  if (typeof given !== "string" || !given) return false;
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const n = (v: string | undefined) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+
+export async function POST(request: Request) {
+  const token = process.env.M1_FEED_TOKEN || process.env.EA_LOG_TOKEN, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!token || !url || !key) return Response.json({ error: "M1_FEED_TOKEN / SUPABASE_SERVICE_ROLE_KEY not set on the server" }, { status: 500 });
+
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(await request.text()); } catch { return Response.json({ error: "invalid JSON" }, { status: 400 }); }
+  if (!tokenOk(body.token, token)) return Response.json({ error: "bad token" }, { status: 401 });
+
+  const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
+  if (!symbol || typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
+
+  const now = Date.now();
+  const rows = [];
+  for (const item of body.c.split(";")) {
+    const p = item.split(",");
+    const t = n(p[0]), o = n(p[1]), h = n(p[2]), l = n(p[3]), c = n(p[4]);
+    // a whole minute, not in the future, prices that make a candle
+    if (t === null || t % 60 !== 0 || t * 1000 > now + 120000 || o === null || h === null || l === null || c === null || h < l) continue;
+    rows.push({ symbol, t: new Date(t * 1000).toISOString(), o, h, l, c, v: n(p[5]), source: "tv" });
+  }
+  if (!rows.length) return Response.json({ ok: true, stored: 0 });
+  if (rows.length > 500) return Response.json({ error: "too many candles in one call" }, { status: 400 });
+
+  const db = createClient(url, key, { auth: { persistSession: false } });
+  const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t" });
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+  return Response.json({ ok: true, stored: rows.length });
+}

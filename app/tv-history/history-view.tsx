@@ -18,14 +18,18 @@ const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked
 // 0 base, 1 gap14, 2 gap50, 3 struct M30, 4 struct H1, 5 M30 EMA9/21, 6 fast M15, 7 fast H1, 8 fast, 9 zone-SL dir, 10 its age (min),
 // 11 its zone, 12-19 gate flags, 20-25 trend used by G1..GGv2.2, 26 session unlock, 27 would trade (14 x Y/N),
 // 28 zone break, 29 rule fired, 30 trend used, 31 pot, 32 decision, 33 combo, 34+ reason (may contain commas)
-// Golden_Bounce v1.37 adds "~H4 trend~Rule 3 count~Rule 1 hit" after the reason (Kaiser 9 Dec)
+// Golden_Bounce v1.37 adds "~H4 trend~Rule 3 count~Rule 1 hit" after the reason (Kaiser 9 Dec), v1.38 "~Rule 4 would take~day's open"
 const gateOf = (gi: string | null) => {
   if (!gi) return null;
   const [g0, ...ex] = gi.split("~"), f = g0.split(","), n = (i: number) => (f[i] === undefined || f[i] === "" ? "" : Number.isFinite(Number(f[i])) ? Number(f[i]) : f[i]);
   return { e: n(0), gap14: n(1), gap50: n(2), structM30: n(3), structH1: n(4), m30Sig: n(5), fastM15: n(6), fastH1: n(7), fast: n(8), zoneBreak: n(28),
     rule: f[29] ?? "", trendUsed: n(30), pot: f[31] ?? "", decision: f[32] ?? "", combo: f[33] ?? "", reason: f.slice(34).join(","),
-    h4: ex[0] ?? "", r3: ex[1] ?? "", r1: ex[2] ?? "" };
+    h4: ex[0] ?? "", r3: ex[1] ?? "", r1: ex[2] ?? "", r4: ex[3] ?? "", dop: ex[4] ?? "" };
 };
+// Rule 4 (Golden_Bounce v1.38): a traded zone with pot SKIP was taken by Rule 4 (a RANGING skip with the H4 trend)
+const R4_TAKEN = "TAKEN: RULE 4, RANGING WITH H4";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a row straight from Supabase
+const r4Taken = (row: Record<string, any>) => String(row.key ?? "").startsWith("BGXI|") && row.result !== "blocked" && String(row.gate_info ?? "").split("~")[0].split(",")[31] === "SKIP";
 const dirText = (v: string | number) => (v === 1 ? "UP" : v === -1 ? "DOWN" : v === 0 ? "0" : String(v));
 const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er20 == null || t.rangeRatio == null ? "" : t.er20 <= 0.15 && t.rangeRatio < 1 ? "YES" : "NO");
 // time filter: Today / Yesterday (Pakistan days), 7 / 14 days, this month (1st until now), last month (1st - 30th / 31st),
@@ -282,7 +286,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
         result: (["target", "be", "worked", "fail", "closed", "blocked"].includes(String(row.result)) ? row.result : "fail") as Result,
         bestRun: row.best_run == null ? null : Number(row.best_run), runs: row.runs ? String(row.runs) : "", limits: row.entry ? String(row.entry).split(/\s*,\s*/) : [], stopLoss: row.stop_loss ? String(row.stop_loss) : "",
         takeProfit: row.take_profit ? String(row.take_profit) : "", tpHit: row.tp_hit == null ? null : Number(row.tp_hit), filled: row.filled == null ? null : Number(row.filled), maxMove: row.max_move == null ? null : Number(row.max_move), maxAgainst: row.max_against == null ? null : Number(row.max_against), trend: row.trend ? String(row.trend) : null, market: row.market ? String(row.market) : null, adx: row.adx == null ? null : Number(row.adx), afterSl: row.after_sl == null ? null : Number(row.after_sl), afterSlResult: row.after_sl_result ? String(row.after_sl_result) : null, openedAt: row.opened_at ? String(row.opened_at) : null, pot: row.pot ? String(row.pot) : null, exitPrice: row.exit_price == null ? null : Number(row.exit_price),
-        reason: row.reason && !(row.reason === "REOPEN SKIP" && String(row.opened_at ?? row.closed_at) < RS_FROM) ? String(row.reason) : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
+        reason: row.reason && !(row.reason === "REOPEN SKIP" && String(row.opened_at ?? row.closed_at) < RS_FROM) ? String(row.reason) : r4Taken(row) ? R4_TAKEN : null, er20: row.er20 == null ? null : Number(row.er20), rangeRatio: row.range_ratio == null ? null : Number(row.range_ratio),
         gateInfo: row.gate_info ? String(row.gate_info) : null, virtualInfo: row.virtual_info ? String(row.virtual_info) : null,
       });
       // Golden Gate: where TradingView had no 1-minute candles (NO 1-MIN DATA, blank, CLOSED 02:45 = $0, old script row) the
@@ -415,8 +419,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const avgRun = winMoves.length ? winMoves.reduce((sum, v) => sum + v, 0) / winMoves.length : null;
 
   // Kaiser's gate log columns (Excel, Gate tab)
-  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual result source", 34],
-    ["exit time UTC (virtual, last part closed)", 19], ["H4 trend at entry", 8], ["H1 against H4 (closed H1 candles in a row)", 11], ["Rule 1 skip (Monday start, H4 against)", 11], ["Rule 3 would skip", 10]];
+  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual P/L Golden Guard (USD, M1-M6)", 14], ["Golden Guard exit time UTC", 19], ["virtual result source", 34],
+    ["exit time UTC (virtual, last part closed)", 19], ["H4 trend at entry", 8], ["H1 against H4 (closed H1 candles in a row)", 11], ["Rule 1 skip (Monday start, H4 against)", 11], ["Rule 3 would skip", 10], ["Rule 4 would take (RANGING skips)", 11], ["Day's open (Rule 4)", 10]];
   // candle time | touch time (real first touch of E1 / E1 fill) | gate log | virtual result at 1 lot (Strike / Split / Run)
   const gateCells = (t: TvTrade): (string | number)[] => {
     const g = gateOf(t.gateInfo), v = (t.virtualInfo ?? "").split("|"), iso = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -424,12 +428,14 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     // older rows (before the virtual log): the candle open from the touch time
     const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
     const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
-    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), t.recalc ? recalcSource(t.recalc, t.recalcGap) : v[1] ? "script (TradingView)" : ""];
+    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), vn(v[6]), /^\d{9,11}$/.test(v[7] ?? "") ? iso(Number(v[7]) * 1000) : "", t.recalc ? recalcSource(t.recalc, t.recalcGap) : v[1] ? "script (TradingView)" : ""];
     // Kaiser 9 Dec: exit time, H4 trend at entry, Rule 1 / Rule 3 (rows from Golden_Bounce v1.37 on)
     const sd = t.side === "buy" ? 1 : -1, h4 = g && g.h4 !== "" ? Number(g.h4) : null, r3 = g && g.r3 !== "" ? Number(g.r3) : null;
     const rules = [/^\d{9,11}$/.test(v[5] ?? "") ? iso(Number(v[5]) * 1000) : "", h4 === 1 ? "up" : h4 === -1 ? "down" : "", r3 ?? "",
       (t.reason ?? "").includes("MONDAY START") || g?.r1 === "1" ? "yes" : g?.r1 === "0" ? "no" : "",
-      h4 == null || r3 == null || !g ? "" : g.trendUsed === sd && h4 === -sd && r3 >= 48 ? "yes" : "no"];
+      h4 == null || r3 == null || !g ? "" : g.trendUsed === sd && h4 === -sd && r3 >= 48 ? "yes" : "no",
+      // Kaiser 9 Dec Rule 4: only zones skipped as RANGING (H1 ADX below 20) get yes / no; "taken" = traded by Rule 4 (v1.38 on)
+      t.reason === R4_TAKEN ? "taken" : /^SKIP RANGING/.test(t.reason ?? "") && g ? (g.r4 === "1" ? "yes" : g.r4 === "0" ? "no" : "") : "", g?.dop ? Number(g.dop) : ""];
     return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt, ...rules]
       : [candle, iso(touchMs), ...Array(15).fill(""), ...virt, ...rules];
   };

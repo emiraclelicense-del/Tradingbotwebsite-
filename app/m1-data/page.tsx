@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 
-// Raw 1-minute candles (m1_candles), sent every hour by the TradingView "M1 Feed" script (alert -> /api/m1-feed).
+// Raw 1-minute candles (m1_candles), sent live (every minute) by the TradingView "M1 Feed" script (alert -> /api/m1-feed).
 // Pick Pakistan days, see the candles, download them as CSV.
 
 type Candle = { t: string; o: number; h: number; l: number; c: number; v: number | null };
@@ -30,13 +30,21 @@ export default function M1DataPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
+  // live: when the days include today the candles are read again every minute
+  const [tick, setTick] = useState(0);
+  const lastKey = useRef("");
+  const live = dTo >= pktToday();
+  useEffect(() => { if (!live) return; const id = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(id); }, [live]);
 
   const quick = (back: number, len: number) => { const end = addDays(pktToday(), -back); setDTo(end); setDFrom(addDays(end, -(len - 1))); };
 
   useEffect(() => {
     let stop = false;
     (async () => {
-      setLoading(true); setError(""); setPage(0);
+      const key = `${symbol}|${dFrom}|${dTo}`;
+      // a new symbol / days: full reload (page 1); the minute refresh keeps the page you are on
+      if (key !== lastKey.current) { lastKey.current = key; setLoading(true); setPage(0); }
+      setError("");
       const from = pktDayStart(dFrom), to = pktDayStart(dTo) + 86400000;
       if (!(to > from) || to - from > MAX_DAYS * 86400000) { setRows([]); setError(`Pick up to ${MAX_DAYS} days.`); setLoading(false); return; }
       const out: Candle[] = [];
@@ -55,7 +63,7 @@ export default function M1DataPage() {
       setLoading(false);
     })();
     return () => { stop = true; };
-  }, [symbol, dFrom, dTo]);
+  }, [symbol, dFrom, dTo, tick]);
 
   // missing minutes inside a trading session (a gap of 2 minutes to 3 hours; longer = market closed). The daily gold break
   // 17:00-18:00 New York (03:00-04:00 PKT in winter) is not a gap: a gap that starts at 16:55-17:05 New York and ends by
@@ -89,7 +97,7 @@ export default function M1DataPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">RAW DATA · TRADINGVIEW</p><h1>M1 <span>Data</span></h1>
-      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent every hour by the M1 Feed alert. Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold has no candles in its daily break 17:00-18:00 New York (03:00 to about 04:04 PKT) and at the weekend; those are not counted as gaps.</p></div></section>
+      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent live by the M1 Feed alert (each candle the minute it closes). Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold has no candles in its daily break 17:00-18:00 New York (03:00 to about 04:04 PKT) and at the weekend; those are not counted as gaps.</p></div></section>
 
     <section className="history-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Symbol</legend><div className="time-filter-buttons">
@@ -105,7 +113,7 @@ export default function M1DataPage() {
 
     <section className="stats" aria-label="Summary">
       <article><span>Candles</span><strong>{loading ? "…" : rows.length.toLocaleString()}</strong><span>{rows.length ? `${pktText(Date.parse(rows[0].t))} – ${pktText(Date.parse(rows[rows.length - 1].t))} PKT` : "none in these days"}</span></article>
-      <article><span>Last candle stored</span><strong>{latest ? pktText(Date.parse(latest)).slice(11) : "—"}</strong><span>{latest ? `${pktText(Date.parse(latest)).slice(0, 10)} PKT${ageMin !== null ? ` · ${ageMin < 120 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} h ago`}` : ""}` : "nothing yet"}</span></article>
+      <article><span>Last candle stored</span><strong>{latest ? pktText(Date.parse(latest)).slice(11) : "—"}</strong><span>{latest ? `${pktText(Date.parse(latest)).slice(0, 10)} PKT${ageMin !== null ? ` · ${ageMin < 120 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} h ago`}` : ""}` : "nothing yet"}{live ? " · page updates every minute" : ""}</span></article>
       <article><span>Missing minutes</span><strong>{loading ? "…" : gaps.reduce((s, g) => s + g.mins, 0)}</strong><span>{gaps.length ? `${gaps.length} gaps inside trading hours` : "no gaps"}</span></article>
     </section>
 

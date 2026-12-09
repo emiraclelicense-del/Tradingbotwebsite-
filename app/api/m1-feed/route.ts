@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 
 // TradingView M1 Feed script -> m1_candles (raw 1-minute candles, M1 Data page).
 // The alert webhook posts {"src":"m1","token":"...","symbol":"XAUUSD","c":"<open unix s>,<o>,<h>,<l>,<c>,<v>;..."}
-// every hour (the last hour's candles) and, when the alert starts, the older candles of the chart (one hour per minute).
+// every minute (the candle that just closed) and, when the alert starts, the older candles of the chart (one hour per minute).
 // TradingView webhooks cannot send headers, so the token is in the body: it must equal the Vercel env M1_FEED_TOKEN
 // (or EA_LOG_TOKEN when M1_FEED_TOKEN is not set). Rows are upserted by (symbol, t), so a candle sent twice is stored once.
 

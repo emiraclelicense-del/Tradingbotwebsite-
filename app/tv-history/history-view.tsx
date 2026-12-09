@@ -18,11 +18,13 @@ const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked
 // 0 base, 1 gap14, 2 gap50, 3 struct M30, 4 struct H1, 5 M30 EMA9/21, 6 fast M15, 7 fast H1, 8 fast, 9 zone-SL dir, 10 its age (min),
 // 11 its zone, 12-19 gate flags, 20-25 trend used by G1..GGv2.2, 26 session unlock, 27 would trade (14 x Y/N),
 // 28 zone break, 29 rule fired, 30 trend used, 31 pot, 32 decision, 33 combo, 34+ reason (may contain commas)
+// Golden_Bounce v1.37 adds "~H4 trend~Rule 3 count~Rule 1 hit" after the reason (Kaiser 9 Dec)
 const gateOf = (gi: string | null) => {
   if (!gi) return null;
-  const f = gi.split(","), n = (i: number) => (f[i] === undefined || f[i] === "" ? "" : Number.isFinite(Number(f[i])) ? Number(f[i]) : f[i]);
+  const [g0, ...ex] = gi.split("~"), f = g0.split(","), n = (i: number) => (f[i] === undefined || f[i] === "" ? "" : Number.isFinite(Number(f[i])) ? Number(f[i]) : f[i]);
   return { e: n(0), gap14: n(1), gap50: n(2), structM30: n(3), structH1: n(4), m30Sig: n(5), fastM15: n(6), fastH1: n(7), fast: n(8), zoneBreak: n(28),
-    rule: f[29] ?? "", trendUsed: n(30), pot: f[31] ?? "", decision: f[32] ?? "", combo: f[33] ?? "", reason: f.slice(34).join(",") };
+    rule: f[29] ?? "", trendUsed: n(30), pot: f[31] ?? "", decision: f[32] ?? "", combo: f[33] ?? "", reason: f.slice(34).join(","),
+    h4: ex[0] ?? "", r3: ex[1] ?? "", r1: ex[2] ?? "" };
 };
 const dirText = (v: string | number) => (v === 1 ? "UP" : v === -1 ? "DOWN" : v === 0 ? "0" : String(v));
 const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er20 == null || t.rangeRatio == null ? "" : t.er20 <= 0.15 && t.rangeRatio < 1 ? "YES" : "NO");
@@ -413,7 +415,8 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const avgRun = winMoves.length ? winMoves.reduce((sum, v) => sum + v, 0) / winMoves.length : null;
 
   // Kaiser's gate log columns (Excel, Gate tab)
-  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual result source", 34]];
+  const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual result source", 34],
+    ["exit time UTC (virtual, last part closed)", 19], ["H4 trend at entry", 8], ["H1 against H4 (closed H1 candles in a row)", 11], ["Rule 1 skip (Monday start, H4 against)", 11], ["Rule 3 would skip", 10]];
   // candle time | touch time (real first touch of E1 / E1 fill) | gate log | virtual result at 1 lot (Strike / Split / Run)
   const gateCells = (t: TvTrade): (string | number)[] => {
     const g = gateOf(t.gateInfo), v = (t.virtualInfo ?? "").split("|"), iso = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -422,8 +425,13 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
     const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
     const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), t.recalc ? recalcSource(t.recalc, t.recalcGap) : v[1] ? "script (TradingView)" : ""];
-    return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt]
-      : [candle, iso(touchMs), ...GATE_COLS.slice(2, -5).map(() => ""), ...virt];
+    // Kaiser 9 Dec: exit time, H4 trend at entry, Rule 1 / Rule 3 (rows from Golden_Bounce v1.37 on)
+    const sd = t.side === "buy" ? 1 : -1, h4 = g && g.h4 !== "" ? Number(g.h4) : null, r3 = g && g.r3 !== "" ? Number(g.r3) : null;
+    const rules = [/^\d{9,11}$/.test(v[5] ?? "") ? iso(Number(v[5]) * 1000) : "", h4 === 1 ? "up" : h4 === -1 ? "down" : "", r3 ?? "",
+      (t.reason ?? "").includes("MONDAY START") || g?.r1 === "1" ? "yes" : g?.r1 === "0" ? "no" : "",
+      h4 == null || r3 == null || !g ? "" : g.trendUsed === sd && h4 === -sd && r3 >= 48 ? "yes" : "no"];
+    return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt, ...rules]
+      : [candle, iso(touchMs), ...Array(15).fill(""), ...virt, ...rules];
   };
   // the trades now shown (all filters) as an Excel file (.xlsx); exceljs is loaded only when the button is clicked
   async function exportExcel() {

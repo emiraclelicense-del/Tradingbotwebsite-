@@ -167,9 +167,11 @@ async function sync() {
           if (p.length < 26 || !Number.isFinite(unix) || (p[1] !== "1" && p[1] !== "-1") || !p[2]) continue;
           const res = num(p[12]);
           const k = `GBRK|${symbol}|${tf}|${p[2]}`;
+          // field 32 (Golden_Break v1.34, Rule 2): 2 = not placed, wrong side of the day's open (the result is a paper trade)
+          const r2 = p[32] === "2";
           rows.set(k, { key: k, symbol, tf, side: p[1] === "1" ? "buy" : "sell", closed_at: unixIso(p[13]) ?? new Date(unix * 1000).toISOString(), opened_at: new Date(unix * 1000).toISOString(),
-            result: p[10] === "1" ? (res == null ? "be" : res > 0 ? "target" : res < 0 ? "fail" : "be") : "blocked", best_run: null, runs: null, entry: p[7] || null, stop_loss: p[8] || null, take_profit: p[9] || null,
-            tp_hit: null, filled: null, max_move: num(p[21]), max_against: num(p[22]), adx: num(p[17]), reason: p[11] || null, virtual_info: item, from_history: true });
+            result: p[10] === "1" && !r2 ? (res == null ? "be" : res > 0 ? "target" : res < 0 ? "fail" : "be") : "blocked", best_run: null, runs: null, entry: p[7] || null, stop_loss: p[8] || null, take_profit: p[9] || null,
+            tp_hit: null, filled: null, max_move: num(p[21]), max_against: num(p[22]), adx: num(p[17]), reason: r2 ? "NOT PLACED: WRONG SIDE OF DAY'S OPEN" : p[11] || null, virtual_info: item, from_history: true });
         }
       continue;
     }

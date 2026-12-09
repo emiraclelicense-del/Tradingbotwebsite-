@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { StrategyBox } from "../strategy-info";
 import { supabase } from "../supabase";
-import { bounceRecalc, recalcSource } from "../golden-demos/recalc-data";
+import { bounceRecalc, bounceGuard, olderVersion, bounceSource } from "../golden-demos/recalc-data";
 
 type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
 // the reopen swap test (Kaiser 8 Dec) starts with the 9 Dec window: an older "REOPEN SKIP" tag came from a recalculation, not the test
 const RS_FROM = "2026-12-08T23:00";
-type TvTrade = { key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null; recalc?: string; recalcGap?: number };
+type TvTrade = { guardSrc?: string; oldVer?: boolean; key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null; recalc?: string; recalcGap?: number };
 
 const RESULT_LABELS: Record<Result, string> = { target: "TARGET", be: "BE after TP", worked: "WORKED then SL", fail: "FAIL (SL)", closed: "CLOSED 02:45", blocked: "NOT TRADED" };
 const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open", worked: "be", fail: "loss", closed: "be", blocked: "be" };
@@ -295,7 +295,10 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       const toTrade = (row: Record<string, any>): TvTrade => {
         const t = toTrade0(row);
         const rc = gate ? bounceRecalc(t.key, t.tf, t.openedAt ?? t.closedAt, t.virtualInfo) : null;
-        return rc ? { ...t, openedAt: rc.touch, virtualInfo: rc.v, recalc: rc.src, recalcGap: rc.gap } : t;
+        const oldVer = gate ? olderVersion(t.virtualInfo ?? null) : undefined;
+        if (rc) return { ...t, openedAt: rc.touch, virtualInfo: rc.v, recalc: rc.src, recalcGap: rc.gap, oldVer };
+        const g = gate ? bounceGuard(t.key, t.tf, t.virtualInfo ?? null) : null;
+        return g ? { ...t, virtualInfo: g.v, guardSrc: g.src, oldVer } : { ...t, oldVer };
       };
       setTrades((data ?? []).map(toTrade));
       if (lux) {
@@ -428,7 +431,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     // older rows (before the virtual log): the candle open from the touch time
     const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
     const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
-    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), vn(v[6]), /^\d{9,11}$/.test(v[7] ?? "") ? iso(Number(v[7]) * 1000) : "", t.recalc ? recalcSource(t.recalc, t.recalcGap) : v[1] ? "script (TradingView)" : ""];
+    const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), vn(v[6]), /^\d{9,11}$/.test(v[7] ?? "") ? iso(Number(v[7]) * 1000) : "", v[1] ? bounceSource(t) : ""];
     // Kaiser 9 Dec: exit time, H4 trend at entry, Rule 1 / Rule 3 (rows from Golden_Bounce v1.37 on)
     const sd = t.side === "buy" ? 1 : -1, h4 = g && g.h4 !== "" ? Number(g.h4) : null, r3 = g && g.r3 !== "" ? Number(g.r3) : null;
     const rules = [/^\d{9,11}$/.test(v[5] ?? "") ? iso(Number(v[5]) * 1000) : "", h4 === 1 ? "up" : h4 === -1 ? "down" : "", r3 ?? "",

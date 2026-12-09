@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { RECALC, recalcNote, recalcSource, low6, no1min, bounceOld, bounceRecalc } from "./recalc-data";
+import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 
 // The four Golden Gate demo accounts (Kaiser 6-7 Dec): Golden Bounce, Golden Break, Golden Rebound, Golden Reclaim.
 // 1) "From the script": Golden Bounce from the TradingView Golden Gate script history (tv_trades BGXI|..., every zone the
@@ -50,7 +50,7 @@ const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9
 const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(v) && v > 1e8 ? new Date((v > 1e11 ? v : v * 1000)).toISOString() : ""; };
 
 
-type ScriptZone = { guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
+type ScriptZone = { guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
   closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string; exitT?: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
 type RrRow = { exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null };
@@ -95,6 +95,7 @@ const tagOf = (t: Live) => (isSwap(t) ? "reopen swap" : "");
 
 export default function GoldenDemosPage() {
   const [script, setScript] = useState<ScriptZone[]>([]);
+  const [skipped, setSkipped] = useState<ScriptZone[]>([]);
   const [live, setLive] = useState<Live[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -127,20 +128,29 @@ export default function GoldenDemosPage() {
         rows.push(...(res.data ?? []));
         if ((res.data ?? []).length < 1000) break;
       }
-      const szAll: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map((r) => {
+      const toZone = (r: Record<string, unknown>): ScriptZone => {
         const v = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), touch: String(r.opened_at ?? r.closed_at), result: String(r.result), entry: String(r.entry ?? "").split(",")[0] ?? "", sl: String(r.stop_loss ?? ""), tp: String(r.take_profit ?? ""),
           vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]), exitT: unixUtc(v[5]), guard: num(v[6]), guardT: unixUtc(v[7]),
           closed: String(r.closed_at ?? ""), limits: r.entry ? String(r.entry).split(/\s*,\s*/) : [], filled: r.filled == null ? null : Number(r.filled), runs: String(r.runs ?? ""), maxMove: r.max_move == null ? null : Number(r.max_move), maxAgainst: r.max_against == null ? null : Number(r.max_against),
-          trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: r.reason === "REOPEN SKIP" && String(r.opened_at ?? r.closed_at) < "2026-12-08T23:00" ? "" : String(r.reason ?? "") };
-      });
-      const szFix: ScriptZone[] = szAll.map((z) => {
+          trend: String(r.trend ?? ""), market: String(r.market ?? ""), adx: r.adx == null ? null : Number(r.adx), pot: String(r.pot ?? ""), gate: String(r.gate_info ?? ""), tpHit: r.tp_hit == null ? null : Number(r.tp_hit), exitPx: r.exit_price == null ? null : Number(r.exit_price), reason: r.reason === "REOPEN SKIP" && String(r.opened_at ?? r.closed_at) < "2026-12-08T23:00" ? "" : String(r.reason ?? ""),
+          vinfo: String(r.virtual_info ?? ""), oldVer: olderVersion(r.virtual_info == null ? null : String(r.virtual_info)) };
+      };
+      const fixZone = (z: ScriptZone): ScriptZone => {
         // only where the script has no result of its own (recalc-data.ts): no 1-minute candles, blank, CLOSED 02:45 = $0, old script row
         const rc = bounceRecalc(z.key, z.tf, z.touch, `${z.candle}|${z.vres}|${z.strike ?? ""}`);
-        if (!rc) return z;
+        if (!rc) {
+          const g = bounceGuard(z.key, z.tf, z.vinfo ?? null);
+          if (!g) return z;
+          const w = g.v.split("|");
+          return { ...z, exitT: z.exitT || unixUtc(w[5]), guard: num(w[6]), guardT: unixUtc(w[7]), guardSrc: g.src };
+        }
         const v = rc.v.split("|");
         return { ...z, touch: rc.touch, vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]), exitT: unixUtc(v[5]), guard: num(v[6]), guardT: unixUtc(v[7]), recalc: rc.src, recalcGap: rc.gap };
-      });
+      };
+      const szFix: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map(toZone).map(fixZone);
+      // Kaiser 9 Dec: the zones the gate skipped, with their paper results (own sheet in the export)
+      const skFix: ScriptZone[] = rows.filter((r) => String(r.result) === "blocked").map(toZone).map(fixZone).filter((z) => !no1min(z.tf, z.touch, z.vres) || z.recalc);
       const hideB = (z: ScriptZone) => !z.recalc && no1min(z.tf, z.touch, z.vres);
       const bOld = szFix.filter((z) => !z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)).length;
       const bNo1 = szFix.filter((z) => !(!z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)) && hideB(z)).length;
@@ -196,7 +206,7 @@ export default function GoldenDemosPage() {
         kOld + bOld ? `${kOld + bOld} results of old script versions or of a chart the play does not use are left out (Break ${kOld}, Bounce ${bOld}).` : "",
       ].filter(Boolean));
       setRr({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
-      setScript(sz); setLive(lv); setLoading(false);
+      setScript(sz); setSkipped(skFix); setLive(lv); setLoading(false);
     }
     // read what is stored, then let the website collect the newest TradingView alerts and read again
     load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
@@ -215,6 +225,7 @@ export default function GoldenDemosPage() {
   };
   const demoTf = (s: string) => { const m = /^([MH])(\d+)$/i.exec(s.trim()); return m ? String(m[1].toUpperCase() === "H" ? Number(m[2]) * 60 : Number(m[2])) : s; };
   const sShown = script.filter((z) => pass(z.touch, z.tf, z.side));
+  const skShown = skipped.filter((z) => pass(z.touch, z.tf, z.side));
   const lShown = live.filter((t) => pass(t.created || t.date, demoTf(t.tf), t.side));
   const brShown = brk.filter((x) => pass(x.t, x.tf, x.side));
   const rrOf = (which: "rbs" | "rcs") => (which === "rbs" ? rr.rb : rr.rc).filter((x) => pass(x.trig, x.tf, x.side));
@@ -338,8 +349,14 @@ export default function GoldenDemosPage() {
       return [z.exitT ?? "", h4 === 1 ? "up" : h4 === -1 ? "down" : "", r3 ?? "", z.reason.includes("MONDAY START") || ex[2] === "1" ? "yes" : ex[2] === "0" ? "no" : "",
         h4 == null || r3 == null ? "" : tu === sd && h4 === -sd && r3 >= 48 ? "yes" : "no", r4z(z) ? "taken" : ""];
     };
-    const srcOf = (z: ScriptZone) => !z.recalc ? "script (TradingView)" : recalcSource(z.recalc, z.recalcGap);
+    const srcOf = (z: ScriptZone) => bounceSource(z);
     for (const z of sShown) zs.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), z.candle, utc(z.touch), z.result, num(z.entry) ?? z.entry, num(z.sl) ?? z.sl, z.tp, z.vres, z.run ?? "", z.strike ?? "", z.split ?? "", z.guard ?? "", z.guardT ?? "", srcOf(z), z.reason === "REOPEN SKIP" ? "reopen skip" : r4z(z) ? "TAKEN: RULE 4, RANGING WITH H4" : "", ...rulesOf(z)]);
+    // Kaiser 9 Dec: every zone the gate skipped, with its paper results (the same exits, 1 lot at E1, from the touch minute)
+    const kw = wb.addWorksheet("Bounce skipped by the gate", { views: [{ state: "frozen", ySplit: 1 }] });
+    kw.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Touch time UTC", 17], ["Why the gate skipped it", 44], ["E1", 10], ["Paper result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13], ["Golden Guard (USD, M1-M6)", 13],
+      ["Exit time UTC (Run, last part closed)", 17], ["Golden Guard exit UTC", 17], ["Result source", 40], ["Rule 4 would take", 9]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+    const r4w = (z: ScriptZone) => { if (!/^SKIP RANGING/.test(z.reason)) return ""; const x = z.gate.split("~")[4]; return x === "1" ? "yes" : x === "0" ? "no" : ""; };
+    for (const z of skShown) kw.addRow([z.key.replace(/^BGXI\|/, "").replace(/\|/g, "-"), tfLabel(z.tf), z.side.toUpperCase(), utc(z.touch), z.reason, num(z.entry) ?? z.entry, z.vres, z.run ?? "", z.strike ?? "", z.split ?? "", z.guard ?? "", z.exitT ?? "", z.guardT ?? "", srcOf(z), r4w(z)]);
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
       ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14], ["Golden Strike: all out at the TP (USD)", 13], ["Golden Split: half at the TP, half at TP2 (USD)", 13], ["Traded stop", 12], ["Virtual runner with the zone stop E4 (USD)", 13],

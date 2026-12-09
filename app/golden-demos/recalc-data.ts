@@ -29,3 +29,26 @@ export function bounceRecalc(key: string, tf: string, touchIso: string, virtualI
   const v = (virtualInfo ?? "").split("|"), vres = v[1] ?? "", strike = num(v[2]);
   return no1min(tf, touchIso, vres) || vres === "" || (vres === "CLOSED 02:45" && strike === 0) || bounceOld(tf, touchIso, vres, strike) ? rc : null;
 }
+
+// Kaiser 9 Dec: a M1-M6 row with a script result of its own but no Golden Guard (older script version, not re-sent): the
+// recalculated Guard (and the run's exit time if missing) is added; the script's own Run / Strike / Split stay.
+export function bounceGuard(key: string, tf: string, virtualInfo: string | null): { v: string; src: string; gap?: number } | null {
+  if (!low6(tf)) return null;
+  const rc = RECALC.bounce[key];
+  if (!rc) return null;
+  const v = (virtualInfo ?? "").split("|"), vres = v[1] ?? "";
+  if (vres === "" || vres === "OPEN" || vres === "NO 1-MIN DATA" || (v[6] ?? "") !== "") return null;
+  const r = rc.v.split("|");
+  if ((r[6] ?? "") === "") return null;
+  const out = v.slice(0, 6);
+  while (out.length < 6) out.push("");
+  if (out[5] === "") out[5] = r[5] ?? "";
+  return { v: [...out, r[6], r[7] ?? ""].join("|"), src: rc.src, gap: rc.gap };
+}
+// a row the current script version did not send again (its result has no Guard / exit-time fields)
+export const olderVersion = (virtualInfo: string | null) => { const v = (virtualInfo ?? "").split("|"); return (v[1] ?? "") !== "OPEN" && v.length < 8; };
+const feedOf = (src: string) => (src === "O" ? "OANDA 1-min" : src === "G" ? "other feed 1-min" : "OANDA + other feed 1-min");
+// "Result source" text: where the Run / Strike / Split and the Guard come from
+export const bounceSource = (x: { recalc?: string; recalcGap?: number; guardSrc?: string; oldVer?: boolean }) =>
+  [x.oldVer ? "older script version" : "script (TradingView)",
+   x.recalc ? `result ${recalcSource(x.recalc, x.recalcGap)}` : x.guardSrc ? `Guard recalculated, ${feedOf(x.guardSrc)}` : ""].filter(Boolean).join("; ");

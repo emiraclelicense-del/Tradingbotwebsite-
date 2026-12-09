@@ -154,3 +154,5 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .tv-table .tv-gate{color:#f0b35a}
 .time-filter-buttons .tv-tf-group{font-weight:800}
 .stats.golden4{grid-template-columns:repeat(4,minmax(0,1fr))}.stats.golden4 article{cursor:pointer}.stats.golden4 article.active{border-color:#35bd83;box-shadow:inset 0 0 0 1px #35bd83}.stats.golden4 strong{margin-bottom:8px}.stats.golden4 span{margin-bottom:4px}@media(max-width:900px){.stats.golden4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+@media(min-width:1051px){.tv-stats.tv-stats-10{grid-template-columns:repeat(10,minmax(0,1fr));gap:8px}.tv-stats.tv-stats-10 article{padding:12px 10px;min-width:0}.tv-stats.tv-stats-10 span{font-size:11px;line-height:1.25}.tv-stats.tv-stats-10 strong{font-size:15px;letter-spacing:-.02em}.tv-stats.tv-stats-10 small{display:block;font-size:10px;line-height:1.3;margin-top:4px}}

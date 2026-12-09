@@ -431,7 +431,7 @@ export default function GoldenDemosPage() {
       </div></fieldset>
     </section>
 
-    <section className="stats tv-stats" aria-label="Results">
+    <section className={`stats tv-stats${demo ? "" : " tv-stats-10"}`} aria-label="Results">
       <article><span>Trades ({SRC.toLowerCase()})</span><strong>{st.closed}</strong></article>
       <article><span>Win</span><strong className="positive">{st.wins}</strong></article>
       <article><span>Breakeven</span><strong>{st.be}</strong></article>
@@ -441,7 +441,7 @@ export default function GoldenDemosPage() {
       <article><span>Golden Run P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
       <article><span>Golden Strike P/L (all at TP1)</span><strong className={cls(st.strike)}>{st.hasTargets ? usd(st.strike) : "—"}</strong></article>
       <article><span>Golden Split P/L (half TP1, half TP2)</span><strong className={cls(st.split)}>{st.hasTargets ? usd(st.split) : "—"}</strong></article>
-      {!demo && <article><span>Golden Guard P/L (M1-M6, 30% at TP1)</span><strong className={cls(st.guard)}>{st.gN ? usd(st.guard) : "—"}</strong><small className="entry-sub">{st.gN ? `${st.gN} trades · Run on the same: ${usd(st.gRun)}` : "from Golden Bounce v1.39"}</small></article>}
+      {!demo && <article><span>Golden Guard P/L (M1-M6, 30% at TP1)</span><strong className={cls(st.guard)}>{st.gN ? usd(st.guard) : "—"}</strong><small className="entry-sub">{st.gN ? `${st.gN} trades · Run same ${usd(st.gRun)}` : "from v1.39"}</small></article>}
     </section>
 
     {error && <p className="notice">{error}</p>}

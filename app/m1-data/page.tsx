@@ -15,6 +15,9 @@ const pktDayStart = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) - PKT;
 const addDays = (ymd: string, d: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
 const pktText = (ms: number) => new Date(ms + PKT).toISOString().replace("T", " ").slice(0, 16);
 const utcText = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16);
+// minutes since midnight in New York (daylight saving handled by the browser)
+const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const nyMin = (ms: number) => { const [h, m] = NY.format(ms).split(":").map(Number); return h * 60 + m; };
 const MAX_DAYS = 31;
 const PAGE = 120;
 
@@ -54,12 +57,17 @@ export default function M1DataPage() {
     return () => { stop = true; };
   }, [symbol, dFrom, dTo]);
 
-  // missing minutes inside a trading session (a gap of 2 minutes to 3 hours; longer = market closed)
+  // missing minutes inside a trading session (a gap of 2 minutes to 3 hours; longer = market closed). The daily gold break
+  // 17:00-18:00 New York (03:00-04:00 PKT in winter) is not a gap: a gap that starts at 16:55-17:05 New York and ends by
+  // 18:30 New York is that break.
   const gaps = useMemo(() => {
     const g: { from: number; mins: number }[] = [];
     for (let i = 1; i < rows.length; i++) {
       const a = Date.parse(rows[i - 1].t), b = Date.parse(rows[i].t), m = (b - a) / 60000 - 1;
-      if (m >= 1 && m < 180) g.push({ from: a + 60000, mins: m });
+      if (m < 1 || m >= 180) continue;
+      const s = nyMin(a + 60000), e = nyMin(b);
+      if (s >= 16 * 60 + 55 && s <= 17 * 60 + 5 && e <= 18 * 60 + 30) continue;
+      g.push({ from: a + 60000, mins: m });
     }
     return g;
   }, [rows]);
@@ -81,7 +89,7 @@ export default function M1DataPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">RAW DATA · TRADINGVIEW</p><h1>M1 <span>Data</span></h1>
-      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent every hour by the M1 Feed alert. Times in Pakistan time (PKT) and UTC; each candle is listed at its open time.</p></div></section>
+      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent every hour by the M1 Feed alert. Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold has no candles in its daily break 17:00-18:00 New York (03:00 to about 04:04 PKT) and at the weekend; those are not counted as gaps.</p></div></section>
 
     <section className="history-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Symbol</legend><div className="time-filter-buttons">

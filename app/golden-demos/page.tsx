@@ -221,9 +221,12 @@ export default function GoldenDemosPage() {
 
   const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
   const sRun = sum(sShown.map((z) => z.run)), sStrike = sum(sShown.map((z) => z.strike)), sSplit = sum(sShown.map((z) => z.split));
+  // Golden Guard (M1-M6): compared with the other three exits on the SAME zones (the ones that have a Guard result)
+  const gShown = sShown.filter((z) => z.guard != null);
+  const sGuard = { n: gShown.length, guard: sum(gShown.map((z) => z.guard ?? null)), run: sum(gShown.map((z) => z.run)), strike: sum(gShown.map((z) => z.strike)), split: sum(gShown.map((z) => z.split)) };
   const weeks = (() => {
-    const m = new Map<string, { n: number; run: number; strike: number; split: number }>();
-    for (const z of sShown) { const w = weekOf(z.touch); const o = m.get(w) ?? { n: 0, run: 0, strike: 0, split: 0 }; o.n++; o.run += z.run ?? 0; o.strike += z.strike ?? 0; o.split += z.split ?? 0; m.set(w, o); }
+    const m = new Map<string, { n: number; run: number; strike: number; split: number; gn: number; guard: number; grun: number }>();
+    for (const z of sShown) { const w = weekOf(z.touch); const o = m.get(w) ?? { n: 0, run: 0, strike: 0, split: 0, gn: 0, guard: 0, grun: 0 }; o.n++; o.run += z.run ?? 0; o.strike += z.strike ?? 0; o.split += z.split ?? 0; if (z.guard != null) { o.gn++; o.guard += z.guard; o.grun += z.run ?? 0; } m.set(w, o); }
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   })();
   const rrSum = (which: "rbs" | "rcs") => { const xs = rrOf(which), t = xs.filter((x) => x.traded); return { n: xs.length, traded: t.length, wins: t.filter((x) => (x.own ?? 0) > 0).length, usd: sum(t.map((x) => x.own)) }; };
@@ -245,7 +248,7 @@ export default function GoldenDemosPage() {
   const bounceRow = (z: ScriptZone): Row => {
     const n = Math.max(1, Math.min(4, z.filled ?? 1)), obIso = isoOfUnix(z.key.split("|").pop()?.split("_")[0]);
     return { ...BLANK, key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.closed || z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: low6(z.tf) ? `${stop100(z.entry, z.side)} (100p M5 close)` : z.sl, exit: z.vres || z.result,
-      strike: z.strike, split: z.split, other: [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
+      strike: z.strike, split: z.split, other: low6(z.tf) ? [["Golden Guard", z.guard ?? null]] : [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
       times: [["Opened (E1 filled)", z.touch], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
@@ -304,12 +307,16 @@ export default function GoldenDemosPage() {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     const sumWs = wb.addWorksheet("Summary");
-    sumWs.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }];
+    sumWs.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }];
     sumWs.addRow(["Golden Gate demos", dayLabel, tf.length ? tf.map(tfLabel).join(" ") : "all charts", session === "all" ? "all sessions" : SESSION_LABELS[session], side === "all" ? "both sides" : side]).font = { bold: true, size: 14 };
     sumWs.addRow([]);
     sumWs.addRow(["Golden Bounce from the script (1 lot at E1)", "Zones", "Golden Run", "Golden Strike", "Golden Split"]).font = { bold: true };
     sumWs.addRow(["Total", sShown.length, Math.round(sRun * 100) / 100, Math.round(sStrike * 100) / 100, Math.round(sSplit * 100) / 100]);
     for (const [w, o] of weeks) sumWs.addRow([`Week of ${w}`, o.n, Math.round(o.run * 100) / 100, Math.round(o.strike * 100) / 100, Math.round(o.split * 100) / 100]);
+    sumWs.addRow([]);
+    sumWs.addRow(["Golden Guard, M1-M6 zones with a Guard result (same zones)", "Zones", "Golden Guard", "Golden Run", "Golden Strike", "Golden Split"]).font = { bold: true };
+    sumWs.addRow(["Total", sGuard.n, Math.round(sGuard.guard * 100) / 100, Math.round(sGuard.run * 100) / 100, Math.round(sGuard.strike * 100) / 100, Math.round(sGuard.split * 100) / 100]);
+    for (const [w, o] of weeks) if (o.gn > 0) sumWs.addRow([`Week of ${w}`, o.gn, Math.round(o.guard * 100) / 100, Math.round(o.grun * 100) / 100]);
     sumWs.addRow([]);
     sumWs.addRow(["Rebound / Reclaim from the script (1 lot)", "Triggers", "Traded", "Wins", "P/L traded (USD)"]).font = { bold: true };
     sumWs.addRow(["Golden Break (breakers armed / triggered)", brS.n, brS.traded, brS.wins, Math.round(brS.usd * 100) / 100]);
@@ -469,8 +476,8 @@ export default function GoldenDemosPage() {
 
     {!demo && (strat === 0 || strat < 0) && weeks.length > 0 && <section className="table-card">
       <div className="table-title"><h2>Golden Bounce from the script, by week</h2></div>
-      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Zones</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th></tr></thead>
-        <tbody>{weeks.map(([w, o]) => <tr key={w}><td>{w}</td><td>{o.n}</td><td className={cls(o.run)}><b>{usd(o.run)}</b></td><td className={cls(o.strike)}>{usd(o.strike)}</td><td className={cls(o.split)}>{usd(o.split)}</td></tr>)}</tbody></table></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Zones</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th><th>Golden Guard (M1-M6 zones)</th><th>Golden Run on the same zones</th></tr></thead>
+        <tbody>{weeks.map(([w, o]) => <tr key={w}><td>{w}</td><td>{o.n}</td><td className={cls(o.run)}><b>{usd(o.run)}</b></td><td className={cls(o.strike)}>{usd(o.strike)}</td><td className={cls(o.split)}>{usd(o.split)}</td><td className={o.gn ? cls(o.guard) : ""}>{o.gn ? `${usd(o.guard)} (${o.gn})` : "—"}</td><td className={o.gn ? cls(o.grun) : ""}>{o.gn ? usd(o.grun) : "—"}</td></tr>)}</tbody></table></div>
     </section>}
   </main>;
 }

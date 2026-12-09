@@ -31,7 +31,7 @@ const quietOf = (t: { er20: number | null; rangeRatio: number | null }) => (t.er
 // time filter: Today / Yesterday (Pakistan days), 7 / 14 days, this month (1st until now), last month (1st - 30th / 31st),
 // or a custom From - To date range (Pakistan dates)
 type DayMode = "today" | "yesterday" | "7" | "14" | "month" | "lastmonth" | "all" | "custom";
-const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "all", label: "All time" }, { value: "custom", label: "Date range" }];
+const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "all", label: "All time" }, { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Date range" }];
 const PKT = 5 * 3600000;
 const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;          // start of that Pakistan day (UTC ms)
 // 1st of this Pakistan month (back = 0) or of an earlier month (back = 1: last month), 00:00 PKT as UTC ms

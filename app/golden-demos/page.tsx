@@ -42,7 +42,7 @@ type Res = "win" | "be" | "loss" | "open" | "notraded";
 const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
 const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
-type Row = { key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+type Row = { guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 const BLANK = { times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
@@ -248,7 +248,7 @@ export default function GoldenDemosPage() {
   const bounceRow = (z: ScriptZone): Row => {
     const n = Math.max(1, Math.min(4, z.filled ?? 1)), obIso = isoOfUnix(z.key.split("|").pop()?.split("_")[0]);
     return { ...BLANK, key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.closed || z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: low6(z.tf) ? `${stop100(z.entry, z.side)} (100p M5 close)` : z.sl, exit: z.vres || z.result,
-      strike: z.strike, split: z.split, other: low6(z.tf) ? [["Golden Guard", z.guard ?? null]] : [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
+      strike: z.strike, split: z.split, guard: z.guard ?? null, other: [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
       times: [["Opened (E1 filled)", z.touch], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
@@ -287,7 +287,8 @@ export default function GoldenDemosPage() {
     const wins = closed.filter((r) => r.res === "win").length;
     return { n: rows.length, traded: traded.length, closed: closed.length, wins, be: closed.filter((r) => r.res === "be").length, losses: closed.filter((r) => r.res === "loss").length,
       skipped: rows.length - traded.length, open: traded.length - closed.length, usd: sum(closed.map((r) => r.usd)),
-      strike: sum(closed.map((r) => r.strike)), split: sum(closed.map((r) => r.split)), hasTargets: closed.some((r) => r.strike != null || r.split != null) };
+      strike: sum(closed.map((r) => r.strike)), split: sum(closed.map((r) => r.split)), hasTargets: closed.some((r) => r.strike != null || r.split != null),
+      ...(() => { const g = closed.filter((r) => r.guard != null); return { gN: g.length, guard: sum(g.map((r) => r.guard ?? null)), gRun: sum(g.map((r) => r.usd)) }; })() };
   };
   const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
   const shown = res === "all" ? all : all.filter((r) => r.res === res);
@@ -396,7 +397,7 @@ export default function GoldenDemosPage() {
           <span>{p}</span>
           <strong className={cls(s.usd)}>{s.closed ? usd(s.usd) : loading ? "…" : "no data yet"}</strong>
           <span>Script: {s.closed} trades{s.closed ? `, ${pct(s.wins, s.closed)} wins` : ""}{s.skipped ? `, ${s.skipped} not traded` : ""}</span>
-          {s.closed > 0 && <span>Run {usd(s.usd)} · Strike {s.hasTargets ? usd(s.strike) : "—"} · Split {s.hasTargets ? usd(s.split) : "—"}</span>}
+          {s.closed > 0 && <span>Run {usd(s.usd)} · Strike {s.hasTargets ? usd(s.strike) : "—"} · Split {s.hasTargets ? usd(s.split) : "—"}{s.gN ? ` · Guard ${usd(s.guard)} (${s.gN})` : ""}</span>}
           <span>Demo: {d.closed ? `${usd(d.usd)} (${d.closed} trades${d.open ? `, ${d.open} open` : ""})` : d.open ? `${d.open} open` : "no trades yet"}</span>
         </article>;
       })}
@@ -440,6 +441,7 @@ export default function GoldenDemosPage() {
       <article><span>Golden Run P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
       <article><span>Golden Strike P/L (all at TP1)</span><strong className={cls(st.strike)}>{st.hasTargets ? usd(st.strike) : "—"}</strong></article>
       <article><span>Golden Split P/L (half TP1, half TP2)</span><strong className={cls(st.split)}>{st.hasTargets ? usd(st.split) : "—"}</strong></article>
+      {!demo && <article><span>Golden Guard P/L (M1-M6, 30% at TP1)</span><strong className={cls(st.guard)}>{st.gN ? usd(st.guard) : "—"}</strong><small className="entry-sub">{st.gN ? `${st.gN} trades · Run on the same: ${usd(st.gRun)}` : "from Golden Bounce v1.39"}</small></article>}
     </section>
 
     {error && <p className="notice">{error}</p>}
@@ -454,7 +456,7 @@ export default function GoldenDemosPage() {
             {r.pot && <span className={`entry-sub tv-pot tv-pot-${r.pot.toLowerCase()}`}>{r.pot === "P1" ? "P1 · with trend" : r.pot === "P2" ? "P2 · fade weak trend" : r.pot === "P3" ? "P3 · exhaustion fade" : r.pot === "P4" ? "P4 · weak trend" : `Pot ${r.pot}`}</span>}{r.gate && <span className="entry-sub tv-gate">{r.gate}</span>}</td>
           <td className="tv-levels">{r.levels.filter(([, v]) => v).map(([k, v, on]) => <span key={k} className={`entry-sub ${on ? "tv-lvl-on" : k.startsWith("SL") || k.startsWith("Stop") || k === "Zone SL" ? "negative" : ""}`}>{on ? "✓ " : ""}{k} {v}</span>)}</td>
           <td className={`tv-tps ${r.tps.length ? "positive" : ""}`}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
-          <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span></>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
+          <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span>{r.guard != null && <span className={`entry-sub ${cls(r.guard)}`}>Guard {money(r.guard)}</span>}</>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
           <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>
           <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(v)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
@@ -470,8 +472,8 @@ export default function GoldenDemosPage() {
       <div className="table-title"><h2>Every chart · {SRC}</h2><span className="tv-title-right">Golden Run / Strike / Split · trades · win rate (1 lot)</span></div>
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Chart</th>{tfTable.ps.map((i) => <th key={i}>{PLAYS[i]}</th>)}</tr></thead>
         <tbody>{tfTable.rows.length === 0 ? <tr><td className="empty" colSpan={1 + tfTable.ps.length}>{loading ? "Loading…" : "No results for these filters yet."}</td></tr> : <>
-          {tfTable.rows.map((r) => <tr key={r.tf}><td><b>{tfLabel(r.tf)}</b></td>{r.cells.map((c, k) => <td key={k}>{c.closed ? <><b className={cls(c.usd)}>Run {usd(c.usd)}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not traded` : ""}</span></> : c.skipped ? <span className="entry-sub">{c.skipped} not traded</span> : "—"}</td>)}</tr>)}
-          <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? `Run ${usd(c.usd)}` : "—"}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins</span></td>)}</tr></>}</tbody></table></div>
+          {tfTable.rows.map((r) => <tr key={r.tf}><td><b>{tfLabel(r.tf)}</b></td>{r.cells.map((c, k) => <td key={k}>{c.closed ? <><b className={cls(c.usd)}>Run {usd(c.usd)}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}{c.gN > 0 && <span className={`entry-sub ${cls(c.guard)}`}>Guard {usd(c.guard)} ({c.gN})</span>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not traded` : ""}</span></> : c.skipped ? <span className="entry-sub">{c.skipped} not traded</span> : "—"}</td>)}</tr>)}
+          <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? `Run ${usd(c.usd)}` : "—"}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}{c.gN > 0 && <span className={`entry-sub ${cls(c.guard)}`}>Guard {usd(c.guard)} ({c.gN})</span>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins</span></td>)}</tr></>}</tbody></table></div>
     </section>
 
     {!demo && (strat === 0 || strat < 0) && weeks.length > 0 && <section className="table-card">

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
+import PULSE from "./pulse.json";
+import SWEEP from "./sweep.json";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 
 // The four Golden Gate demo accounts (Kaiser 6-7 Dec): Golden Bounce, Golden Break, Golden Rebound, Golden Reclaim.
@@ -53,10 +55,34 @@ const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(
 type ScriptZone = { guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
   closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string; exitT?: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
-type RrRow = { exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null };
+// Kaiser 10 Dec: Golden Flow (H1 ADX < 20 and the trade against fast M15, both gate inputs) and Golden Pulse (H1 efficiency (12),
+// day range from 22:00 UTC / H1 ATR(14)) marks of a Reclaim trigger. Golden_Reclaim v1.40 sends them (fields 30-33); older rows:
+// Flow from the gate inputs, Pulse readings recalculated on OANDA 1-minute candles (pulse.json).
+const PULSE_V = PULSE as unknown as Record<string, [number, number]>;
+const pulseRule = (e: number, r: number) => (e < 0.15 && (r < 2 || r >= 4)) || (e >= 0.15 && e < 0.3 && r < 2);
+function flowPulse(key: string, side: string, p: string[]) {
+  if (!key.startsWith("GRC|")) return { fl: null, eff: null, drr: null, pu: null, fpSrc: "" };
+  if (p.length >= 34 && p[31] !== "") return { fl: p[30] === "1", eff: Number(p[31]), drr: p[32] === "" ? null : Number(p[32]), pu: p[33] === "1", fpSrc: "script" };
+  const g = (p[26] ?? "").split(","), adx = Number(g[14]), f = Number(g[5]), dir = side === "buy" ? 1 : -1;
+  const fl = g.length >= 15 && g[14] !== "" && g[5] !== "" ? adx < 20 && f === -dir : null;
+  const v = PULSE_V[key];
+  return { fl, eff: v ? v[0] : null, drr: v ? v[1] : null, pu: v ? pulseRule(v[0], v[1]) : null, fpSrc: v ? "recalculated (OANDA 1-minute)" : "" };
+}
+// Kaiser 10 Dec (Part 4): Golden Sweep marks of a Break fill - Golden_Break v1.40 sends them (fields 33-35: high swept, low swept,
+// 0 no / 1 would skip / 2 skipped); older rows recalculated on OANDA 1-minute candles (sweep.json, days 22:00-22:00 UTC)
+const SWEEP_V = SWEEP as unknown as Record<string, [number, number]>;
+function sweepOf(key: string, p: string[]) {
+  if (p[10] !== "1") return { hs: null, ls: null, sw: "", swSrc: "" };
+  if (p.length >= 36 && p[33] !== "") return { hs: p[33] === "1", ls: p[34] === "1", sw: p[35], swSrc: "script" };
+  const v = SWEEP_V[key];
+  if (!v) return { hs: null, ls: null, sw: "", swSrc: "" };
+  const hs = v[0] === 1, ls = v[1] === 1, buy = p[1] === "1";
+  return { hs, ls, sw: (buy ? ls && !hs : hs && !ls) ? "1" : "0", swSrc: "recalculated (OANDA 1-minute)" };
+}
+type RrRow = { exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null; fl: boolean | null; eff: number | null; drr: number | null; pu: boolean | null; fpSrc: string };
 const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
-type BrRow = { paperTrig?: boolean; dop?: string; r2?: string; recalc?: string; key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null; runE4: number | null; m5stop: boolean };
+type BrRow = { hs?: boolean | null; ls?: boolean | null; sw?: string; swSrc?: string; paperTrig?: boolean; dop?: string; r2?: string; recalc?: string; key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null; runE4: number | null; m5stop: boolean };
 type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[]; eaKey: string };
 
 const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
@@ -174,7 +200,7 @@ export default function GoldenDemosPage() {
       const toRr = (r: Record<string, unknown>): RrRow => {
         const p = String(r.virtual_info ?? "").split("|");
         return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
-          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29]), exitU: num(p[29]) };
+          v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29]), exitU: num(p[29]), ...flowPulse(String(r.key), String(r.side), p) };
       };
       const brRows: Record<string, unknown>[] = [];
       for (let from = 0; ; from += 1000) {
@@ -185,7 +211,7 @@ export default function GoldenDemosPage() {
       }
       const toBr = (r: Record<string, unknown>): BrRow => {
         const p = String(r.virtual_info ?? "").split("|");
-        return { key: String(r.key), tf: String(r.tf), side: String(r.side), t: String(r.opened_at ?? r.closed_at), trig: p[10] === "1" && p[32] !== "2", paperTrig: p[10] === "1", dop: p[31] ?? "", r2: p[32] ?? "", why: p[11] ?? "", entry: p[7] ?? "", stp: p[8] ?? "", tp: p[9] ?? "", res: num(p[12]), exit: unixUtc(p[13]), size: p[15] ?? "", speed: p[16] ?? "", adx: p[17] ?? "",
+        return { key: String(r.key), tf: String(r.tf), side: String(r.side), t: String(r.opened_at ?? r.closed_at), trig: p[10] === "1" && p[32] !== "2" && p[35] !== "2", paperTrig: p[10] === "1", ...sweepOf(String(r.key), p), dop: p[31] ?? "", r2: p[32] ?? "", why: p[11] ?? "", entry: p[7] ?? "", stp: p[8] ?? "", tp: p[9] ?? "", res: num(p[12]), exit: unixUtc(p[13]), size: p[15] ?? "", speed: p[16] ?? "", adx: p[17] ?? "",
           v100c: num(p[19]), v100t: num(p[20]), mfe: num(p[21]), mae: num(p[22]), beyond: p[23] ?? "", sess: p[24] ?? "", touch: unixUtc(p[25]), d: num(p[6]), v1: num(p[26]), zid: p[2] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", exitPx: p[14] ?? "", trend: p[18] ?? "", strike: num(p[27]), split: num(p[28]), runE4: num(p[29]), m5stop: p[30] === "M5" };
       };
       if (!alive) return;
@@ -266,7 +292,7 @@ export default function GoldenDemosPage() {
       exitSub: [`Script: ${z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
       moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0] };
   };
-  const breakRow = (x: BrRow): Row => ({ ...BLANK, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.why,
+  const breakRow = (x: BrRow): Row => ({ ...BLANK, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper ${x.res ?? "—"})` : x.why,
     strike: x.trig ? x.strike : null, split: x.trig ? x.split : null, other: [...(x.m5stop ? [["Runner with the zone stop E4", x.runE4] as [string, number | null]] : []), ["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
     times: [["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)], ["Exit", isoUtc(x.exit)]],
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
@@ -360,13 +386,17 @@ export default function GoldenDemosPage() {
     const bw = wb.addWorksheet("Break from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     bw.columns = [["Zone ID", 30], ["Chart", 7], ["Breaker side", 8], ["First touch UTC", 17], ["Fill / touch UTC", 17], ["d ($)", 8], ["Stop entry", 10], ["SL (E4)", 10], ["TP", 10], ["Triggered", 8], ["Exit / why", 26], ["Result runner exit, 1 lot (USD)", 12], ["Exit UTC", 17], ["Size", 6], ["Speed15", 8], ["H1 ADX", 7], ["Session", 9],
       ["Virtual 100-pip stop on M5 close (USD)", 14], ["Virtual 100-pip stop on touch (USD)", 14], ["Move for ($)", 9], ["Move against ($)", 9], ["M5 close beyond the stop (pips)", 11], ["Virtual version 1: all out at TP / SL E4 / 4 h (USD)", 14], ["Golden Strike: all out at the TP (USD)", 13], ["Golden Split: half at the TP, half at TP2 (USD)", 13], ["Traded stop", 12], ["Virtual runner with the zone stop E4 (USD)", 13],
-      ["Day's open used", 10], ["Rule 2 skip (wrong side of the day's open)", 11], ["Rule 2: paper result, runner exit (USD)", 13]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : x.r2 === "2" ? "no (Rule 2)" : "no", x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN (paper: ${x.why})` : x.why, x.trig ? x.res ?? "" : "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond, x.v1 ?? "", x.strike ?? "", x.split ?? "", x.m5stop ? `100p M5 close (${stop100(x.entry, x.side)})` : "E4", x.runE4 ?? "",
-      num(x.dop) ?? x.dop ?? "", x.r2 === "2" || x.r2 === "1" ? "yes" : x.r2 === "0" ? "no" : "", (x.r2 === "2" || x.r2 === "1") && x.paperTrig ? x.res ?? "" : ""]);
+      ["Day's open used", 10], ["Rule 2 skip (wrong side of the day's open)", 11], ["Rule 2: paper result, runner exit (USD)", 13],
+      ["Yesterday's high swept today", 10], ["Yesterday's low swept today", 10], ["Skipped by Golden Sweep", 10], ["Golden Sweep: paper result, runner exit (USD)", 13], ["Golden Sweep marks source", 16]].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+    const ynB = (b: boolean | null | undefined) => (b == null ? "" : b ? "yes" : "no");
+    for (const x of brShown) bw.addRow([x.key.replace(/^GBRK\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, utc(x.t), x.d ?? "", num(x.entry) ?? x.entry, num(x.stp) ?? x.stp, num(x.tp) ?? x.tp, x.trig ? "yes" : x.r2 === "2" ? "no (Rule 2)" : x.sw === "2" ? "no (Golden Sweep)" : "no", x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN (paper: ${x.why})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper: ${x.why})` : x.why, x.trig ? x.res ?? "" : "", x.exit, x.size, num(x.speed) ?? x.speed, num(x.adx) ?? x.adx, x.sess, x.v100c ?? "", x.v100t ?? "", x.mfe ?? "", x.mae ?? "", x.beyond, x.v1 ?? "", x.strike ?? "", x.split ?? "", x.m5stop ? `100p M5 close (${stop100(x.entry, x.side)})` : "E4", x.runE4 ?? "",
+      num(x.dop) ?? x.dop ?? "", x.r2 === "2" || x.r2 === "1" ? "yes" : x.r2 === "0" ? "no" : "", (x.r2 === "2" || x.r2 === "1") && x.paperTrig ? x.res ?? "" : "",
+      ynB(x.hs), ynB(x.ls), x.sw === "2" ? "yes" : x.sw === "1" ? "yes (mark only)" : x.sw === "0" ? "no" : "", x.sw === "2" ? x.res ?? "" : "", x.swSrc ?? ""]);
     // Kaiser 9 Dec: Reclaim daily loss limit (Reclaim EA v1.61: -20,000 USD at 1 lot, closed Reclaim trades of the New York
     // trading day from 16:45 NY, Reclaim charts M1-H1): would the bot have skipped this trigger? A skipped trigger adds nothing.
     const RC_LIMIT = 20000, RC_TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"]);
     const nyDay = (ms: number) => new Date(ms + 7.25 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    const yn = (b: boolean | null) => (b == null ? "" : b ? "yes" : "no");
     const rcLimit = new Map<string, string>();
     {
       const done: { day: string; ex: number; pl: number }[] = [];
@@ -382,8 +412,8 @@ export default function GoldenDemosPage() {
       const ws = wb.addWorksheet(nm, { views: [{ state: "frozen", ySplit: 1 }] });
       ws.columns = [["Zone ID", 30], ["Chart", 7], ["Trade side", 7], ["First touch UTC", 17], ["Break UTC", 17], ["Trigger UTC", 17], ["d ($)", 8], ["Entry level", 10], ["Stop", 10], ["Traded", 7], ["Why not", 30], ["Gate", 7], ["Result own exit (USD)", 13], ["Exit time UTC (own result)", 17],
         ...RR_V.map((v) => [`Virtual ${v} (USD)`, 13]), ["Move for ($)", 9], ["Move against ($)", 9], ["Stop traded", 12], ["M5 close beyond the stop (pips)", 11], ["Golden Strike: all out at TP1 (USD)", 13], ["Golden Split: half at TP1, half at TP2 (USD)", 13], ["Gate inputs (base, gap14, gap50, struct M30, struct H1, fast M15, fast H1, fast, M30 EMA, zone break, rule, trend used, pot, session, H1 ADX)", 60],
-        ...(which === "rcs" ? [["Skipped by the daily limit (-20,000 at 1 lot, New York day)", 14]] : [])].map(([h, w]) => ({ header: String(h), width: Number(w) }));
-      for (const x of rrOf(which)) ws.addRow([x.key.replace(/^GR[BC]\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, x.brk, utc(x.trig), x.d ?? "", num(x.lvl) ?? x.lvl, num(x.stp) ?? x.stp, x.traded ? "yes" : "no", x.why, x.gate, x.own ?? "", x.exitT ?? "", ...x.v.map((v) => v ?? ""), x.mfe ?? "", x.mae ?? "", x.m5 ? "M5 close 100p" : "zone", x.beyond, x.strike ?? "", x.split ?? "", x.ginp, ...(which === "rcs" ? [x.traded ? rcLimit.get(x.key) ?? "" : ""] : [])]);
+        ...(which === "rcs" ? [["Skipped by the daily limit (-20,000 at 1 lot, New York day; OFF from 11 Dec 21:45 UTC: paper mark only)", 14], ["Skipped by Golden Flow", 10], ["H1 efficiency (12)", 10], ["Day range / H1 ATR", 10], ["Skipped by Golden Pulse", 10], ["Golden Pulse readings source", 16]] : [])].map(([h, w]) => ({ header: String(h), width: Number(w) }));
+      for (const x of rrOf(which)) ws.addRow([x.key.replace(/^GR[BC]\|/, "").replace(/\|/g, "-"), tfLabel(x.tf), x.side.toUpperCase(), x.touch, x.brk, utc(x.trig), x.d ?? "", num(x.lvl) ?? x.lvl, num(x.stp) ?? x.stp, x.traded ? "yes" : "no", x.why, x.gate, x.own ?? "", x.exitT ?? "", ...x.v.map((v) => v ?? ""), x.mfe ?? "", x.mae ?? "", x.m5 ? "M5 close 100p" : "zone", x.beyond, x.strike ?? "", x.split ?? "", x.ginp, ...(which === "rcs" ? [x.traded ? rcLimit.get(x.key) ?? "" : "", yn(x.fl), x.eff ?? "", x.drr ?? "", yn(x.pu), x.fpSrc] : [])]);
     }
     for (const p of PLAYS) {
       const ws = wb.addWorksheet(p, { views: [{ state: "frozen", ySplit: 1 }] });

@@ -280,6 +280,23 @@ export default function GoldenDemosPage() {
   const rbS = rrSum("rbs"), rcS = rrSum("rcs");
   const brT = brShown.filter((x) => x.trig);
   const brS = { n: brShown.length, traded: brT.length, wins: brT.filter((x) => (x.res ?? 0) > 0).length, usd: sum(brT.map((x) => x.res)) };
+  // Kaiser 11 Dec: each play's total with the skips on (a mark yes = the trade is not taken): Bounce Rule 1, Break Golden Sweep,
+  // Reclaim Golden Flow / Golden Pulse, and the Fed block (FOMC to 16:45 NY) on Break / Rebound / Reclaim. Marks and paper results stay.
+  const r1Yes = (z: ScriptZone) => z.reason.includes("MONDAY START") || z.gate.split("~")[3] === "1";
+  const rrSkip = (x: RrRow) => x.fed || !!x.fl || !!x.pu;
+  const brSkip = (x: BrRow) => !!x.fed || x.sw === "1";
+  const withSkips = (() => {
+    const one = <T,>(all: T[], skip: (x: T) => boolean, pl: (x: T) => number | null) => { const k = all.filter((x) => !skip(x)); return { n: all.length, usd: sum(all.map(pl)), kn: k.length, kusd: sum(k.map(pl)), wins: k.filter((x) => (pl(x) ?? 0) > 0).length }; };
+    const rrT = (which: "rbs" | "rcs") => rrOf(which).filter((x) => x.traded);
+    return [one(sShown.filter((z) => z.run != null), r1Yes, (z) => z.run), one(brT, brSkip, (x) => x.res), one(rrT("rbs"), rrSkip, (x) => x.own), one(rrT("rcs"), rrSkip, (x) => x.own)];
+  })();
+  const SKIPS_LIVE: [string, string][] = [
+    ["Golden Bounce: Rule 1", "13 Dec 2026 18:00 New York (23:00 UTC) - the Monday 14 Dec trading day"],
+    ["Golden Break: Golden Sweep", "11 Dec 2026 21:45 UTC (02:45 PKT 12 Dec)"],
+    ["Golden Reclaim: Golden Flow and Golden Pulse", "11 Dec 2026 21:45 UTC (02:45 PKT 12 Dec)"],
+    ["Golden Reclaim: daily limit OFF", "11 Dec 2026 21:45 UTC (02:45 PKT 12 Dec)"],
+    ["Break / Rebound / Reclaim: Fed block (FOMC 14:00 to 16:45 NY)", "in the scripts from the 10 Dec update; the next FOMC is the first one it blocks live"],
+  ];
   const per = (p: Play) => { const t = lShown.filter((x) => x.play === p); const closed = t.filter((x) => x.result !== "open"); return { n: t.length, open: t.length - closed.length, wins: closed.filter((x) => (x.usd ?? 0) > 0).length, closed: closed.length, usd: sum(closed.map((x) => x.usd)) }; };
 
   // the rows of one strategy, from the script or from its demo account
@@ -371,7 +388,16 @@ export default function GoldenDemosPage() {
     sumWs.addRow(["Golden Rebound", rbS.n, rbS.traded, rbS.wins, Math.round(rbS.usd * 100) / 100]);
     sumWs.addRow(["Golden Reclaim", rcS.n, rcS.traded, rcS.wins, Math.round(rcS.usd * 100) / 100]);
     sumWs.addRow([]);
-    sumWs.addRow(["Live demo accounts", "Trades", "Closed", "Wins", "P/L (USD)"]).font = { bold: true };
+    sumWs.addRow(["Each play with the skips on (mark yes = not taken; 1 lot, before cost)", "Trades as traded", "P/L as traded (USD)", "Trades with the skips on", "P/L with the skips on (USD)", "Wins with the skips on"]).font = { bold: true };
+    const SKIP_NAMES = ["Rule 1", "Golden Sweep, Fed block", "Fed block", "Golden Flow, Golden Pulse, Fed block"];
+    PLAYS.forEach((p, i) => { const w = withSkips[i]; sumWs.addRow([`${p} (${SKIP_NAMES[i]})`, w.n, Math.round(w.usd * 100) / 100, w.kn, Math.round(w.kusd * 100) / 100, w.wins]); });
+    { const t = withSkips.reduce((a, w) => ({ n: a.n + w.n, usd: a.usd + w.usd, kn: a.kn + w.kn, kusd: a.kusd + w.kusd, wins: a.wins + w.wins }), { n: 0, usd: 0, kn: 0, kusd: 0, wins: 0 });
+      sumWs.addRow(["All four", t.n, Math.round(t.usd * 100) / 100, t.kn, Math.round(t.kusd * 100) / 100, t.wins]).font = { bold: true }; }
+    sumWs.addRow([]);
+    sumWs.addRow(["Skips live from (before this time: mark only, the trade was taken)", "Date and time"]).font = { bold: true };
+    for (const [k, v] of SKIPS_LIVE) sumWs.addRow([k, v]);
+    sumWs.addRow([]);
+    sumWs.addRow(["Live demo accounts (MT5 demos not connected yet)", "Trades", "Closed", "Wins", "P/L (USD)"]).font = { bold: true };
     for (const p of PLAYS) { const s = per(p); sumWs.addRow([p, s.n, s.closed, s.wins, Math.round(s.usd * 100) / 100]); }
     const zs = wb.addWorksheet("Bounce from the script", { views: [{ state: "frozen", ySplit: 1 }] });
     zs.columns = [["Zone ID", 30], ["Chart", 7], ["Side", 6], ["Candle time UTC", 17], ["Touch / fill time UTC", 17], ["Script result", 12], ["E1", 10], ["SL", 10], ["Take profit", 26], ["Virtual result", 14], ["Golden Run (USD)", 13], ["Golden Strike (USD)", 13], ["Golden Split (USD)", 13], ["Golden Guard (USD, M1-M6)", 13], ["Golden Guard exit UTC", 17], ["Result source", 34], ["Tag", 12],
@@ -456,6 +482,7 @@ export default function GoldenDemosPage() {
           <span>{p}</span>
           <strong className={cls(s.usd)}>{s.closed ? usd(s.usd) : loading ? "…" : "no data yet"}</strong>
           <span>Script: {s.closed} trades{s.closed ? `, ${pct(s.wins, s.closed)} wins` : ""}{s.skipped ? `, ${s.skipped} not traded` : ""}</span>
+          {!loading && withSkips[i].n > 0 && <span>With the skips on: <b className={cls(withSkips[i].kusd)}>{usd(withSkips[i].kusd)}</b> ({withSkips[i].kn} trades)</span>}
           {s.closed > 0 && <span>Run {usd(s.usd)} · Strike {s.hasTargets ? usd(s.strike) : "—"} · Split {s.hasTargets ? usd(s.split) : "—"}{s.gN ? ` · Guard ${usd(s.guard)} (${s.gN})` : ""}</span>}
           <span>Demo: {d.closed ? `${usd(d.usd)} (${d.closed} trades${d.open ? `, ${d.open} open` : ""})` : d.open ? `${d.open} open` : "no trades yet"}</span>
         </article>;

@@ -608,32 +608,18 @@ export default function GoldenDemosPage() {
       </div></fieldset>
     </section>
 
-    {!demo && <section className="stats tv-stats" aria-label="Results with the rules">
+    {!demo && <section className="stats tv-stats tv-stats-10" aria-label="Results with the skips on">
       <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
       <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>
       <article><span>Breakeven</span><strong>{stR.be}</strong></article>
       <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
       <article><span>Not traded</span><strong>{stR.notTaken}</strong></article>
       <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
-      <article><span>Golden Run P/L with the skips on (1 lot)</span><strong className={cls(stR.usd)}>{stR.n ? usd(stR.usd) : "—"}</strong>
-        <small className="entry-sub">Without the rules: {usd(stR.rawUsd)} ({stR.rawN} trades)</small>
-        <small className="entry-sub">After cost ($17 a trade): {usd(stR.cost)} with the rules · {usd(stR.rawCost)} without</small></article>
-    </section>}
-
-    {!demo && !loading && <section className="table-card">
-      <div className="table-title"><h2>Rules · script</h2><span className="tv-title-right">a rule marks YES = not taken (the moving day: taken) · 1 lot, before cost · this week = New York week of {thisWeek}</span></div>
-      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Rule</th><th>Strategy</th><th>On from (UTC)</th><th>This week: trades</th><th>This week: made / would have made</th><th>All time: trades</th><th>All time: made / would have made</th></tr></thead>
-        <tbody>{rulesTable.map((r) => <tr key={r.rule}><td><b>{r.rule}</b><span className="entry-sub">{RULE_INFO[r.rule][1]}</span></td><td>{RULE_INFO[r.rule][0]}</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>{RULE_INFO[r.rule][2]}</td>
-          <td>{r.wkN}</td><td className={cls(r.wkUsd)}>{r.wkN ? usd(r.wkUsd) : "—"}</td><td>{r.n}</td><td className={cls(r.usd)}>{r.n ? usd(r.usd) : "—"}</td></tr>)}</tbody></table></div>
-    </section>}
-
-    {!demo && byDay.weeks.length > 0 && <section className="table-card">
-      <div className="table-title"><h2>By week and New York day · script</h2><span className="tv-title-right">New York day from 16:45 New York · 1 lot · cost $17 a trade</span></div>
-      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of / day</th><th>Trades with the rules</th><th>With the rules</th><th>With the rules, after cost</th><th>Trades without</th><th>Without the rules</th><th>Without, after cost</th></tr></thead>
-        <tbody>{byDay.weeks.map(([w, o]) => <Fragment key={w}>
-          <tr><td><b>Week of {w}</b></td><td>{o.n}</td><td className={cls(o.usd)}><b>{usd(o.usd)}</b></td><td className={cls(o.usd - COST * o.n)}>{usd(o.usd - COST * o.n)}</td><td>{o.rn}</td><td className={cls(o.rusd)}>{usd(o.rusd)}</td><td className={cls(o.rusd - COST * o.rn)}>{usd(o.rusd - COST * o.rn)}</td></tr>
-          {byDay.days.filter(([d]) => nyWeekOf(d) === w).map(([d, x]) => <tr key={d}><td style={{ paddingLeft: 24 }}>{d}</td><td>{x.n}</td><td className={cls(x.usd)}>{usd(x.usd)}</td><td className={cls(x.usd - COST * x.n)}>{usd(x.usd - COST * x.n)}</td><td>{x.rn}</td><td className={cls(x.rusd)}>{usd(x.rusd)}</td><td className={cls(x.rusd - COST * x.rn)}>{usd(x.rusd - COST * x.rn)}</td></tr>)}
-        </Fragment>)}</tbody></table></div>
+      <article><span>Golden Run P/L (skips on, 1 lot)</span><strong className={cls(stR.usd)}>{stR.n ? usd(stR.usd) : "—"}</strong>
+        <small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small><small>After $17 cost: {usd(stR.cost)}</small></article>
+      <article><span>Golden Strike P/L (all at TP1)</span><strong className={cls(stR.strike)}>{stR.hasTargets ? usd(stR.strike) : "—"}</strong><small>As traded: {usd(st.strike)}</small></article>
+      <article><span>Golden Split P/L (half TP1, half TP2)</span><strong className={cls(stR.split)}>{stR.hasTargets ? usd(stR.split) : "—"}</strong><small>As traded: {usd(st.split)}</small></article>
+      <article><span>Golden Guard P/L (M1-M6, 30% at TP1)</span><strong className={cls(stR.guard)}>{stR.gN ? usd(stR.guard) : "—"}</strong><small>{stR.gN ? `${stR.gN} trades · Run same ${usd(stR.gRun)}` : "from v1.39"}</small></article>
     </section>}
 
     {demo && <section className="stats tv-stats" aria-label="Results">
@@ -678,11 +664,21 @@ export default function GoldenDemosPage() {
           <tr><td><b>Total</b></td>{tfTable.total.map((c, k) => <td key={k}><b className={cls(c.usd)}>{c.closed ? `Run ${usd(c.usd)}` : "—"}</b>{c.hasTargets && <><span className={`entry-sub ${cls(c.strike)}`}>Strike {usd(c.strike)}</span><span className={`entry-sub ${cls(c.split)}`}>Split {usd(c.split)}</span></>}{c.gN > 0 && <span className={`entry-sub ${cls(c.guard)}`}>Guard {usd(c.guard)} ({c.gN})</span>}<span className="entry-sub">{c.closed} trades · {pct(c.wins, c.closed)} wins{c.skipped ? ` · ${c.skipped} not ${demo ? "traded" : "taken"}` : ""}</span></td>)}</tr></>}</tbody></table></div>
     </section>
 
-    {!demo && <section className="stats tv-stats" aria-label="Other exits">
-      <article><span>Golden Run P/L with the skips on</span><strong className={cls(stR.usd)}>{stR.n ? usd(stR.usd) : "—"}</strong><small className="entry-sub">Without the rules (as traded): {usd(st.usd)} ({st.closed} trades)</small></article>
-      <article><span>Golden Strike P/L (all at TP1, skips on)</span><strong className={cls(stR.strike)}>{stR.hasTargets ? usd(stR.strike) : "—"}</strong><small className="entry-sub">As traded: {usd(st.strike)}</small></article>
-      <article><span>Golden Split P/L (half TP1, half TP2, skips on)</span><strong className={cls(stR.split)}>{stR.hasTargets ? usd(stR.split) : "—"}</strong><small className="entry-sub">As traded: {usd(st.split)}</small></article>
-      <article><span>Golden Guard P/L (M1-M6, 30% at TP1, skips on)</span><strong className={cls(stR.guard)}>{stR.gN ? usd(stR.guard) : "—"}</strong><small className="entry-sub">{stR.gN ? `${stR.gN} trades · Run same ${usd(stR.gRun)}` : "from v1.39"}</small></article>
+
+    {!demo && !loading && <section className="table-card">
+      <div className="table-title"><h2>Rules · script</h2><span className="tv-title-right">a rule marks YES = not taken (the moving day: taken) · 1 lot, before cost · this week = New York week of {thisWeek}</span></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Rule</th><th>Strategy</th><th>On from (UTC)</th><th>This week: trades</th><th>This week: made / would have made</th><th>All time: trades</th><th>All time: made / would have made</th></tr></thead>
+        <tbody>{rulesTable.map((r) => <tr key={r.rule}><td><b>{r.rule}</b><span className="entry-sub">{RULE_INFO[r.rule][1]}</span></td><td>{RULE_INFO[r.rule][0]}</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>{RULE_INFO[r.rule][2]}</td>
+          <td>{r.wkN}</td><td className={cls(r.wkUsd)}>{r.wkN ? usd(r.wkUsd) : "—"}</td><td>{r.n}</td><td className={cls(r.usd)}>{r.n ? usd(r.usd) : "—"}</td></tr>)}</tbody></table></div>
+    </section>}
+
+    {!demo && byDay.weeks.length > 0 && <section className="table-card">
+      <div className="table-title"><h2>By week and New York day · script</h2><span className="tv-title-right">New York day from 16:45 New York · 1 lot · cost $17 a trade</span></div>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of / day</th><th>Trades with the rules</th><th>With the rules</th><th>With the rules, after cost</th><th>Trades without</th><th>Without the rules</th><th>Without, after cost</th></tr></thead>
+        <tbody>{byDay.weeks.map(([w, o]) => <Fragment key={w}>
+          <tr><td><b>Week of {w}</b></td><td>{o.n}</td><td className={cls(o.usd)}><b>{usd(o.usd)}</b></td><td className={cls(o.usd - COST * o.n)}>{usd(o.usd - COST * o.n)}</td><td>{o.rn}</td><td className={cls(o.rusd)}>{usd(o.rusd)}</td><td className={cls(o.rusd - COST * o.rn)}>{usd(o.rusd - COST * o.rn)}</td></tr>
+          {byDay.days.filter(([d]) => nyWeekOf(d) === w).map(([d, x]) => <tr key={d}><td style={{ paddingLeft: 24 }}>{d}</td><td>{x.n}</td><td className={cls(x.usd)}>{usd(x.usd)}</td><td className={cls(x.usd - COST * x.n)}>{usd(x.usd - COST * x.n)}</td><td>{x.rn}</td><td className={cls(x.rusd)}>{usd(x.rusd)}</td><td className={cls(x.rusd - COST * x.rn)}>{usd(x.rusd - COST * x.rn)}</td></tr>)}
+        </Fragment>)}</tbody></table></div>
     </section>}
 
     {!demo && (strat === 0 || strat < 0) && weeks.length > 0 && <section className="table-card">

@@ -424,7 +424,7 @@ export default function GoldenDemosPage() {
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    a.download = `golden-demos-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `golden-gate-updated-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
   }
 
@@ -434,7 +434,7 @@ export default function GoldenDemosPage() {
 
   return <main className="dark-theme">
     <SiteNav />
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · 4 STRATEGIES</p><h1>Golden <span>Demos</span></h1>
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · 4 STRATEGIES</p><h1>Golden Gate <span>Updated</span></h1>
       <p className="subhead">The four Golden Gate strategies: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
 
     <section className="stats golden4" aria-label="The four strategies">

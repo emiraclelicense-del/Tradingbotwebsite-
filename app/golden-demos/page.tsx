@@ -286,7 +286,7 @@ export default function GoldenDemosPage() {
     const n = Math.max(1, Math.min(4, z.filled ?? 1)), obIso = isoOfUnix(z.key.split("|").pop()?.split("_")[0]);
     return { ...BLANK, key: z.key + z.touch, play: 0, tf: z.tf, side: z.side, t: z.closed || z.touch, res: resOf(z.run), usd: z.run, entry: z.entry, stop: low6(z.tf) ? `${stop100(z.entry, z.side)} (100p M5 close)` : z.sl, exit: z.vres || z.result,
       strike: z.strike, split: z.split, guard: z.guard ?? null, other: [], move: "", tps: z.tp ? z.tp.split(/\s*\/\s*/).map((p, k) => `TP${k + 1} ${p}`) : [],
-      times: [["Opened (E1 filled)", z.touch], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
+      times: [["Opened (E1 filled)", z.touch], ["Closed", z.exitT ? isoUtc(z.exitT) : ""], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
       exitSub: [`Script: ${z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
@@ -294,7 +294,7 @@ export default function GoldenDemosPage() {
   };
   const breakRow = (x: BrRow): Row => ({ ...BLANK, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper ${x.res ?? "—"})` : x.why,
     strike: x.trig ? x.strike : null, split: x.trig ? x.split : null, other: [...(x.m5stop ? [["Runner with the zone stop E4", x.runE4] as [string, number | null]] : []), ["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
-    tLabel: x.trig ? "Opened" : x.paperTrig ? "Filled (paper)" : "Touch", times: [["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)], ["Exit", isoUtc(x.exit)]],
+    tLabel: x.trig ? "Opened" : x.paperTrig ? "Filled (paper)" : "Touch", times: [[x.trig ? "Closed" : "Closed (paper)", isoUtc(x.exit)], ["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)]],
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
     levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], ["Stop entry", x.entry, x.trig], ...(x.m5stop ? [["Stop 100p (M5 close)", stop100(x.entry, x.side), false] as [string, string, boolean]] : []), ["SL (E4)", x.stp, false]],
     exitSub: [...(x.exitPx ? [`Exit ${x.exitPx}`] : []), ...(x.size ? [`Size ${x.size}`] : []), ...(x.speed ? [`Speed15 ${x.speed}`] : [])],
@@ -302,7 +302,7 @@ export default function GoldenDemosPage() {
   const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
     return { ...BLANK, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
-      tLabel: x.traded ? "Opened" : "Trigger", times: [["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
+      tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT ?? "")], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
       levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
       exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,

@@ -7,7 +7,8 @@ import { supabase } from "../supabase";
 // News: the economic calendar of every currency (table news_events); a star marks the US releases that move gold the most.
 // - filled by itself by /api/news-sync from ForexFactory's weekly feed (source "feed"); every week is kept, the next week
 //   appears when the calendar publishes it (Sunday)
-// - the admin (same login as the Dashboard) can add news by hand (source "manual"), and add the actual figure / a note to any row
+// - the admin (same login as the Dashboard) can add news by hand (source "manual"), add the actual figure / a note to any row,
+//   and import a calendar export (.csv, source "import": older weeks, actual figures)
 // Times in New York time (default) or Pakistan time (PKT), with the other one next to it; days follow the chosen time.
 
 type Ev = { id: string; title: string; country: string; impact: string; at: string; week_start: string; forecast: string; previous: string; actual: string | null; note: string | null; source: string | null };
@@ -45,6 +46,43 @@ const isKey = (e: { country: string; title: string }) => e.country === "USD" && 
 const COLS = "id,title,country,impact,at,week_start,forecast,previous,actual,note,source";
 const BASE_COLS = "id,title,country,impact,at,week_start,forecast,previous";   // before the manual-news columns exist
 
+// CSV import (ForexFactory calendar scraper export: actual, currency, datetimeUtc, date, time, title, impact, forecast, previous, notice ...)
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); cell = ""; if (row.some((x) => x !== "")) rows.push(row); row = []; }
+    else cell += c;
+  }
+  row.push(cell); if (row.some((x) => x !== "")) rows.push(row);
+  return rows;
+}
+const cap = (x: string) => (x ? x[0].toUpperCase() + x.slice(1).toLowerCase() : "");
+// one calendar row -> a news_events row; the id is the one the calendar feed uses, so a row already there gets the actual figure
+function csvRows(text: string) {
+  const [head, ...body] = parseCsv(text.replace(/^\uFEFF/, ""));
+  const ix = (k: string) => head.findIndex((h) => h.trim().toLowerCase() === k.toLowerCase());
+  const c = { actual: ix("actual"), cur: ix("currency"), utc: ix("datetimeUtc"), dt: ix("datetime"), date: ix("date"), time: ix("time"), title: ix("title"), impact: ix("impact"), forecast: ix("forecast"), previous: ix("previous"), notice: ix("notice") };
+  if (c.cur < 0 || c.title < 0 || c.date < 0) throw new Error("This file is not a calendar export: it needs the columns currency, title and date (and datetimeUtc, impact, actual, forecast, previous).");
+  const g = (r: string[], k: number) => (k >= 0 ? (r[k] ?? "").trim() : "");
+  const out = new Map<string, Record<string, string>>();
+  for (const r of body) {
+    const title = g(r, c.title), cur = g(r, c.cur).toUpperCase(), date = g(r, c.date);
+    if (!title || !cur || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const t = g(r, c.utc) || g(r, c.dt), timeTxt = g(r, c.time);
+    const at = t && Number.isFinite(Date.parse(t)) ? new Date(Date.parse(t)).toISOString() : nyToIso(date, "00:00");   // All Day / no time: 00:00 New York
+    const notice = [/^\d{1,2}:\d{2}$/.test(timeTxt) ? "" : timeTxt, g(r, c.notice).replace(/;\s*$/, "")].filter(Boolean).join(" · ");
+    const row: Record<string, string> = { id: `${at}|${cur}|${title}`, title, country: cur, impact: cap(g(r, c.impact)) || "Low", at, week_start: weekStartOf(Date.parse(at)),
+      forecast: g(r, c.forecast), previous: g(r, c.previous), actual: g(r, c.actual), source: "import" };
+    if (notice) row.note = notice;
+    out.set(row.id, row);
+  }
+  return [...out.values()];
+}
+
 export default function NewsPage() {
   const [events, setEvents] = useState<Ev[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,6 +103,7 @@ export default function NewsPage() {
   const [editing, setEditing] = useState<Ev | null>(null);
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
+  const [info, setInfo] = useState("");
 
   useEffect(() => { document.body.dataset.theme = "dark"; const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
   useEffect(() => {
@@ -146,16 +185,44 @@ export default function NewsPage() {
     if (deleteError) { setError(deleteError.message); return; }
     setReload((n) => n + 1);
   }
+  async function importCsv(file: File) {
+    setError(""); setInfo("");
+    try {
+      const rows = csvRows(await file.text());
+      if (!rows.length) { setError("No news found in this file."); return; }
+      // a row the calendar feed already has under another minute (the feed gives "All Day" / no-time news a time of its own, and
+      // moves one of two simultaneous releases by a minute): use that row, so the import fills it instead of adding a copy
+      const ids = new Set(rows.map((r) => r.id)), have = new Set(events.map((e) => e.id)), taken = new Set<string>();
+      for (const r of rows) {
+        if (have.has(r.id)) continue;
+        const ms = Date.parse(r.at), day = nyDay(r.at);
+        const twin = events.filter((e) => e.country === r.country && e.title === r.title && nyDay(e.at) === day && !ids.has(e.id) && !taken.has(e.id))
+          .sort((x, y) => Math.abs(Date.parse(x.at) - ms) - Math.abs(Date.parse(y.at) - ms))[0];
+        if (twin) { taken.add(twin.id); r.id = twin.id; r.at = twin.at; }
+      }
+      setSaving(true);
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error: upErr } = await supabase.from("news_events").upsert(rows.slice(i, i + 500), { onConflict: "id" });
+        if (upErr) throw new Error(/column|permission|policy/i.test(upErr.message) ? `${upErr.message} - run the News block of supabase-schema.sql again in the Supabase SQL Editor.` : upErr.message);
+      }
+      const days = rows.map((r) => r.at).sort();
+      setInfo(`Imported ${rows.length} news (${nyDay(days[0])} to ${nyDay(days[days.length - 1])}), ${rows.filter((r) => r.actual).length} with the actual figure.`);
+      setReload((n) => n + 1);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setSaving(false); }
+  }
   function startEdit(e: Ev) { setEditing(e); setShowForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }
 
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><div className="hero-top"><p className="eyebrow">ECONOMIC CALENDAR · ALL PAIRS · ★ KEY FOR GOLD</p><div className="hero-actions">
+      {isAdmin && <label className="primary news-import" title="ForexFactory calendar export (.csv): adds the news and fills the actual figures">{saving ? "Importing…" : "Import CSV"}<input type="file" accept=".csv,text/csv" hidden disabled={saving} onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) importCsv(f); }} /></label>}
       <button className="primary" onClick={() => isAdmin ? (setEditing(null), setShowForm((x) => !x)) : setLoginOpen(true)}>{isAdmin ? (showForm ? "Close form" : "+ Add news") : "Admin Login"}</button>
     </div></div><h1>Market <span>News</span></h1>
       <p className="subhead">Every currency's releases (USD first: gold moves on them; ★ = key for gold), with impact, forecast, previous and actual, in New York time or Pakistan time. Updated by itself every week (previous weeks are kept, next week appears on Sunday); news can also be added by hand.</p></div></section>
 
     {error && <p className="notice">{error}</p>}
+    {info && <p className="notice news-info">{info}</p>}
     {needSql && <p className="notice">To add news by hand and fill the actual figures, run the News block of supabase-schema.sql again in the Supabase SQL Editor.</p>}
     {loginOpen && <section className="login-card"><h2>Admin sign in</h2><form onSubmit={signIn}><input name="email" type="email" placeholder="Email" required /><input name="password" type="password" placeholder="Password" required /><button className="primary">Sign in</button></form></section>}
     {isAdmin && <button className="signout" onClick={signOut}>Sign out of admin</button>}
@@ -214,7 +281,7 @@ export default function NewsPage() {
                 <td className="news-when">{past ? "released" : until(ms - now)}</td>
                 {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>
-      <p className="news-source">Source: ForexFactory economic calendar (weekly feed, no actual figures - the admin can add them) and the news added by hand. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
+      <p className="news-source">Source: ForexFactory economic calendar (weekly feed, no actual figures; older weeks and actual figures from imported calendar files) and the news added by hand. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
     </section>
   </main>;
 }

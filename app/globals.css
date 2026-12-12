@@ -175,3 +175,4 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-admin{white-space:nowrap}.news-admin button{margin-right:6px}
 .news-form form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.news-form select{width:100%}
 @media (max-width:800px){.news-form form{grid-template-columns:1fr}}
+.news-import{cursor:pointer;margin-right:10px;display:inline-flex;align-items:center}.news-info{border-color:#2f6b55;color:#9fe8c8}

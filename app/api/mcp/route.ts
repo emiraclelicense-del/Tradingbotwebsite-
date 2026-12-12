@@ -86,12 +86,24 @@ const TOOLS = [
       properties: { limit: { type: "number", description: "Max rows, default 200, max 2000" } },
     },
   },
+  {
+    name: "research",
+    description: "Alexior Research page (/research): strategies to study - name, YouTube link, explanation. Optional search text. Newest first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        search: { type: "string", description: "Text to find in the name or explanation (optional)" },
+        limit: { type: "number", description: "Max rows, default 100, max 500" },
+      },
+    },
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, "public", "public", any, any>;
 
-async function callTool(db: Db, name: string, a: Record<string, unknown>) {
+// pub = the publishable (anon) key: trade_results / research_strategies are public tables whose grants cover anon, not the service role
+async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown>) {
   if (name === "m1_candles") {
     const symbol = typeof a.symbol === "string" && a.symbol ? a.symbol.toUpperCase() : "XAUUSD";
     let q = db.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", symbol);
@@ -127,16 +139,26 @@ async function callTool(db: Db, name: string, a: Record<string, unknown>) {
     return { count: data.length, rows: data };
   }
   if (name === "trade_results") {
-    const { data, error } = await db.from("trade_results").select("*").order("trade_date", { ascending: false }).limit(lim(a.limit, 200, 2000));
+    const { data, error } = await pub.from("trade_results").select("*").order("trade_date", { ascending: false }).limit(lim(a.limit, 200, 2000));
     if (error) throw new Error(error.message);
     return { count: data.length, rows: data };
+  }
+  if (name === "research") {
+    let q = pub.from("research_strategies").select("name,youtube_url,explanation,created_at,updated_at");
+    if (typeof a.search === "string" && a.search.trim()) {
+      const t = a.search.trim().replace(/[%,()*]/g, " ").slice(0, 80);
+      q = q.or(`name.ilike.%${t}%,explanation.ilike.%${t}%`);
+    }
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(lim(a.limit, 100, 500));
+    if (error) throw new Error(error.message);
+    return { count: data.length, strategies: data };
   }
   throw new Error(`unknown tool: ${name}`);
 }
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 
-async function handle(db: Db, m: Msg) {
+async function handle(db: Db, pub: Db, m: Msg) {
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
   const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id ?? null, error: { code, message } });
   if (m.id === undefined) return null; // notification: nothing to answer
@@ -144,7 +166,7 @@ async function handle(db: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation). Times are UTC." });
     }
     case "ping":
       return ok({});
@@ -154,7 +176,7 @@ async function handle(db: Db, m: Msg) {
       const name = typeof m.params?.name === "string" ? m.params.name : "";
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       try {
-        const out = await callTool(db, name, args);
+        const out = await callTool(db, pub, name, args);
         return ok({ content: [{ type: "text", text: JSON.stringify(out) }] });
       } catch (e) {
         return ok({ content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true });
@@ -175,11 +197,13 @@ export async function POST(request: Request) {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, { status: 400 });
   }
   const db = createClient(url, key, { auth: { persistSession: false } });
+  const pubKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const pub = pubKey ? createClient(url, pubKey, { auth: { persistSession: false } }) : db;
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handle(db, m)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handle(db, pub, m)))).filter(Boolean);
     return out.length ? Response.json(out) : new Response(null, { status: 202 });
   }
-  const out = await handle(db, body);
+  const out = await handle(db, pub, body);
   return out ? Response.json(out) : new Response(null, { status: 202 });
 }
 

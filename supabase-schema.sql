@@ -133,3 +133,25 @@ drop policy if exists "Anyone can view m1 candles" on public.m1_candles;
 create policy "Anyone can view m1 candles" on public.m1_candles for select using (true);
 grant select on public.m1_candles to anon, authenticated;
 grant select, insert, update on public.m1_candles to service_role;
+
+-- ===== Alexior Research (/research): strategy name, YouTube link, explanation. Run this block in the Supabase SQL Editor; safe to run again =====
+create table if not exists public.research_strategies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  youtube_url text,
+  explanation text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.research_strategies enable row level security;
+grant select on public.research_strategies to anon;
+grant select, insert, update, delete on public.research_strategies to authenticated;
+grant select on public.research_strategies to service_role;
+drop policy if exists "Anyone can view research" on public.research_strategies;
+create policy "Anyone can view research" on public.research_strategies for select using (true);
+drop policy if exists "Signed-in users can add research" on public.research_strategies;
+create policy "Signed-in users can add research" on public.research_strategies for insert to authenticated with check (true);
+drop policy if exists "Signed-in users can update research" on public.research_strategies;
+create policy "Signed-in users can update research" on public.research_strategies for update to authenticated using (true) with check (true);
+drop policy if exists "Signed-in users can delete research" on public.research_strategies;
+create policy "Signed-in users can delete research" on public.research_strategies for delete to authenticated using (true);

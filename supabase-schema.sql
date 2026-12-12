@@ -155,3 +155,22 @@ drop policy if exists "Signed-in users can update research" on public.research_s
 create policy "Signed-in users can update research" on public.research_strategies for update to authenticated using (true) with check (true);
 drop policy if exists "Signed-in users can delete research" on public.research_strategies;
 create policy "Signed-in users can delete research" on public.research_strategies for delete to authenticated using (true);
+
+-- ===== News (/news): the economic calendar, kept week after week. Filled by /api/news-sync. Run this block in the Supabase SQL Editor; safe to run again =====
+create table if not exists public.news_events (
+  id text primary key,                       -- "<time ISO>|<currency>|<title>"
+  title text not null,
+  country text not null,                     -- currency: USD, EUR, ...
+  impact text not null,                      -- High / Medium / Low / Holiday
+  at timestamptz not null,                   -- the release time
+  week_start date not null,                  -- the calendar week (Sunday, New York date)
+  forecast text not null default '',
+  previous text not null default '',
+  fetched_at timestamptz not null default now()
+);
+create index if not exists news_events_at on public.news_events (at);
+alter table public.news_events enable row level security;
+grant select on public.news_events to anon, authenticated;
+grant select, insert, update, delete on public.news_events to service_role;
+drop policy if exists "Anyone can view news" on public.news_events;
+create policy "Anyone can view news" on public.news_events for select using (true);

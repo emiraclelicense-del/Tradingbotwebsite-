@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/golden-demos", label: "Golden Gate Updated" },
   { href: "/m1-data", label: "M1 Data" },
   { href: "/research", label: "Alexior Research" },
+  { href: "/news", label: "News" },
 ];
 
 export default function SiteNav() {

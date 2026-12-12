@@ -140,6 +140,21 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "news",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, forecast, previous; no actual figures). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "From time / date (UTC, ISO or YYYY-MM-DD)" },
+        to: { type: "string", description: "Up to (not including) this time / date (UTC)" },
+        currency: { type: "string", description: "e.g. USD (default all)" },
+        impact: { type: "string", description: "Comma list, e.g. 'High' or 'High,Medium' (default all)" },
+        search: { type: "string", description: "Text to find in the title, e.g. CPI" },
+        limit: { type: "number", description: "Max rows, default 500, max 5000" },
+      },
+    },
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -294,6 +309,20 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 100, 500));
     return { count: rows.length, ...note(more), strategies: rows };
   }
+  if (name === "news") {
+    const imp = typeof a.impact === "string" ? a.impact.split(/[\s,]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase()) : [];
+    const build = () => {
+      let q = pub.from("news_events").select("at,country,impact,title,forecast,previous,week_start");
+      if (f) q = q.gte("at", f);
+      if (t) q = q.lt("at", t);
+      if (typeof a.currency === "string" && /^[a-z]{3}$/i.test(a.currency.trim())) q = q.eq("country", a.currency.trim().toUpperCase());
+      if (imp.length) q = q.in("impact", imp);
+      if (typeof a.search === "string" && a.search.trim()) q = q.ilike("title", `%${a.search.trim().replace(/[%,()*]/g, " ").slice(0, 80)}%`);
+      return q.order("at", { ascending: true }).order("id", { ascending: true });
+    };
+    const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
+    return { count: rows.length, ...note(more), events: rows };
+  }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "history_page") return r2(await historyTool(pub, a));
   throw new Error(`unknown tool: ${name}`);
@@ -309,7 +338,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) and of the history pages such as Touch & Go (history_page) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

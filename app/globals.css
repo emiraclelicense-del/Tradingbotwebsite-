@@ -171,3 +171,7 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-table .news-when{white-space:nowrap;color:#aebcb8;font-size:13px}
 .news-source{margin:12px 4px 0;color:#8a9a96;font-size:13px}
 @media (max-width:800px){.news-stats{grid-template-columns:1fr}}
+.news-key{color:#f3c969}.news-manual{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:8px;font-size:11px;color:#c9a7ff;background:#2a2140}
+.news-admin{white-space:nowrap}.news-admin button{margin-right:6px}
+.news-form form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.news-form select{width:100%}
+@media (max-width:800px){.news-form form{grid-template-columns:1fr}}

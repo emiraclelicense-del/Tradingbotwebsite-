@@ -142,7 +142,7 @@ const TOOLS = [
   },
   {
     name: "news",
-    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, forecast, previous; no actual figures). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by hand), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -311,8 +311,11 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   }
   if (name === "news") {
     const imp = typeof a.impact === "string" ? a.impact.split(/[\s,]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase()) : [];
+    // actual / note / source exist once the News block of supabase-schema.sql ran again (manual news)
+    const probe = await pub.from("news_events").select("actual").limit(1);
+    const cols = probe.error ? "at,country,impact,title,forecast,previous,week_start" : "at,country,impact,title,actual,forecast,previous,note,source,week_start";
     const build = () => {
-      let q = pub.from("news_events").select("at,country,impact,title,forecast,previous,week_start");
+      let q = pub.from("news_events").select(cols);
       if (f) q = q.gte("at", f);
       if (t) q = q.lt("at", t);
       if (typeof a.currency === "string" && /^[a-z]{3}$/i.test(a.currency.trim())) q = q.eq("country", a.currency.trim().toUpperCase());

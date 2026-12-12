@@ -174,3 +174,14 @@ grant select on public.news_events to anon, authenticated;
 grant select, insert, update, delete on public.news_events to service_role;
 drop policy if exists "Anyone can view news" on public.news_events;
 create policy "Anyone can view news" on public.news_events for select using (true);
+-- News for gold: news added by hand by the admin (source 'manual'), and the actual figure / a note on any row
+alter table public.news_events add column if not exists source text not null default 'feed';   -- feed = the calendar, manual = added on the page
+alter table public.news_events add column if not exists actual text not null default '';
+alter table public.news_events add column if not exists note text not null default '';
+grant select, insert, update, delete on public.news_events to authenticated;
+drop policy if exists "Signed-in users can add news" on public.news_events;
+create policy "Signed-in users can add news" on public.news_events for insert to authenticated with check (true);
+drop policy if exists "Signed-in users can update news" on public.news_events;
+create policy "Signed-in users can update news" on public.news_events for update to authenticated using (true) with check (true);
+drop policy if exists "Signed-in users can delete news" on public.news_events;
+create policy "Signed-in users can delete news" on public.news_events for delete to authenticated using (true);

@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
+import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, type DayMode as GDay } from "../../golden-demos/engine";
+import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 
 // MCP connector (Model Context Protocol, Streamable HTTP, stateless JSON): lets Claude read this site's data.
 // READ-ONLY: M1 candles, the Pine script trades (tv_trades: Golden Bounce / Break / Rebound / Reclaim ...) and the EA trades.
@@ -8,6 +10,7 @@ import { timingSafeEqual } from "node:crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const PROTOCOL = "2025-06-18";
 const PLAYS: Record<string, string[]> = {
@@ -97,6 +100,46 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "golden_demos",
+    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the notes, and optionally the trade rows with their labels. Filters like the page; times UTC, days are Pakistan days.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        strategy: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
+        source: { type: "string", description: "script (default: the TradingView script, with the rules) or demo (the MT5 demo account EA)" },
+        days: { type: "string", description: "all (default), today, yesterday, 7, 14, month, lastmonth or since (2 Nov); or give from / to" },
+        from: { type: "string", description: "First Pakistan date YYYY-MM-DD (date range)" },
+        to: { type: "string", description: "Last Pakistan date YYYY-MM-DD (date range)" },
+        tf: { type: "string", description: "Charts in minutes, comma list, e.g. '5,10,15' (default all)" },
+        session: { type: "string", description: "all (default), asian, london or newyork" },
+        side: { type: "string", description: "all (default), buy or sell" },
+        result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open" },
+        rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
+      },
+    },
+  },
+  {
+    name: "history_page",
+    description: "A TradingView history page with the SAME numbers the page shows: Touch & Go (/tv-history, default), Golden Gate (/gate-history), Bounce Back, Bounce Schedule or Flux. Summary boxes (trades, Target, BE after TP, Worked then SL, Fail, win rate, total P/L with the lots per chart, live / demo account P/L, average max move) and optionally the trade rows. Filters like the page; days are Pakistan days.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: { type: "string", description: "touch_and_go (default), golden_gate, bounce_back, bounce_schedule or flux" },
+        days: { type: "string", description: "all (default, last 400 days), today, yesterday, 7, 14, month or lastmonth; or give from / to" },
+        from: { type: "string", description: "First Pakistan date YYYY-MM-DD (date range)" },
+        to: { type: "string", description: "Last Pakistan date YYYY-MM-DD (date range)" },
+        symbol: { type: "string", description: "e.g. XAUUSD (default all)" },
+        tf: { type: "string", description: "Charts in minutes, comma list, e.g. '5,10' (default all)" },
+        session: { type: "string", description: "all (default), asian, london, newyork (pause: Bounce Schedule / Golden Gate)" },
+        market: { type: "string", description: "all (default), bullish, bearish or ranging" },
+        result: { type: "string", description: "all (default), target, be, sl or closed" },
+        trend: { type: "string", description: "all (default), with or against" },
+        pot: { type: "string", description: "all (default), P1, P2, P3 or P4 (Bounce pages)" },
+        rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
+      },
+    },
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -119,6 +162,80 @@ async function paged(build: () => any, limit: number) {
   return { rows: more ? rows.slice(0, limit) : rows, more };
 }
 const note = (more: boolean) => (more ? { more: true, note: "limit reached: more rows exist - ask again with a later 'from' (or earlier 'to') or a higher limit" } : { more: false });
+
+// the page tools: numbers rounded to the cent like the page, filters checked against the page's own choices
+const r2 = (v: unknown): unknown => (typeof v === "number" ? (Number.isFinite(v) ? Math.round(v * 100) / 100 : null) : Array.isArray(v) ? v.map(r2)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, r2(x)])) : v);
+const pick = <T extends string>(v: unknown, ok: readonly T[], def: T): T => {
+  if (v == null || v === "") return def;
+  const s = String(v).trim().toLowerCase().replace(/[\s_-]/g, ""), hit = ok.find((o) => o.toLowerCase().replace(/[\s_-]/g, "") === s);
+  if (!hit) throw new Error(`unknown value '${String(v)}': use ${ok.join(", ")}`);
+  return hit;
+};
+const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : "");
+const tfList = (v: unknown) => (typeof v === "string" && v.trim() && v.trim().toLowerCase() !== "all" ? v.split(/[\s,]+/).filter(Boolean).map((x) => { const m = /^([mh])?(\d+)$/i.exec(x); if (!m) throw new Error(`unknown chart '${x}'`); return String(m[1]?.toLowerCase() === "h" ? Number(m[2]) * 60 : Number(m[2])); }) : []);
+const rowsWanted = (v: unknown) => lim(v ?? 0, 0, 3000);
+const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux", "Touch & Go History (/tv-history)"], golden_gate: ["bgate", "Golden Gate History (/gate-history)"], bounce_back: ["bounce", "Bounce Back History (/bounce-history)"], bounce_schedule: ["bsched", "Bounce Schedule History (/schedule-history)"], flux: ["flux", "Flux OB History"] };
+
+async function goldenTool(pub: Db, a: Record<string, unknown>) {
+  const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
+  const demo = pick(a.source, ["script", "demo"] as const, "script") === "demo";
+  const dFrom = ymd(a.from), dTo = ymd(a.to);
+  const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "7", "14", "month", "lastmonth", "since"] as const, "all");
+  const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open"] as const, "all"), strat, demo, loading: false };
+  const data = await loadGolden(pub);
+  if (data.error) throw new Error(data.error);
+  const g = computeGolden(data, f);
+  const cards = GOLDEN_PLAYS.map((p, i) => {
+    const r = g.ruleStat(g.scriptRows(i)), d = g.statOf(g.demoRows(i));
+    return { strategy: p, script_with_rules: { trades: r.n, wins: r.wins, be: r.be, losses: r.losses, win_rate_pct: r.n ? Math.round((r.wins / r.n) * 100) : null, usd: r.usd, after_cost: r.cost, not_taken: r.notTaken,
+      strike: r.hasTargets ? r.strike : null, split: r.hasTargets ? r.split : null, guard: r.gN ? { trades: r.gN, guard: r.guard, run_same_trades: r.gRun } : null, at_lot_used: r.lotUsd, at_lot_used_after_cost: r.lotCost },
+      script_without_rules: { trades: r.rawN, usd: r.rawUsd, after_cost: r.rawCost }, demo_account: { trades: d.closed, open: d.open, wins: d.wins, usd: d.usd } };
+  });
+  const cell = (c: Record<string, unknown>) => ({ trades: c.closed ?? c.n, wins: c.wins, usd: c.usd, skipped: c.skipped });
+  const rowsN = rowsWanted(a.rows);
+  return {
+    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res },
+    note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
+    cards,
+    totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
+    by_chart: g.tfTable.rows.map((x) => ({ chart: gTf(x.tf), ...Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(x.cells[k] as unknown as Record<string, unknown>)])) })),
+    by_chart_total: Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(g.tfTable.total[k] as unknown as Record<string, unknown>)])),
+    rules: demo ? [] : g.rulesTable.map((r) => ({ rule: r.rule, this_week: { week_of: g.thisWeek, trades: r.wkN, usd: r.wkUsd }, all_time: { trades: r.n, usd: r.usd } })),
+    by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn } })),
+    by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd } })),
+    win_rate_groups: Object.fromEntries(g.lab.groups),
+    notes: data.hidden,
+    rows_total: g.shown.length,
+    rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
+      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, label: g.labelOf(r), key: r.tk ?? r.key })),
+  };
+}
+
+async function historyTool(pub: Db, a: Record<string, unknown>) {
+  const pg = pick(a.page, Object.keys(HISTORY_PAGES) as (keyof typeof HISTORY_PAGES)[], "touch_and_go"), [source, title] = HISTORY_PAGES[pg];
+  const dFrom = ymd(a.from), dTo = ymd(a.to);
+  const days: TDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "7", "14", "month", "lastmonth"] as const, "all");
+  const f = { symbol: typeof a.symbol === "string" && a.symbol.trim() && a.symbol.trim().toLowerCase() !== "all" ? a.symbol.trim().toUpperCase() : "all", tf: tfList(a.tf), days, dFrom, dTo,
+    session: pick(a.session, ["all", "asian", "london", "newyork", "pause"] as const, "all"), market: pick(a.market, ["all", "bullish", "bearish", "ranging"] as const, "all"),
+    res: pick(a.result, ["all", "target", "be", "sl", "closed"] as const, "all"), trendF: pick(a.trend, ["all", "with", "against"] as const, "all"), pot: pick(a.pot, ["all", "P1", "P2", "P3", "P4"] as const, "all") };
+  const d = await loadTv(pub, source);
+  if (d.error) throw new Error(d.error);
+  const [shown, blocked] = filterTv(d.trades, [], f, source);
+  const s = tvStats(shown, d.live), rowsN = rowsWanted(a.rows);
+  return {
+    page: title, filters: { ...f, tf: f.tf.length ? f.tf.map(tTf) : "all" },
+    summary: { trades: shown.length, target: s.count("target"), be_after_tp: s.count("be"), worked_then_sl: s.count("worked"), fail_sl: s.count("fail"), closed_0245: s.count("closed"),
+      win_rate_pct: shown.length ? Math.round((s.wins / shown.length) * 100) : null, total_pl_usd: shown.length ? s.totalPl : null,
+      account_pl: source === "flux" ? null : { trades: s.liveShown.length, usd: s.liveShown.length ? s.liveTotal : null, note: "MT5 trades of the last 33 days matched to these order blocks" },
+      avg_max_move_wins_pips: s.avgRun, not_traded_order_blocks: blocked.length },
+    rows_total: shown.length,
+    rows: shown.slice(0, rowsN).map((t) => ({ closed: t.closedAt, opened: t.openedAt ?? null, symbol: t.symbol, chart: tTf(t.tf), side: t.side, result: RESULT_LABELS[t.result], pl_usd: s.moneyOf.get(t.key)?.pl ?? null,
+      entries: t.limits.join(", "), filled: t.filled, stop_loss: t.stopLoss, take_profit: t.takeProfit, market: t.market, trend: t.trend, adx: t.adx, pot: t.pot ?? null, reason: t.reason,
+      account: s.liveOf(t).map((l) => ({ account: l.account, result: l.result, pips: l.pips, usd: l.usd })), key: t.key })),
+  };
+}
 
 // pub = the publishable (anon) key: trade_results / research_strategies are public tables whose grants cover anon, not the service role
 async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown>) {
@@ -177,6 +294,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 100, 500));
     return { count: rows.length, ...note(more), strategies: rows };
   }
+  if (name === "golden_demos") return r2(await goldenTool(pub, a));
+  if (name === "history_page") return r2(await historyTool(pub, a));
   throw new Error(`unknown tool: ${name}`);
 }
 
@@ -190,7 +309,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation). Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) and of the history pages such as Touch & Go (history_page) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

@@ -346,7 +346,7 @@ export default function Home() {
     {showForm && <section className="form-card"><div><p className="eyebrow">{editing ? "EDIT ENTRY" : "NEW ENTRY"}</p><h2>{editing ? "Edit daily trade result" : "Add daily trade result"}</h2></div>
       <form key={editing?.id ?? "new"} onSubmit={addResult}>
         <label>Date<input name="date" type="date" defaultValue={editing?.date ?? yesterdayDate()} required /></label>
-        <label>Bot Name<input name="botName" defaultValue={editing?.botName} placeholder="e.g. EmircaleX Gold" required /></label>
+        <label>Bot Name<input name="botName" defaultValue={editing?.botName} placeholder="e.g. eMiracle Gold" required /></label>
         <label>Opening Balance<input name="opening" type="number" value={balances.opening} onChange={(event) => setBalances((current) => ({ ...current, opening: event.target.value }))} min="0" step="0.01" placeholder="0.00" required /></label>
         <label>Closing Balance<input name="closing" type="number" value={balances.closing} onChange={(event) => setBalances((current) => ({ ...current, closing: event.target.value }))} min="0" step="0.01" placeholder="0.00" required /></label>
         <label>Trades Summary<input name="trades" defaultValue={editing?.trades} placeholder="e.g. 2 Trades (1 TP, 1 BE)" /></label>

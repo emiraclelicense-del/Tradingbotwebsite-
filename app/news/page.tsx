@@ -282,9 +282,9 @@ export default function NewsPage() {
             {evs.map((e) => { const ms = Date.parse(e.at), past = ms <= now, key = isKey(e);
               return <tr key={e.id} className={`${past ? "news-past" : ""}${e.impact === "High" ? " news-high" : ""}`}><td><b>{timeOf(zone, e.at)}</b></td><td>{timeOf(zone === "ny" ? "pkt" : "ny", e.at)}</td>
                 <td><b>{e.country === "ALL" ? "Global" : e.country}</b></td><td><span className={`pill ${tone(e.impact)}`}>{e.impact || "—"}</span></td>
-                <td>{key && <span className="news-key" title="Key release for gold">★ </span>}{e.title}{e.source === "manual" && <span className="news-manual">added by hand</span>}{e.note && <span className="entry-sub">{e.note}</span>}</td>
-                <td><b>{e.actual || "—"}</b></td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
-                <td className="news-when">{past ? "released" : until(ms - now)}</td>
+                <td className="news-event"><span className="news-title">{key && <span className="news-key" title="Key release for gold">★ </span>}{e.title}{e.source === "manual" && <span className="news-manual">added by hand</span>}</span>{e.note && <span className="news-note">{e.note}</span>}</td>
+                <td className="news-actual"><b>{e.actual || "—"}</b></td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
+                <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>
                 {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>
       <p className="news-source">Source: ForexFactory economic calendar (weekly feed, no actual figures; older weeks and actual figures from imported calendar files) and the news added by hand. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>

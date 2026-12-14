@@ -167,8 +167,6 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-stats{grid-template-columns:2fr 1fr 1fr}.news-stats strong{font-size:20px}
 .news-search{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #2a3a40;background:#0f171b;color:inherit;font:inherit}
 .news-table .news-day td{background:#132026;color:#f3c969;font-weight:700;letter-spacing:.02em}
-.news-table .news-past td{opacity:.55}.news-table .news-high td:nth-child(5){font-weight:700}
-.news-table .news-when{white-space:nowrap;color:#aebcb8;font-size:13px}
 .news-source{margin:12px 4px 0;color:#8a9a96;font-size:13px}
 @media (max-width:800px){.news-stats{grid-template-columns:1fr}}
 .news-key{color:#f3c969}.news-manual{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:8px;font-size:11px;color:#c9a7ff;background:#2a2140}
@@ -176,3 +174,21 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-form form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.news-form select{width:100%}
 @media (max-width:800px){.news-form form{grid-template-columns:1fr}}
 .news-import{cursor:pointer;margin-right:10px;display:inline-flex;align-items:center}.news-info{border-color:#2f6b55;color:#9fe8c8}
+/* News table: readable text (released rows stay bright, the note on its own line) */
+.news-table th{color:#cfdcd8;font-size:12px}
+.news-table td{padding:12px 16px;font-size:14px;color:#e6efec;vertical-align:top}
+.news-table td:first-child{font-weight:800;color:#ffffff}
+.news-table td:nth-child(2){color:#c3d1cd;font-weight:600}
+.news-table td:nth-child(3){font-weight:800;color:#ffffff}
+.news-table .news-day td{background:#16262d;color:#f3c969;font-size:14px;font-weight:800;letter-spacing:.02em;padding:10px 16px}
+.news-table .news-event{white-space:normal;min-width:280px;max-width:520px}
+.news-table .news-title{display:block;color:#f4faf8;font-weight:600;line-height:1.35}
+.news-table .news-high .news-title{font-weight:800;color:#ffffff}
+.news-table .news-note{display:block;margin-top:5px;color:#a9bab5;font-size:12.5px;line-height:1.4;font-weight:400}
+.news-table .news-actual b{color:#ffffff;font-size:15px;font-weight:800}
+.news-table td:nth-child(7),.news-table td:nth-child(8){color:#d4e0dc;font-weight:600}
+.news-table .news-past td{background:transparent}
+.news-table .news-when{white-space:nowrap;font-size:12.5px}
+.news-table .news-done{color:#8fa29d}.news-table .news-soon{color:#70f1bb;font-weight:700}
+.news-table .pill{font-size:12px;font-weight:700}
+.news-table tbody tr:not(.news-day):hover td{background:#132127}

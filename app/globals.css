@@ -197,3 +197,4 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .gs-lots input{width:90px;padding:8px 10px;border-radius:8px;border:1px solid #344249;background:#0b1014;color:#edf5f3;font:inherit}
 .gs-table td{color:#e6efec;font-size:13.5px}.gs-table .gs-gg td{background:#132026}.gs-table .gs-conf td:first-child b{color:#70f1bb}
 .gs-table .gs-zone{font:12px 'DM Mono',monospace;color:#c3d1cd}.gs-tabs{margin:0 0 14px}.gs-conf-pill{margin-right:4px}
+.gs-table .entry-sub{display:block;margin-top:3px;font-size:12px;font-weight:400;color:#9fb0ab;white-space:nowrap}

@@ -251,7 +251,7 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
       const cur = String(r.virtual_info ?? ""), orig = ORIG_V[String(r.key)];
       const p = (orig ?? cur).split("|");
       return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
-        v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), brkU: num(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29]), exitU: num(p[29]), t1x: unixUtc(p[34]), ...flowPulse(String(r.key), String(r.side), p), fed: fedMark(num(p[0])), nowWhy: orig ? cur.split("|")[10] ?? "" : "" };
+        v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), brkU: num(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29] || cur.split("|")[29]), exitU: num(p[29] || cur.split("|")[29]), t1x: unixUtc(p[34]), ...flowPulse(String(r.key), String(r.side), p), fed: fedMark(num(p[0])), nowWhy: orig ? cur.split("|")[10] ?? "" : "" };
     };
     const brRows: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {

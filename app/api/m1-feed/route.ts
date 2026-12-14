@@ -6,6 +6,8 @@ import { timingSafeEqual } from "node:crypto";
 // every minute (the candle that just closed) and, when the alert starts, the older candles of the chart (one hour per minute).
 // TradingView webhooks cannot send headers, so the token is in the body: it must equal the Vercel env M1_FEED_TOKEN
 // (or EA_LOG_TOKEN when M1_FEED_TOKEN is not set). Rows are upserted by (symbol, t), so a candle sent twice is stored once.
+// Back-fill (15 Dec 2026): "source" = "oanda-export" (TradingView OANDA chart exports) or "kaiser-file" (Kaiser's 1-minute file)
+// marks older candles loaded by hand; those never overwrite a candle already stored (the live feed stays as it came).
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +31,10 @@ export async function POST(request: Request) {
   const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
   if (!symbol || typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
 
+  const SOURCES = ["tv", "oanda-export", "kaiser-file"];
+  const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;
+  if (!source) return Response.json({ error: `source must be one of ${SOURCES.join(", ")}` }, { status: 400 });
+
   const now = Date.now();
   const rows = [];
   for (const item of body.c.split(";")) {
@@ -36,13 +42,14 @@ export async function POST(request: Request) {
     const t = n(p[0]), o = n(p[1]), h = n(p[2]), l = n(p[3]), c = n(p[4]);
     // a whole minute, not in the future, prices that make a candle
     if (t === null || t % 60 !== 0 || t * 1000 > now + 120000 || o === null || h === null || l === null || c === null || h < l) continue;
-    rows.push({ symbol, t: new Date(t * 1000).toISOString(), o, h, l, c, v: n(p[5]), source: "tv" });
+    rows.push({ symbol, t: new Date(t * 1000).toISOString(), o, h, l, c, v: n(p[5]), source });
   }
   if (!rows.length) return Response.json({ ok: true, stored: 0 });
   if (rows.length > 500) return Response.json({ error: "too many candles in one call" }, { status: 400 });
 
   const db = createClient(url, key, { auth: { persistSession: false } });
-  const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t" });
+  // the live feed refreshes a candle; a back-fill only adds the minutes not stored yet
+  const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ ok: true, stored: rows.length });
 }

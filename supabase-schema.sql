@@ -185,3 +185,17 @@ drop policy if exists "Signed-in users can update news" on public.news_events;
 create policy "Signed-in users can update news" on public.news_events for update to authenticated using (true) with check (true);
 drop policy if exists "Signed-in users can delete news" on public.news_events;
 create policy "Signed-in users can delete news" on public.news_events for delete to authenticated using (true);
+
+-- ===== Part K readings (Golden Gate / Golden Signals): the 15-minute trend, H4 Supertrend, clear-trend and EMA cell of each Golden row after kmove.json,
+-- worked out on the site from m1_candles. Filled by /api/tv-sync. Run this block in the Supabase SQL Editor; safe to run again =====
+create table if not exists public.k_readings (
+  key text primary key,                      -- the tv_trades key without "XAUUSD|"
+  v text not null default '',                -- JSON [t15, s4, pos, cell, clear, kdir]; '' = not enough 1-minute data yet (tried again after an hour)
+  entry timestamptz,                         -- the entry minute the reading is taken at
+  computed_at timestamptz not null default now()
+);
+alter table public.k_readings enable row level security;
+grant select on public.k_readings to anon, authenticated;
+grant select, insert, update on public.k_readings to service_role;
+drop policy if exists "Anyone can view k readings" on public.k_readings;
+create policy "Anyone can view k readings" on public.k_readings for select using (true);

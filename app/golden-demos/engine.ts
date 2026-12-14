@@ -282,6 +282,15 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
       bNo1 + kNo1 ? `${bNo1 + kNo1} results are not counted yet (Bounce ${bNo1}, Break ${kNo1}): no 1-minute candles to recalculate them.` : "",
       kOld + bOld ? `${kOld + bOld} results of old script versions or of a chart the play does not use are left out (Break ${kOld}, Bounce ${bOld}).` : "",
     ].filter(Boolean));
+    // Part K readings of the rows after kmove.json, read on the site (k_readings, filled by /api/tv-sync)
+    try {
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from("k_readings").select("key, v").neq("v", "").order("key").range(from, from + 999);
+        if (error || !data) break;
+        for (const x of data as { key: string; v: string }[]) if (!(x.key in KM)) { try { KM[x.key] = JSON.parse(x.v); } catch { /* skip a bad row */ } }
+        if (data.length < 1000) break;
+      }
+    } catch { /* no readings table yet */ }
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
     return { script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, error: errors[0] ?? "" };
 }

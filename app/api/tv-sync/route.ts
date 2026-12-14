@@ -1,3 +1,4 @@
+import { fillK } from "../../golden-demos/kfill";
 import { createClient } from "@supabase/supabase-js";
 
 // Webhook bridge -> tv_trades (TradingView History tab).
@@ -19,6 +20,7 @@ import { createClient } from "@supabase/supabase-js";
 // Called by the TradingView History page on load and once a day by the Vercel cron. Safe to call any time.
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; reason?: string | null; er20?: number | null; range_ratio?: number | null; gate_info?: string | null; virtual_info?: string | null; from_history: boolean };
@@ -283,7 +285,10 @@ async function sync() {
     }
     if (error) return Response.json({ error: error.message }, { status: 500 });
   }
-  return Response.json({ ok: true, trades: list.length - skipped, ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
+  // the Part K readings of the new Golden rows from the site's 1-minute candles (never fails the sync)
+  let k: Record<string, unknown>;
+  try { k = await fillK(db); } catch (e) { k = { error: e instanceof Error ? e.message : String(e) }; }
+  return Response.json({ ok: true, trades: list.length - skipped, k, ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }
 
 export const GET = sync;

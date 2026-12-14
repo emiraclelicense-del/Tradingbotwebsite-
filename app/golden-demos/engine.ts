@@ -291,6 +291,14 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
         if (data.length < 1000) break;
       }
     } catch { /* no readings table yet */ }
+    // and the readings worked out now by /api/k-readings (no table needed); on the server (MCP) through the site's own address
+    try {
+      const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+      if (typeof window !== "undefined" || host) {
+        const res = await fetch(`${host}/api/k-readings`);
+        if (res.ok) { const j = await res.json() as { v?: Record<string, (number | string)[]> }; for (const [k, v] of Object.entries(j.v ?? {})) if (!(k in KM)) KM[k] = v; }
+      }
+    } catch { /* readings not available now */ }
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
     return { script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, error: errors[0] ?? "" };
 }

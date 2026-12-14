@@ -54,6 +54,13 @@ export default function GoldenSignalsPage() {
     ...LISTS.slice(3).map((l) => [l, rep.lists[l].fig] as [string, Figures]),
     ["Golden Gate itself (one lot)", rep.gg.oneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed],
   ] : [];
+  // one line under each list name in the week-by-week table: which plays and charts it holds
+  const listNote = (name: string) => name === "Golden Signals Top" ? "Bounce M10+ · Rebound M15+ · on M20+ or with a double"
+    : name === "Golden Signals Core" ? "Bounce M10+ · Rebound M15+"
+    : name === "Golden Signals Wide" ? "Bounce M5+ · Rebound M15+"
+    : name.startsWith("Golden Signals Wide, tier lot") ? "The Wide signals at the lot of their tier (Top / Core / Wide)"
+    : name.startsWith("Confirmed ") ? `${name.slice(10)} signals with a double, no ${name.slice(10)} signal open`
+    : name.startsWith("Golden Gate itself") ? "All four plays (Bounce, Break, Rebound, Reclaim) · every chart" : "";
   const weeks = rep ? [...new Set(summary.flatMap(([, f]) => f?.weeks.list.map((w) => w.week) ?? []))].sort() : [];
 
   async function exportExcel() {
@@ -122,10 +129,10 @@ export default function GoldenSignalsPage() {
       <p className="news-source">A day runs 22:00–22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday). Deepest drop = the largest fall of the running total of closed results from an earlier high, in the order the trades were opened. Floating drawdown (open trades) is not on the website yet: the script&apos;s own figure from ticks is the exact one.</p>
     </section>
 
-    {rep && (() => { const miss = rep.signals.filter((x) => x.double && x.exitGuess).length; return miss > 0 && <p className="notice">Confirmed groups are not exact yet: {miss} signals with a double have no exit time in the stored script data, so for them the daily close (16:45 New York, the latest a trade can close) counts as the exit. They become exact when the scripts re-send their history with the exit times (Golden RR Feed v1.32, Golden Bounce v1.42).</p>; })()}
+    {rep && (() => { const miss = rep.signals.filter((x) => x.double && x.exitGuess).length; return miss > 0 && <p className="notice">Confirmed groups are not exact yet: {miss} signals with a double have no exit time in the stored script data, so for them the daily close (16:45 New York, the latest a trade can close) counts as the exit. They become exact when the scripts re-send their history with the exit times (Golden Bounce v1.42, Golden Rebound v1.42).</p>; })()}
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">BY WEEK</p><h2>Signals and result, week by week</h2></div></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th>{weeks.map((w) => <th key={w}>Week of {shortDay(w)}</th>)}</tr></thead>
-        <tbody>{summary.map(([name, f]) => f && <tr key={name}><td><b>{name}</b></td>{weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return <td key={w} className={cls(o?.total)}>{o ? <><b>{o.n}</b> · {usd(o.total)}</> : "—"}</td>; })}</tr>)}</tbody></table></div>
+        <tbody>{summary.map(([name, f]) => f && <tr key={name}><td><b>{name}</b>{listNote(name) && <span className="entry-sub">{listNote(name)}</span>}</td>{weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return <td key={w} className={cls(o?.total)}>{o ? <><b>{o.n}</b> · {usd(o.total)}</> : "—"}</td>; })}</tr>)}</tbody></table></div>
     </section>}
 
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">SIGNALS</p><h2>{list === "Top" || list === "Core" || list === "Wide" ? `Golden Signals ${list}` : list}</h2></div><span>{rows.length} signals</span></div>

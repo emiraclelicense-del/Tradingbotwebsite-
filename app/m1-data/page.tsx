@@ -18,11 +18,14 @@ const utcText = (ms: number) => new Date(ms).toISOString().replace("T", " ").sli
 // minutes since midnight in New York (daylight saving handled by the browser)
 const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const nyMin = (ms: number) => { const [h, m] = NY.format(ms).split(":").map(Number); return h * 60 + m; };
+// the symbols the M1 Feed alerts send (TradingView chart names): these always, plus every symbol found in m1_candles
+const SYMBOLS = ["XAUUSD", "EURUSD", "BTCUSD", "USOIL", "VIX", "US10Y"];
 const MAX_DAYS = 31;
 const PAGE = 120;
 
 export default function M1DataPage() {
   const [symbol, setSymbol] = useState("XAUUSD");
+  const [symbols, setSymbols] = useState<string[]>(SYMBOLS);
   const [dFrom, setDFrom] = useState(pktToday());
   const [dTo, setDTo] = useState(pktToday());
   const [rows, setRows] = useState<Candle[]>([]);
@@ -35,6 +38,24 @@ export default function M1DataPage() {
   const lastKey = useRef("");
   const live = dTo >= pktToday();
   useEffect(() => { if (!live) return; const id = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(id); }, [live]);
+
+  // every symbol stored: walk the (symbol, t) key one symbol at a time (one small query per symbol)
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      const found: string[] = [];
+      for (let last = ""; found.length < 50; ) {
+        let q = supabase.from("m1_candles").select("symbol").order("symbol").limit(1);
+        if (last) q = q.gt("symbol", last);
+        const { data, error } = await q;
+        if (stop || error || !data?.length) break;
+        last = (data[0] as { symbol: string }).symbol;
+        found.push(last);
+      }
+      if (!stop) setSymbols([...SYMBOLS, ...found.filter((x) => !SYMBOLS.includes(x)).sort()]);
+    })();
+    return () => { stop = true; };
+  }, []);
 
   const quick = (back: number, len: number) => { const end = addDays(pktToday(), -back); setDTo(end); setDFrom(addDays(end, -(len - 1))); };
 
@@ -97,11 +118,12 @@ export default function M1DataPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">RAW DATA · TRADINGVIEW</p><h1>M1 <span>Data</span></h1>
-      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent live by the M1 Feed alert (each candle the minute it closes). Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold has no candles in its daily break 17:00-18:00 New York (03:00 to about 04:04 PKT) and at the weekend; those are not counted as gaps.</p></div></section>
+      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent live by the M1 Feed alert (each candle the minute it closes). Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold and oil have no candles in their daily break 17:00-18:00 New York (03:00 to about 04:04 PKT), forex and gold none at the weekend, VIX and US10Y only in their market hours; those are not counted as gaps. Bitcoin trades all week.</p></div></section>
 
     <section className="history-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Symbol</legend><div className="time-filter-buttons">
-        <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase().trim())} aria-label="Symbol" size={10} />
+        {symbols.map((x) => <button key={x} type="button" className={symbol === x ? "active" : ""} aria-pressed={symbol === x} onClick={() => setSymbol(x)}>{x}</button>)}
+        <span className="tv-dates"><label>Other <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase().trim())} aria-label="Symbol" size={10} /></label></span>
       </div></fieldset>
       <fieldset className="time-filter"><legend>Days (Pakistan time)</legend><div className="time-filter-buttons">
         <button type="button" onClick={() => quick(0, 1)}>Today</button>

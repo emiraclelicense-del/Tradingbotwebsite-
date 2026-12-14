@@ -1,0 +1,137 @@
+// Golden Signals (Kaiser's developer note v9 of 12 Dec 2026): a record beside the Golden Gate demo script - nothing in the
+// script's own trading changes. Built from the same rows as the Golden Gate Updated page (app/golden-demos/engine.ts).
+//
+// - Only Bounce (moving-day Bounces included) and Rebound trades the script really took with every rule and the five switches
+//   of 11 Dec (rl.inS: the clear-15-minute-trend skip of 12 Dec is ignored here). One lot, the script's own exit, after $17.
+// - Every time comparison on times cut to the minute (as the export shows them).
+// - Block: same play and side, a trade joins when it comes 5 minutes or less after the block's last trade. One signal a block
+//   per list: its first qualifying trade (same minute: the higher chart first). Signal hours 00:00-12:59 UTC.
+// - Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double.
+// - Double: 1 to 14 minutes before the signal, another block on the same side had a Core-qualifying trade (signal hours).
+// - Confirmed (each list on its own): a signal with a double (Top: on M20+ with a double) while no signal with the same label
+//   is still open (open = entry minute until the exit minute; closed in the same minute or earlier no longer blocks).
+// - Wide tier lot: Top 2, Core 1, Wide only 0.5 (settings).
+
+import { COST, type Row } from "../golden-demos/engine";
+
+export type ListName = "Top" | "Core" | "Wide" | "Confirmed Top" | "Confirmed Core" | "Confirmed Wide";
+export const LISTS: ListName[] = ["Top", "Core", "Wide", "Confirmed Top", "Confirmed Core", "Confirmed Wide"];
+export const TIER_LOTS_DEFAULT = { top: 2, core: 1, wide: 0.5 };
+
+export type Trade = {
+  key: string; zone: string; play: "Bounce" | "Rebound"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
+  exitIso: string; exitMin: number;   // Infinity while open
+  entry: string; pl: number | null;  // one lot, before cost
+  block: number; hours: boolean;     // in the signal hours
+};
+export type Signal = Trade & {
+  net: number | null;                // one lot after cost
+  double: boolean; wide: boolean; core: boolean; top: boolean;
+  tier: "Top" | "Core" | "Wide"; tierLot: number; tierNet: number | null;
+  confirmed: { Top: boolean; Core: boolean; Wide: boolean };
+};
+
+const cutMin = (iso: string) => Math.floor(Date.parse(iso) / 60000);
+const coreOk = (t: Trade) => t.hours && (t.play === "Bounce" ? t.tf >= 10 : t.tf >= 15);
+const wideOk = (t: Trade) => t.hours && (t.play === "Bounce" ? t.tf >= 5 : t.tf >= 15);
+const zoneOf = (key: string) => key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-");
+// time order: the minute, then the higher chart first
+const byTime = (a: Trade, b: Trade) => a.min - b.min || b.tf - a.tf || a.key.localeCompare(b.key);
+
+// rows = the Bounce (play 0) and Rebound (play 2) rows of the Golden Gate Updated engine
+export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT) {
+  const trades: Trade[] = [];
+  for (const r of rows) {
+    if ((r.play !== 0 && r.play !== 2) || !r.rl || !r.rl.inS || !Number.isFinite(Date.parse(r.rl.t0))) continue;
+    const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "";
+    const min = cutMin(r.rl.t0), h = new Date(min * 60000).getUTCHours();
+    trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
+      t0: new Date(min * 60000).toISOString(), min, exitIso, exitMin: exitIso && Number.isFinite(Date.parse(exitIso)) ? cutMin(exitIso) : Infinity,
+      entry: r.entry, pl: r.rl.pl, block: -1, hours: h < 13 });
+  }
+  trades.sort(byTime);
+  // blocks: per play and side, 5 minutes or less after the block's last trade
+  let nb = 0;
+  const last = new Map<string, { block: number; min: number }>();
+  for (const t of trades) {
+    const k = `${t.play}|${t.side}`, o = last.get(k);
+    if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); }
+  }
+  // the Core-qualifying trades by side (for the double)
+  const coreBySide: Record<string, Trade[]> = { buy: [], sell: [] };
+  for (const t of trades) if (coreOk(t)) coreBySide[t.side].push(t);
+  const hasDouble = (t: Trade) => coreBySide[t.side].some((q) => q.block !== t.block && q.min >= t.min - 14 && q.min <= t.min - 1);
+  // one signal a block for each list
+  const firstOf = (ok: (t: Trade) => boolean) => { const seen = new Set<number>(), out = new Set<Trade>(); for (const t of trades) if (ok(t) && !seen.has(t.block)) { seen.add(t.block); out.add(t); } return out; };
+  const wideSet = firstOf(wideOk), coreSet = firstOf(coreOk);
+  const all = trades.filter((t) => wideSet.has(t) || coreSet.has(t));
+  const signals: Signal[] = all.map((t) => {
+    const double = hasDouble(t), core = coreSet.has(t), top = core && (t.tf >= 20 || double);
+    // the tier of the trade itself at the moment it fires (for the Wide tier lot)
+    const tier: Signal["tier"] = coreOk(t) && (t.tf >= 20 || double) ? "Top" : coreOk(t) ? "Core" : "Wide";
+    const tierLot = tier === "Top" ? lots.top : tier === "Core" ? lots.core : lots.wide;
+    const net = t.pl == null ? null : t.pl - COST;
+    return { ...t, net, double, wide: wideSet.has(t), core, top, tier, tierLot, tierNet: net == null ? null : net * tierLot, confirmed: { Top: false, Core: false, Wide: false } };
+  });
+  // the confirmed label, one at a time in each group
+  for (const [g, inList, may] of [["Top", (s: Signal) => s.top, (s: Signal) => s.tf >= 20 && s.double], ["Core", (s: Signal) => s.core, (s: Signal) => s.double], ["Wide", (s: Signal) => s.wide, (s: Signal) => s.double]] as const) {
+    let openUntil = -Infinity;
+    for (const s of signals) {
+      if (!inList(s) || !may(s)) continue;
+      if (s.min < openUntil) continue;   // a labelled signal still open (closed in the same minute or earlier: no longer blocks)
+      s.confirmed[g] = true; openUntil = s.exitMin;
+    }
+  }
+  return { trades, signals };
+}
+
+export const listOf = (signals: Signal[], name: ListName) => signals.filter((s) =>
+  name === "Top" ? s.top : name === "Core" ? s.core : name === "Wide" ? s.wide : name === "Confirmed Top" ? s.confirmed.Top : name === "Confirmed Core" ? s.confirmed.Core : s.confirmed.Wide);
+
+// a trading day runs 22:00-22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday)
+export const dayOf = (min: number) => new Date(min * 60000 + 2 * 3600000).toISOString().slice(0, 10);
+export const weekOf = (min: number) => { const d = new Date(min * 60000 + 2 * 3600000); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+
+export type Figures = {
+  n: number; wins: number; losses: number; winRate: number | null; total: number; open: number;
+  drop: { amount: number; from: string; to: string };
+  days: { withSignal: number; winning: number; losing: number; none: number; worst: [string, number] | null; best: [string, number] | null; mostInOneDay: number };
+  weeks: { n: number; losing: number; list: { week: string; n: number; total: number }[] };
+  perWeek: number; perDay: number; byPlay: { Bounce: number; Rebound: number };
+};
+// the figures of item 2 for one list; val = the result used (one lot after cost, or the tier lot); tradingDays / weeks of the period
+export function figures(xs: { min: number; play: string }[], val: (i: number) => number | null, period: { tradingDays: number; weeks: number }): Figures {
+  const idx = xs.map((_, i) => i).sort((a, b) => xs[a].min - xs[b].min);
+  let n = 0, wins = 0, losses = 0, total = 0, open = 0, run = 0, high = 0, highAt = "", drop = { amount: 0, from: "", to: "" };
+  const day = new Map<string, number>(), dayN = new Map<string, number>(), week = new Map<string, { n: number; total: number }>();
+  const byPlay = { Bounce: 0, Rebound: 0 };
+  for (const i of idx) {
+    const v = val(i), x = xs[i], when = new Date(x.min * 60000).toISOString();
+    byPlay[x.play as "Bounce" | "Rebound"] = (byPlay[x.play as "Bounce" | "Rebound"] ?? 0) + 1;
+    n++;
+    const d = dayOf(x.min), w = weekOf(x.min);
+    dayN.set(d, (dayN.get(d) ?? 0) + 1);
+    const wk = week.get(w) ?? { n: 0, total: 0 }; wk.n++;
+    if (v == null) { open++; week.set(w, wk); continue; }
+    if (v > 0) wins++; else losses++;
+    total += v; run += v; wk.total += v; week.set(w, wk);
+    day.set(d, (day.get(d) ?? 0) + v);
+    if (run > high) { high = run; highAt = when; }
+    if (high - run > drop.amount) drop = { amount: high - run, from: highAt || "start", to: when };
+  }
+  const dl = [...day.entries()];
+  const worst = dl.length ? dl.reduce((a, b) => (b[1] < a[1] ? b : a)) : null, best = dl.length ? dl.reduce((a, b) => (b[1] > a[1] ? b : a)) : null;
+  const wl = [...week.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([wkName, o]) => ({ week: wkName, ...o }));
+  const closedN = wins + losses;
+  return { n, wins, losses, winRate: closedN ? (wins / closedN) * 100 : null, total, open, drop: { ...drop, amount: -drop.amount },
+    days: { withSignal: dayN.size, winning: dl.filter(([, v]) => v > 0).length, losing: dl.filter(([, v]) => v < 0).length, none: Math.max(0, period.tradingDays - dayN.size), worst, best, mostInOneDay: Math.max(0, ...dayN.values()) },
+    weeks: { n: wl.length, losing: wl.filter((w) => w.total < 0).length, list: wl },
+    perWeek: period.weeks ? n / period.weeks : 0, perDay: period.tradingDays ? n / period.tradingDays : 0, byPlay };
+}
+
+// trading days (Mon-Fri, 22:00-22:00 UTC) and weeks in a period [fromMs, toMs)
+export function periodOf(fromMs: number, toMs: number) {
+  let tradingDays = 0;
+  for (let t = fromMs; t < toMs; t += 86400000) { const d = new Date(t + 2 * 3600000).getUTCDay(); if (d >= 1 && d <= 5) tradingDays++; }
+  return { tradingDays, weeks: tradingDays / 5 };
+}

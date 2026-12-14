@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, type DayMode as GDay } from "../../golden-demos/engine";
+import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
+import { LISTS } from "../../golden-signals/signals";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 
 // MCP connector (Model Context Protocol, Streamable HTTP, stateless JSON): lets Claude read this site's data.
@@ -152,6 +154,19 @@ const TOOLS = [
         impact: { type: "string", description: "Comma list, e.g. 'High' or 'High,Medium' (default all)" },
         search: { type: "string", description: "Text to find in the title, e.g. CPI" },
         limit: { type: "number", description: "Max rows, default 500, max 5000" },
+      },
+    },
+  },
+  {
+    name: "golden_signals",
+    description: "Golden Signals page (/golden-signals, Kaiser's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = Kaiser's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
+        to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
+        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core or Confirmed Wide" },
+        rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
       },
     },
   },
@@ -326,6 +341,21 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
     return { count: rows.length, ...note(more), events: rows };
   }
+  if (name === "golden_signals") {
+    const data = await loadGolden(pub);
+    if (data.error) throw new Error(data.error);
+    const fromMs = f ? Date.parse(f) : CHECK_FROM, toMs = t ? Date.parse(t) : CHECK_TO;
+    const rep = signalsReport(data, fromMs, toMs);
+    const fig = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ ...x, weeks: { ...x.weeks } });
+    const want = typeof a.list === "string" ? LISTS.find((l) => l.toLowerCase() === a.list!.toString().trim().toLowerCase()) : undefined;
+    const n = rowsWanted(a.rows);
+    return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
+      lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
+      doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
+      golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
+      rows: want ? rep.lists[want].signals.slice(0, n).map((x) => ({ time_utc: x.t0, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, exit_utc: x.exitIso, double: x.double,
+        tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet })) : [] });
+  }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "history_page") return r2(await historyTool(pub, a));
   throw new Error(`unknown tool: ${name}`);
@@ -341,7 +371,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

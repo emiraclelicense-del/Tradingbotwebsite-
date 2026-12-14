@@ -267,7 +267,7 @@ export default function NewsPage() {
         <button type="button" className={keyOnly ? "active" : ""} aria-pressed={keyOnly} onClick={() => setKeyOnly((x) => !x)} title="FOMC / Fed, NFP, CPI, PCE, PPI, GDP, Retail Sales, ISM, Jobless Claims ...">★ Key for gold only</button>
       </div></fieldset>
       <fieldset className="time-filter"><legend>Currency</legend><div className="time-filter-buttons">
-        {["all", ...currencies].map((v) => <button key={v} type="button" className={cur === v ? "active" : ""} aria-pressed={cur === v} onClick={() => setCur(v)}>{v === "all" ? "All" : v === "ALL" ? "Global" : v}</button>)}
+        {["all", ...currencies].map((v) => <button key={v} type="button" className={cur === v ? "active" : ""} aria-pressed={cur === v} onClick={() => setCur(v)}>{v === "all" ? "All" : v.toUpperCase() === "ALL" ? "Global" : v}</button>)}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Show times in</legend><div className="time-filter-buttons">
         {(["ny", "pkt"] as const).map((v) => <button key={v} type="button" className={zone === v ? "active" : ""} aria-pressed={zone === v} onClick={() => setZone(v)}>{v === "ny" ? "New York time" : "Pakistan time"}</button>)}
@@ -281,7 +281,7 @@ export default function NewsPage() {
           : days.map(([d, evs]) => <Fragment key={d}><tr className="news-day"><td colSpan={isAdmin ? 10 : 9}>{dayTitle(d)}</td></tr>
             {evs.map((e) => { const ms = Date.parse(e.at), past = ms <= now, key = isKey(e);
               return <tr key={e.id} className={`${past ? "news-past" : ""}${e.impact === "High" ? " news-high" : ""}`}><td><b>{timeOf(zone, e.at)}</b></td><td>{timeOf(zone === "ny" ? "pkt" : "ny", e.at)}</td>
-                <td><b>{e.country === "ALL" ? "Global" : e.country}</b></td><td><span className={`pill ${tone(e.impact)}`}>{e.impact || "—"}</span></td>
+                <td><b>{e.country.toUpperCase() === "ALL" ? "Global" : e.country}</b></td><td><span className={`pill ${tone(e.impact)}`}>{e.impact || "—"}</span></td>
                 <td className="news-event"><span className="news-title">{key && <span className="news-key" title="Key release for gold">★ </span>}{e.title}{e.source === "manual" && <span className="news-manual">added by hand</span>}</span>{e.note && <span className="news-note">{e.note}</span>}</td>
                 <td className="news-actual"><b>{e.actual || "—"}</b></td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
                 <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>

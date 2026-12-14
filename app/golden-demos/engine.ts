@@ -126,8 +126,8 @@ export function brGate(p: string[]) {
   const sa = t === -1 && a >= 25, sb = t === 1 && a >= 20 && a < 25 && !asia;
   return { ga: sa ? "1" : "0", gb: sb ? "1" : "0", gw: a < 20 ? "SKIP RANGING" : sa ? "SKIP DONT FIGHT IT" : t === 1 && a > 40 ? "SKIP OVEREXTENDED" : `P4 ${sb ? `NOT IN ${p[24]}` : "ASIA"}` };
 }
-// rl: the rules of one row. inR = taken with the rules, raw = really traded, pl = its result (or paper result), t0 = entry time
-export type RowRules = { inR: boolean; raw: boolean; pl: number | null; marks: Rule[]; t0: string; sk: number | null; sp: number | null; gd: number | null; k: KInfo | null };   // sk/sp/gd = Strike / Split / Guard (or paper)
+// rl: the rules of one row. inS = taken for the Golden Signals (the rules, but the clear-15-minute-trend skip ignored), inR = taken with the rules, raw = really traded, pl = its result (or paper result), t0 = entry time
+export type RowRules = { inS: boolean; inR: boolean; raw: boolean; pl: number | null; marks: Rule[]; t0: string; sk: number | null; sp: number | null; gd: number | null; k: KInfo | null };   // sk/sp/gd = Strike / Split / Guard (or paper)
 // the New York trading day (from 16:45 New York) of a time and the Monday of its week
 export const nyDayOf = (ms: number) => new Date(ms + 7.25 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 export const nyWeekOf = (day: string) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -339,7 +339,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   };
   const oldH = (x: RrRow) => (x.brkU == null || !Number.isFinite(Date.parse(x.trig)) ? null : Math.round((Date.parse(x.trig) - x.brkU * 1000) / 360000) / 10);
   const rlMake = (marks: (Rule | false)[], raw: boolean, inBase: boolean, pl: number | null, t0: string, ex: (number | null)[] = [], k: KInfo | null = null): RowRules => {
-    const m = marks.filter(Boolean) as Rule[]; return { marks: m, raw, pl, t0, inR: inBase && !m.some((r) => SKIP_RULES.has(r)), sk: pl == null ? null : ex[0] ?? null, sp: pl == null ? null : ex[1] ?? null, gd: pl == null ? null : ex[2] ?? null, k };
+    const m = marks.filter(Boolean) as Rule[]; return { marks: m, raw, pl, t0, inR: inBase && !m.some((r) => SKIP_RULES.has(r)), inS: inBase && !m.some((r) => SKIP_RULES.has(r) && r !== "Clear 15-minute trend"), sk: pl == null ? null : ex[0] ?? null, sp: pl == null ? null : ex[1] ?? null, gd: pl == null ? null : ex[2] ?? null, k };
   };
   const per = (p: Play) => { const t = lShown.filter((x) => x.play === p); const closed = t.filter((x) => x.result !== "open"); return { n: t.length, open: t.length - closed.length, wins: closed.filter((x) => (x.usd ?? 0) > 0).length, closed: closed.length, usd: sum(closed.map((x) => x.usd)) }; };
 

@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import SiteNav from "../site-nav";
+import { supabase } from "../supabase";
+import { EMPTY_GOLDEN, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
+import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
+import { LISTS, type Figures, type ListName, type Signal } from "./signals";
+
+// Golden Signals (Kaiser's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
+// nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
+
+type PeriodMode = "check" | "week" | "since" | "all" | "custom";
+const PERIODS: [PeriodMode, string][] = [["check", "Check period (1 Nov – 11 Dec)"], ["week", "This week"], ["since", "Since 1 Nov 22:00"], ["all", "All time"], ["custom", "Date range"]];
+const usd = (v: number | null | undefined) => (v == null ? "—" : `${v < 0 ? "-" : "+"}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`);
+const cls = (v: number | null | undefined) => (v == null ? "" : v > 0 ? "positive" : v < 0 ? "negative" : "");
+const utc = (iso: string) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") : iso || "—");
+const pkt = (iso: string) => new Date(Date.parse(iso) + 5 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+// this week = from the last Sunday 22:00 UTC
+const weekStart = () => { const d = new Date(Date.now() + 2 * 3600000); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.getTime() - 2 * 3600000; };
+
+export default function GoldenSignalsPage() {
+  const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState<PeriodMode>("check");
+  const [dFrom, setDFrom] = useState("2026-11-01");
+  const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lots, setLots] = useState({ top: 2, core: 1, wide: 0.5 });
+  const [list, setList] = useState<ListName>("Top");
+
+  useEffect(() => { document.body.dataset.theme = "dark"; }, []);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      const d = await loadGolden(supabase);
+      if (!alive) return;
+      if (d.error) setError(d.error);
+      setData(d); setLoading(false);
+    }
+    load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
+    return () => { alive = false; };
+  }, []);
+
+  const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
+    : [dFrom ? Date.parse(`${dFrom}T00:00:00Z`) - 2 * 3600000 : 0, dTo ? Date.parse(`${dTo}T00:00:00Z`) + 22 * 3600000 : Infinity];
+  const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots)), [data, loading, fromMs, toMs, lots]);
+  const rows: Signal[] = rep ? rep.lists[list].signals : [];
+
+  const summary: [string, Figures | undefined][] = rep ? [
+    ...LISTS.slice(0, 3).map((l) => [`Golden Signals ${l}`, rep.lists[l].fig] as [string, Figures]),
+    [`Golden Signals Wide, tier lot ${lots.top} / ${lots.core} / ${lots.wide}`, rep.wideTier],
+    ...LISTS.slice(3).map((l) => [l, rep.lists[l].fig] as [string, Figures]),
+    ["Golden Gate itself (one lot)", rep.gg.oneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed],
+  ] : [];
+  const weeks = rep ? [...new Set(summary.flatMap(([, f]) => f?.weeks.list.map((w) => w.week) ?? []))].sort() : [];
+
+  async function exportExcel() {
+    if (!rep) return;
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook(), r0 = (v: number | null) => (v == null ? "" : Math.round(v * 100) / 100);
+    const sum = wb.addWorksheet("Summary");
+    sum.columns = [{ width: 44 }, ...Array(14).fill({ width: 14 })];
+    sum.addRow([`Golden Signals · ${PERIODS.find(([v]) => v === mode)?.[1]}`, `${utc(new Date(fromMs).toISOString())} to ${Number.isFinite(toMs) ? utc(new Date(toMs).toISOString()) : "now"} UTC`, `${rep.period.tradingDays} trading days`]).font = { bold: true, size: 13 };
+    sum.addRow([]);
+    sum.addRow(["List", "Signals", "Wins", "Losses", "Win rate", "Total", "Deepest drop", "Drop from (UTC)", "Drop to (UTC)", "Losing days", "Days with a signal", "Worst day", "Best day", "Losing weeks", "A week / a day / most in a day"]).font = { bold: true };
+    for (const [name, f] of summary) if (f) sum.addRow([name, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), r0(f.drop.amount), utc(f.drop.from), utc(f.drop.to), f.days.losing, f.days.withSignal,
+      f.days.worst ? `${r0(f.days.worst[1])} (${f.days.worst[0]})` : "", f.days.best ? `${r0(f.days.best[1])} (${f.days.best[0]})` : "", `${f.weeks.losing} of ${f.weeks.n}`, `${f.perWeek.toFixed(1)} / ${f.perDay.toFixed(1)} / ${f.days.mostInOneDay}`]);
+    sum.addRow([]);
+    sum.addRow(["By week (signals / result)", ...weeks.map((w) => `Week of ${w}`)]).font = { bold: true };
+    for (const [name, f] of summary) if (f) sum.addRow([name, ...weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return o ? `${o.n} / ${r0(o.total)}` : ""; })]);
+    sum.addRow([]);
+    sum.addRow(["Floating drawdown (open trades): not on the website yet - the script's own figure from ticks is the exact one."]);
+    for (const l of LISTS) {
+      const ws = wb.addWorksheet(`Golden Signals ${l}`.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
+      const wide = l === "Wide";
+      ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Exit time UTC", 17], ["Double", 7], ["Tiers", 16], ["Confirmed", 12],
+        ...(wide ? [["Tier at signal", 9], ["Tier lot", 7], ["Result at tier lot", 13]] : [])].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+      ws.getRow(1).font = { bold: true };
+      for (const s of rep.lists[l].signals) ws.addRow([utc(s.t0), pkt(s.t0), s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), utc(s.exitIso), s.double ? "yes" : "no",
+        [s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" / "), s.confirmed[l.replace("Confirmed ", "") as "Top" | "Core" | "Wide"] ? "yes" : "no",
+        ...(wide ? [s.tier, s.tierLot, r0(s.tierNet)] : [])]);
+    }
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `golden-signals-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.click();
+  }
+
+  return <main className="dark-theme">
+    <SiteNav />
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · SIGNALS (KAISER&apos;S NOTE V9)</p><h1>Golden <span>Signals</span></h1>
+      <p className="subhead">A record beside the Golden Gate demo script: no extra orders. Only Bounce and Rebound trades the script really took (all rules, the clear-15-minute-trend skip ignored), touched or triggered 00:00–12:59 UTC, one lot after the $17 cost. A block = same play and side, 5 minutes or less apart: one signal a block. Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double (another block on the same side had a Core trade 1–14 minutes before). Confirmed: a signal with a double while no signal with the same label is open.</p></div></section>
+
+    {error && <p className="notice">{error}</p>}
+
+    <section className="history-filters" aria-label="Period and lots">
+      <fieldset className="time-filter"><legend>Period</legend><div className="time-filter-buttons">
+        {PERIODS.map(([v, label]) => <button key={v} type="button" className={mode === v ? "active" : ""} aria-pressed={mode === v} onClick={() => setMode(v)}>{label}</button>)}
+        {mode === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Wide tier lot (settings)</legend><div className="gs-lots">
+        {(["top", "core", "wide"] as const).map((k) => <label key={k}>{k === "top" ? "Top lot" : k === "core" ? "Core lot" : "Wide lot"}<input type="number" min={0} step={0.1} value={lots[k]} onChange={(e) => setLots((o) => ({ ...o, [k]: Math.max(0, Number(e.target.value) || 0) }))} /></label>)}
+        <button type="button" className="primary" onClick={exportExcel} disabled={!rep}>Export Excel</button>
+      </div></fieldset>
+    </section>
+
+    <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total</th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
+        <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={14}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>
+          <td><b>{name}</b>{!name.startsWith("Golden Gate") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}</td>
+          <td><b>{f.n}</b></td><td className="positive">{f.wins}</td><td className="negative">{f.losses}</td><td>{f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`}</td>
+          <td className={cls(f.total)}><b>{usd(f.total)}</b></td>
+          <td className="negative">{usd(f.drop.amount)}{f.drop.amount < 0 && <span className="entry-sub">{utc(f.drop.from)} → {utc(f.drop.to)}</span>}</td>
+          <td>{f.days.losing} of {f.days.withSignal}</td>
+          <td className="negative">{f.days.worst ? <>{usd(f.days.worst[1])}<span className="entry-sub">{shortDay(f.days.worst[0])}</span></> : "—"}</td>
+          <td className="positive">{f.days.best ? <>{usd(f.days.best[1])}<span className="entry-sub">{shortDay(f.days.best[0])}</span></> : "—"}</td>
+          <td>{f.weeks.losing} of {f.weeks.n}</td><td>{f.perWeek.toFixed(1)}</td><td>{f.perDay.toFixed(1)}</td><td>{f.days.mostInOneDay}</td></tr>)}
+        </tbody></table></div>
+      <p className="news-source">A day runs 22:00–22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday). Deepest drop = the largest fall of the running total of closed results from an earlier high, in the order the trades were opened. Floating drawdown (open trades) is not on the website yet: the script&apos;s own figure from ticks is the exact one.</p>
+    </section>
+
+    {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">BY WEEK</p><h2>Signals and result, week by week</h2></div></div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th>{weeks.map((w) => <th key={w}>Week of {shortDay(w)}</th>)}</tr></thead>
+        <tbody>{summary.map(([name, f]) => f && <tr key={name}><td><b>{name}</b></td>{weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return <td key={w} className={cls(o?.total)}>{o ? <><b>{o.n}</b> · {usd(o.total)}</> : "—"}</td>; })}</tr>)}</tbody></table></div>
+    </section>}
+
+    <section className="table-card"><div className="table-title"><div><p className="eyebrow">SIGNALS</p><h2>{list === "Top" || list === "Core" || list === "Wide" ? `Golden Signals ${list}` : list}</h2></div><span>{rows.length} signals</span></div>
+      <div className="time-filter-buttons gs-tabs">{LISTS.map((l) => <button key={l} type="button" className={list === l ? "active" : ""} aria-pressed={list === l} onClick={() => setList(l)}>{l}</button>)}</div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>Time UTC</th><th>PKT</th><th>Play</th><th>Chart</th><th>Side</th><th>Zone ID</th><th>Entry</th><th>Result (1 lot)</th><th>Exit UTC</th><th>Double</th><th>Tiers</th><th>Confirmed</th>{list === "Wide" && <><th>Tier</th><th>Tier lot</th><th>At tier lot</th></>}</tr></thead>
+        <tbody>{rows.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No signal in this period."}</td></tr> : [...rows].reverse().map((s) => <tr key={`${s.key}|${s.t0}`}>
+          <td><b>{utc(s.t0)}</b></td><td>{pkt(s.t0).slice(11)}</td><td>{s.play}</td><td><b>{tfLabel(String(s.tf))}</b></td><td><span className={`pill ${s.side === "buy" ? "gain" : "loss"}`}>{s.side.toUpperCase()}</span></td>
+          <td className="gs-zone">{s.zone}</td><td>{s.entry}</td><td className={cls(s.net)}><b>{s.net == null ? "open" : usd(s.net)}</b></td><td>{utc(s.exitIso)}</td>
+          <td>{s.double ? <b className="positive">yes</b> : "no"}</td><td>{[s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" · ")}</td>
+          <td>{(["Top", "Core", "Wide"] as const).filter((g) => s.confirmed[g]).map((g) => <span key={g} className="pill gain gs-conf-pill">{g}</span>)}</td>
+          {list === "Wide" && <><td>{s.tier}</td><td>{s.tierLot}</td><td className={cls(s.tierNet)}>{usd(s.tierNet)}</td></>}</tr>)}
+        </tbody></table></div>
+    </section>
+  </main>;
+}

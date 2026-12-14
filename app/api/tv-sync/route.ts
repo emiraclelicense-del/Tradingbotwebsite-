@@ -58,10 +58,14 @@ const gateSfx = (combo: unknown) => { const m = /^(CL|EX)-(.+)$/.exec(String(com
 const gatePre = (sfx: string) => `BG${sfx.toUpperCase()}|`;
 const fmt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
 
-// Bounce Gate virtual result "candle unix | result | Strike | Split | Run": a resolved one wins over "OPEN" / empty
+// Bounce Gate virtual result "candle unix | result | Strike | Split | Run": a resolved one wins over "OPEN" / empty, and a real
+// result wins over "NO 1-MIN DATA" (a re-sent history fills the trades TradingView had no 1-minute candles for, and never
+// wipes a result that is stored already when TradingView no longer has the candles)
 function pickV(a?: string | null, b?: string | null) {
-  const done = (v?: string | null) => !!v && v.split("|")[1] !== "OPEN" && v.split("|")[1] !== "";
-  return done(a) ? a! : done(b) ? b! : a || b || null;
+  const res = (v?: string | null) => (v ? v.split("|")[1] ?? "" : "");
+  const real = (v?: string | null) => !!v && res(v) !== "OPEN" && res(v) !== "" && res(v) !== "NO 1-MIN DATA";
+  const done = (v?: string | null) => !!v && res(v) !== "OPEN" && res(v) !== "";
+  return real(a) ? a! : real(b) ? b! : done(a) ? a! : done(b) ? b! : a || b || null;
 }
 
 // Start of the chart candle a close alert belongs to (the history table shows that time, not the alert time):

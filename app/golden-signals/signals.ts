@@ -21,6 +21,7 @@ export const TIER_LOTS_DEFAULT = { top: 2, core: 1, wide: 0.5 };
 export type Trade = {
   key: string; zone: string; play: "Bounce" | "Rebound"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
   exitIso: string; exitMin: number;   // Infinity while open
+  exitGuess: boolean;                 // closed but the script sent no exit time: the daily close (16:45 New York) is used, the latest it can be
   entry: string; pl: number | null;  // one lot, before cost
   block: number; hours: boolean;     // in the signal hours
 };
@@ -32,6 +33,15 @@ export type Signal = Trade & {
 };
 
 const cutMin = (iso: string) => Math.floor(Date.parse(iso) / 60000);
+// the daily close 16:45 New York at or after minute m (both plays close there at the latest)
+const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const nyClose = (m: number) => {
+  const p = Object.fromEntries(NY.formatToParts(new Date(m * 60000)).map((x) => [x.type, x.value]));
+  const offMin = Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) / 60000) - m);   // New York minus UTC, in minutes
+  let c = Math.floor(Date.UTC(+p.year, +p.month - 1, +p.day, 16, 45) / 60000) - offMin;
+  if (c < m) c += 1440;
+  return c;
+};
 const coreOk = (t: Trade) => t.hours && (t.play === "Bounce" ? t.tf >= 10 : t.tf >= 15);
 const wideOk = (t: Trade) => t.hours && (t.play === "Bounce" ? t.tf >= 5 : t.tf >= 15);
 const zoneOf = (key: string) => key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-");
@@ -45,8 +55,9 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT) {
     if ((r.play !== 0 && r.play !== 2) || !r.rl || !r.rl.inS || !Number.isFinite(Date.parse(r.rl.t0))) continue;
     const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "";
     const min = cutMin(r.rl.t0), h = new Date(min * 60000).getUTCHours();
+    const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
-      t0: new Date(min * 60000).toISOString(), min, exitIso, exitMin: exitIso && Number.isFinite(Date.parse(exitIso)) ? cutMin(exitIso) : Infinity,
+      t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
       entry: r.entry, pl: r.rl.pl, block: -1, hours: h < 13 });
   }
   trades.sort(byTime);

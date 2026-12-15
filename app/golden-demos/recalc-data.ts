@@ -7,7 +7,7 @@
 import RECALC_JSON from "./recalc.json";
 
 export type BounceRecalc = { v: string; touch: string; src: string; gap?: number };
-type Recalc = { break: Record<string, { v: string; src: string }>; bounce: Record<string, BounceRecalc> };
+type Recalc = { break: Record<string, { v: string; src: string; gap?: number }>; bounce: Record<string, BounceRecalc> };
 export const RECALC = RECALC_JSON as unknown as Recalc;
 
 export const recalcNote = (src: string, gap?: number) => `Recalculated on 1-minute candles (${src === "O" ? "OANDA, the same candles as TradingView" : src === "G" ? "another feed close to OANDA, before 9 Nov" : "OANDA + another feed"}): TradingView had no 1-minute candles for this result${gap != null ? `; that feed came within ${gap} pips of E1 in this candle, that minute counts as the touch` : ""}`;

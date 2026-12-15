@@ -1,4 +1,5 @@
 // Golden Gate Updated: the data and every number of the page, shared by the page and the website connector (/api/mcp)
+import { addDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import PULSE from "./pulse.json";
 import SWEEP from "./sweep.json";
 import ORIGINAL from "./original.json";
@@ -24,8 +25,8 @@ export const pktMonthStart = (back: number) => { const d = new Date(Date.now() +
 export const pktDayStart = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`) - PKT;
 export const pktToday = () => new Date(Date.now() + PKT).toISOString().slice(0, 10);
 export const PAGE = 50;
-export const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"];
-export const TF_GROUPS: [string, string[]][] = [["M1–M6", ["1", "2", "3", "4", "5", "6"]], ["M10–M30", ["10", "12", "15", "20", "30"]]];
+export const ALL_TFS = ["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60", "120", "180", "240"];   // M1 .. H4
+export const TF_GROUPS: [string, string[]][] = [["M1–M6", ["1", "2", "3", "4", "5", "6"]], ["M10–M30", ["10", "12", "15", "20", "30"]], ["H1–H4", ["60", "120", "180", "240"]]];
 // forex sessions by the trade time, with US / UK summer time (same as the history pages)
 export type Session = "asian" | "london" | "newyork";
 export const SESSION_LABELS: Record<Session, string> = { asian: "Asian", london: "London", newyork: "New York" };
@@ -44,7 +45,7 @@ export type Res = "win" | "be" | "loss" | "open" | "notraded";
 export const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
 export const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 export const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
-export type Row = { ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { sel?: number | null; selHow?: string; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
@@ -128,8 +129,8 @@ export function brGate(p: string[]) {
 }
 // rl: the rules of one row. inS = taken for the Golden Signals (the rules, but the clear-15-minute-trend skip ignored), inR = taken with the rules, raw = really traded, pl = its result (or paper result), t0 = entry time
 export type RowRules = { lh: boolean; inS: boolean; inR: boolean; raw: boolean; pl: number | null; marks: Rule[]; t0: string; sk: number | null; sp: number | null; gd: number | null; k: KInfo | null };   // sk/sp/gd = Strike / Split / Guard (or paper)
-// the New York trading day (from 16:45 New York) of a time and the Monday of its week
-export const nyDayOf = (ms: number) => new Date(ms + 7.25 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+// the trading day (Kaiser 15 Dec: to 17:00 New York, named by the date it ends on) of a time and the Monday of its week
+export const nyDayOf = tradingDayOf;
 export const nyWeekOf = (day: string) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 // news of the scripts (FOMC 28 Oct / 9 Dec, CPI 10 Nov / 10 Dec, NFP 6 Nov / 4 Dec): 60 min before to 30 min after, FOMC to 16:45 NY
 export const NEWS_MS: [number, number][] = [["2026-10-28T18:00:00Z", 165], ["2026-11-06T13:30:00Z", 30], ["2026-11-10T13:30:00Z", 30], ["2026-12-04T13:30:00Z", 30], ["2026-12-09T19:00:00Z", 165], ["2026-12-10T13:30:00Z", 30]]
@@ -299,12 +300,20 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
         if (res.ok) { const j = await res.json() as { v?: Record<string, (number | string)[]> }; for (const [k, v] of Object.entries(j.v ?? {})) if (!(k in KM)) KM[k] = v; }
       }
     } catch { /* readings not available now */ }
+    // the quiet days of the Selected exit (Bounce M1-M6), from the site's own gold 1-minute candles
+    let quiet: Record<string, DayRange> = {};
+    try {
+      const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+      if (typeof window !== "undefined" || host) { const res = await fetch(`${host}/api/day-ranges`); if (res.ok) quiet = ((await res.json()) as { days?: Record<string, DayRange> }).days ?? {}; }
+    } catch { /* ranges not available now: the Selected exit of Bounce M1-M6 stays empty */ }
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
-    return { script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, error: errors[0] ?? "" };
+    return { script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
 }
 
-export type GoldenData = { script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; error: string };
-export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], error: "" };
+// gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
+export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null };
+export type GoldenData = { script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 export type GoldenFilters = { days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean };
 // the order-block labels depend on the data only (not the filters): worked out once per data set
 const LAB_CACHE = new WeakMap<GoldenData, unknown>();
@@ -312,12 +321,15 @@ function labCached<T>(data: GoldenData, make: () => T): T { if (!LAB_CACHE.has(d
 // everything the page works out from the data and its filters (the cards, tables, rules, labels, export)
 export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const { script, skipped, live, brk, rr } = data;
+  const quiet = data.quiet ?? {};
   const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f;
   // filters shared by everything on the page (time, chart, session, side)
-  const today = pktMidnight(Date.now());
-  const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [today - 86400000, today]
-    : days === "all" ? [0, Infinity] : days === "since" ? [pktDayStart("2026-11-02"), Infinity] : days === "month" ? [pktMonthStart(0), Infinity] : days === "lastmonth" ? [pktMonthStart(1), pktMonthStart(0)]
-    : days === "custom" ? [dFrom ? pktDayStart(dFrom) : 0, dTo ? pktDayStart(dTo) + 86400000 : Infinity] : [Date.now() - Number(days) * 86400000, Infinity];
+  // Kaiser 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
+  const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
+  const monthStart = (back: number) => { const d = new Date(`${tdNow}T12:00:00Z`); return tradingDayStart(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)); };
+  const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [tradingDayStart(addDay(tdNow, -1)), today]
+    : days === "all" ? [0, Infinity] : days === "since" ? [tradingDayStart("2026-11-02"), Infinity] : days === "month" ? [monthStart(0), Infinity] : days === "lastmonth" ? [monthStart(1), monthStart(0)]
+    : days === "custom" ? [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity] : [tradingDayStart(addDay(tdNow, -(Number(days) - 1))), Infinity];
   const dayLabel = days === "custom" ? `${dFrom || "…"} to ${dTo || "…"}` : DAY_OPTIONS.find((d) => d.value === days)?.label ?? days;
   const pass = (iso: string, rowTf: string, rowSide: string) => {
     const ms = Date.parse(iso);
@@ -337,7 +349,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const sGuard = { n: gShown.length, guard: sum(gShown.map((z) => z.guard ?? null)), run: sum(gShown.map((z) => z.run)), strike: sum(gShown.map((z) => z.strike)), split: sum(gShown.map((z) => z.split)) };
   const weeks = (() => {
     const m = new Map<string, { n: number; run: number; strike: number; split: number; gn: number; guard: number; grun: number }>();
-    for (const z of sShown) { const w = weekOf(z.touch); const o = m.get(w) ?? { n: 0, run: 0, strike: 0, split: 0, gn: 0, guard: 0, grun: 0 }; o.n++; o.run += z.run ?? 0; o.strike += z.strike ?? 0; o.split += z.split ?? 0; if (z.guard != null) { o.gn++; o.guard += z.guard; o.grun += z.run ?? 0; } m.set(w, o); }
+    for (const z of sShown) { const w = tradingWeekOf(tradingDayOf(Date.parse(z.touch))); const o = m.get(w) ?? { n: 0, run: 0, strike: 0, split: 0, gn: 0, guard: 0, grun: 0 }; o.n++; o.run += z.run ?? 0; o.strike += z.strike ?? 0; o.split += z.split ?? 0; if (z.guard != null) { o.gn++; o.guard += z.guard; o.grun += z.run ?? 0; } m.set(w, o); }
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   })();
   const rrSum = (which: "rbs" | "rcs") => { const xs = rrOf(which), t = xs.filter((x) => x.traded); return { n: xs.length, traded: t.length, wins: t.filter((x) => (x.own ?? 0) > 0).length, usd: sum(t.map((x) => x.own)) }; };
@@ -418,7 +430,21 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
           rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded, live ? x.own : !x.traded && x.gate === "SKIP" && i === 2 ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null, x.trig, [x.strike, x.split], kOf(x.key, x.side, i), x.why.startsWith("PAUSE: LATE")); })() };
   };
-  const rowsBy = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
+  // Kaiser 15 Dec "Selected exit" (paper, 1 lot): Rebound / Break Run; Reclaim M10-M15 Strike, other charts Run; Bounce M10+ Run,
+  // M1-M6 Strike after a quiet day (yesterday's trading-day range < 0.9 x the 20-day average, read at the restart), otherwise Guard
+  const selOf = (r: Row): Row => {
+    const x = r.rl;
+    if (!x || x.pl == null) return { ...r, sel: null, selHow: "" };
+    const tf = Number(r.tf);
+    if (r.play === 3 && (tf === 10 || tf === 12 || tf === 15)) return { ...r, sel: x.sk, selHow: "Strike" };
+    if (r.play === 0 && tf <= 6) {
+      const q = quiet[tradingDayOf(Date.parse(x.t0))]?.q;
+      return q == null ? { ...r, sel: null, selHow: "quiet day not known" } : q ? { ...r, sel: x.sk, selHow: "Strike (quiet day)" } : { ...r, sel: x.gd, selHow: "Guard" };
+    }
+    return { ...r, sel: x.pl, selHow: "Run" };
+  };
+  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsBy0(i, pf).map(selOf);
+  const rowsBy0 = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
   const scriptRows = (i: number): Row[] => rowsBy(i, pass);
   // demo trades: ea_key "<login>_<magic>_<M5>_<zone id>_<setup>" -> strategy, chart and zone (to show them next to the script row)
@@ -519,7 +545,26 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       return { rule, wkN: wk.length, wkUsd: sum(wk.map((r) => r.rl!.pl)), n: xs.length, usd: sum(xs.map((r) => r.rl!.pl)) }; });
   };
   const rulesTable = demo || loading ? [] : rulesFor(strat < 0 ? [0, 1, 2, 3] : [strat]);
-  // by New York day (from 16:45 New York) and by week: with the rules / without
+  // Kaiser 15 Dec: every exit by trading week (trades taken with the rules, 1 lot, before cost) with the Selected exit beside them
+  type ExitAgg = { n: number; run: number; strike: number; sn: number; split: number; pn: number; guard: number; gn: number; sel: number; seln: number };
+  const exitWeeks = (() => {
+    const m = new Map<string, ExitAgg>();
+    for (const r of all) {
+      const x = r.rl;
+      if (!x || !x.inR || x.pl == null) continue;
+      const w = tradingWeekOf(tradingDayOf(Date.parse(x.t0))), o = m.get(w) ?? { n: 0, run: 0, strike: 0, sn: 0, split: 0, pn: 0, guard: 0, gn: 0, sel: 0, seln: 0 };
+      o.n++; o.run += x.pl;
+      if (x.sk != null) { o.sn++; o.strike += x.sk; }
+      if (x.sp != null) { o.pn++; o.split += x.sp; }
+      if (x.gd != null) { o.gn++; o.guard += x.gd; }
+      if (r.sel != null) { o.seln++; o.sel += r.sel; }
+      m.set(w, o);
+    }
+    const weeksL = [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+    const total = weeksL.reduce<ExitAgg>((t, [, o]) => { for (const k of Object.keys(t) as (keyof ExitAgg)[]) t[k] += o[k]; return t; }, { n: 0, run: 0, strike: 0, sn: 0, split: 0, pn: 0, guard: 0, gn: 0, sel: 0, seln: 0 });
+    return { weeks: weeksL, total };
+  })();
+  // by trading day (to 17:00 New York) and by week: with the rules / without
   type DayAgg = { n: number; usd: number; rn: number; rusd: number };
   const byDay = (() => {
     const d = new Map<string, DayAgg>(), w = new Map<string, DayAgg>();
@@ -538,5 +583,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const tfs = ALL_TFS.filter((t) => per.some((rows) => rows.some((r) => r.tf === t)));
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
-  return { today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

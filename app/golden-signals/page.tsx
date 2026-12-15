@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { EMPTY_GOLDEN, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
+import { addDay, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
 import { figures, LISTS, SECTIONS, SECTION_INFO, type Figures, type ListName, type Section, type Signal } from "./signals";
 
@@ -17,8 +18,8 @@ const cls = (v: number | null | undefined) => (v == null ? "" : v > 0 ? "positiv
 const utc = (iso: string) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") : iso || "—");
 const pkt = (iso: string) => new Date(Date.parse(iso) + 5 * 3600000).toISOString().slice(0, 16).replace("T", " ");
 const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-// this week = from the last Sunday 22:00 UTC
-const weekStart = () => { const d = new Date(Date.now() + 2 * 3600000); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.getTime() - 2 * 3600000; };
+// this week = the trading week (from Sunday 17:00 New York)
+const weekStart = () => tradingDayStart(tradingWeekOf(tradingToday()));
 
 export default function GoldenSignalsPage() {
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
@@ -46,7 +47,7 @@ export default function GoldenSignalsPage() {
   }, []);
 
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
-    : [dFrom ? Date.parse(`${dFrom}T00:00:00Z`) - 2 * 3600000 : 0, dTo ? Date.parse(`${dTo}T00:00:00Z`) + 22 * 3600000 : Infinity];
+    : [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity];
   const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots)), [data, loading, fromMs, toMs, lots]);
   const sigOf = (l: ListName): Signal[] => (!rep ? [] : sec === "Total" ? rep.lists[l].signals : rep.lists[l].sec[sec].signals);
   const figOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].fig : rep.lists[l].sec[sec].fig);
@@ -146,7 +147,7 @@ export default function GoldenSignalsPage() {
           <td className="positive">{f.days.best ? <>{usd(f.days.best[1])}<span className="entry-sub">{shortDay(f.days.best[0])}</span></> : "—"}</td>
           <td>{f.weeks.losing} of {f.weeks.n}</td><td>{f.perWeek.toFixed(1)}</td><td>{f.perDay.toFixed(1)}</td><td>{f.days.mostInOneDay}</td></tr>)}
         </tbody></table></div>
-      <p className="news-source">A day runs 22:00–22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday). Deepest drop = the largest fall of the running total of closed results from an earlier high, in the order the trades were opened. Floating drawdown (open trades) is not on the website yet: the script&apos;s own figure from ticks is the exact one.</p>
+      <p className="news-source">A day is the trading day: from the restart (05:00 PKT Monday, 04:15 PKT Tuesday to Friday) to the daily flat 02:45 PKT, i.e. to 17:00 New York (22:00 UTC in winter, 21:00 UTC in summer), named by the date it ends on; Friday-night trades stay on Friday. A week runs from Sunday 17:00 New York (named by its Monday). Deepest drop = the largest fall of the running total of closed results from an earlier high, in the order the trades were opened. Floating drawdown (open trades) is not on the website yet: the script&apos;s own figure from ticks is the exact one.</p>
     </section>
 
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">TIME SECTIONS (PKT = UTC + 5)</p><h2>Every list by time section</h2></div></div>

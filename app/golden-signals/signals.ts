@@ -17,6 +17,7 @@
 // the bot's late-hours pause left out (from 21:00 UTC = 02:00 PKT) with their paper result (own exit, 1 lot), marked "bot paused".
 
 import { COST, type Row } from "../golden-demos/engine";
+import { tradingDayOf, tradingWeekOf } from "../trading-day";
 
 export type ListName = "Top" | "Core" | "Wide" | "Confirmed Top" | "Confirmed Core" | "Confirmed Wide";
 export const LISTS: ListName[] = ["Top", "Core", "Wide", "Confirmed Top", "Confirmed Core", "Confirmed Wide"];
@@ -108,9 +109,10 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
 export const listOf = (signals: Signal[], name: ListName) => signals.filter((s) =>
   name === "Top" ? s.top : name === "Core" ? s.core : name === "Wide" ? s.wide : name === "Confirmed Top" ? s.confirmed.Top : name === "Confirmed Core" ? s.confirmed.Core : s.confirmed.Wide);
 
-// a trading day runs 22:00-22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday)
-export const dayOf = (min: number) => new Date(min * 60000 + 2 * 3600000).toISOString().slice(0, 10);
-export const weekOf = (min: number) => { const d = new Date(min * 60000 + 2 * 3600000); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+// Kaiser 15 Dec: the trading day (to 17:00 New York = 22:00 UTC in winter, 21:00 UTC in summer; named by the date it ends on),
+// a week from Sunday 17:00 New York (named by its Monday)
+export const dayOf = (min: number) => tradingDayOf(min * 60000);
+export const weekOf = (min: number) => tradingWeekOf(tradingDayOf(min * 60000));
 
 export type Figures = {
   n: number; wins: number; losses: number; winRate: number | null; total: number; open: number;
@@ -149,9 +151,10 @@ export function figures(xs: { min: number; play: string }[], val: (i: number) =>
     perWeek: period.weeks ? n / period.weeks : 0, perDay: period.tradingDays ? n / period.tradingDays : 0, byPlay };
 }
 
-// trading days (Mon-Fri, 22:00-22:00 UTC) and weeks in a period [fromMs, toMs)
+// trading days (Mon-Fri trading days) and weeks in a period [fromMs, toMs)
 export function periodOf(fromMs: number, toMs: number) {
-  let tradingDays = 0;
-  for (let t = fromMs; t < toMs; t += 86400000) { const d = new Date(t + 2 * 3600000).getUTCDay(); if (d >= 1 && d <= 5) tradingDays++; }
+  const seen = new Set<string>();
+  for (let t = fromMs; t < toMs; t += 3600000) { const d = tradingDayOf(t), w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w >= 1 && w <= 5) seen.add(d); }
+  const tradingDays = seen.size;
   return { tradingDays, weeks: tradingDays / 5 };
 }

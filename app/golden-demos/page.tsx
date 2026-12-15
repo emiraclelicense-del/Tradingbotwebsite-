@@ -39,7 +39,7 @@ export default function GoldenDemosPage() {
   }, []);
   const { rr, hidden } = data;
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading]);
-  const { today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const { exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
   useEffect(() => { setPage(0); }, [strat, demo, tf, days, dFrom, dTo, session, side, res]);
@@ -75,7 +75,7 @@ export default function GoldenDemosPage() {
     sumWs.addRow(["Reclaim daily limit", "Golden Reclaim", "OFF from 11 Dec 2026 21:45 UTC"]);
     sumWs.addRow(["Rule 3 (paper mark)", "Golden Bounce", "mark only"]);
     sumWs.addRow([]);
-    sumWs.addRow([`By week and New York day (from 16:45 New York), ${strat < 0 ? "all four" : PLAYS[strat]}`, "Trades with the rules", "With the rules (USD)", "With the rules, after cost", "Trades without the rules", "Without the rules (USD)", "Without, after cost"]).font = { bold: true };
+    sumWs.addRow([`By week and trading day (to 17:00 New York), ${strat < 0 ? "all four" : PLAYS[strat]}`, "Trades with the rules", "With the rules (USD)", "With the rules, after cost", "Trades without the rules", "Without the rules (USD)", "Without, after cost"]).font = { bold: true };
     for (const [w, o] of byDay.weeks) {
       sumWs.addRow([`Week of ${w}`, o.n, Math.round(o.usd * 100) / 100, Math.round((o.usd - COST * o.n) * 100) / 100, o.rn, Math.round(o.rusd * 100) / 100, Math.round((o.rusd - COST * o.rn) * 100) / 100]).font = { bold: true };
       for (const [d, x] of byDay.days.filter(([d]) => nyWeekOf(d) === w)) sumWs.addRow([`   ${d}`, x.n, Math.round(x.usd * 100) / 100, Math.round((x.usd - COST * x.n) * 100) / 100, x.rn, Math.round(x.rusd * 100) / 100, Math.round((x.rusd - COST * x.rn) * 100) / 100]);
@@ -185,6 +185,24 @@ export default function GoldenDemosPage() {
       ws.columns = [["Date", 11], ["Account", 26], ["Tag", 12], ["Chart", 7], ["Side", 6], ["Entry", 20], ["Result", 8], ["Pips", 8], ["P/L (USD)", 12], ...gc.map((c) => [c, c === "gate inputs" || c === "virtual reasons" ? 50 : 14])].map(([h, w]) => ({ header: String(h), width: Number(w) }));
       for (const t of lShown.filter((x) => x.play === p)) ws.addRow([t.date, t.bot, tagOf(t), t.tf, t.side.toUpperCase(), t.entry, isSwap(t) && !t.golden[5] ? t.golden[30] || "not filled" : t.result, t.pips ?? "", t.usd ?? "", ...gc.map((c, k) => (TIME_COLS.has(c) ? unixUtc(t.golden[k]) : num(t.golden[k]) ?? t.golden[k] ?? ""))]);
     }
+    {
+      // Kaiser 15 Dec: the Selected exit (paper, 1 lot, before cost) by week next to the other exits, then every trade
+      const se = wb.addWorksheet("Selected exit", { views: [{ state: "frozen", ySplit: 1 }] });
+      const r2 = (x: number) => Math.round(x * 100) / 100;
+      se.addRow(["Selected exit: Rebound and Break Run; Reclaim M10-M15 Strike, other charts Run; Bounce M10+ Run, M1-M6 Strike after a quiet day (yesterday's trading-day range < 0.9 x the 20-day average), otherwise Guard. Paper, 1 lot, before the $17 cost; trades taken with the rules; weeks = trading weeks (from Sunday 17:00 New York)."]).font = { bold: true };
+      se.addRow(["Week of", "Trades", "Golden Run", "Golden Strike", "Strike trades", "Golden Split", "Split trades", "Golden Guard (M1-M6)", "Guard trades", "Selected exit", "Selected trades"]).font = { bold: true };
+      for (const [w, o] of exitWeeks.weeks) se.addRow([w, o.n, r2(o.run), r2(o.strike), o.sn, r2(o.split), o.pn, r2(o.guard), o.gn, r2(o.sel), o.seln]);
+      const t = exitWeeks.total;
+      se.addRow(["Total", t.n, r2(t.run), r2(t.strike), t.sn, r2(t.split), t.pn, r2(t.guard), t.gn, r2(t.sel), t.seln]).font = { bold: true };
+      se.addRow([]);
+      se.addRow(["Play", "Chart", "Side", "Zone ID", "Entry / touch UTC", "Trading day", "Taken with the rules", "Quiet day", "Yesterday's range", "20-day average range", "Selected exit is", "Golden Run (USD)", "Golden Strike (USD)", "Golden Split (USD)", "Golden Guard (USD)", "Selected exit (USD)"]).font = { bold: true };
+      const xs = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(scriptRows).filter((r) => r.rl && r.rl.pl != null).sort((a, b) => Date.parse(a.rl!.t0) - Date.parse(b.rl!.t0));
+      for (const r of xs) {
+        const x = r.rl!, d = nyDayOf(Date.parse(x.t0)), q = quiet[d], m1 = r.play === 0 && Number(r.tf) <= 6;
+        se.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), utc(x.t0), d, x.inR ? "yes" : "no", m1 ? (q?.q == null ? "not known" : q.q ? "yes" : "no") : "", m1 ? q?.y ?? "" : "", m1 ? q?.a != null ? r2(q.a) : "" : "", r.selHow ?? "", x.pl, x.sk ?? "", x.sp ?? "", x.gd ?? "", r.sel ?? ""]);
+      }
+      se.columns.forEach((c, i) => { c.width = i === 0 ? 12 : i === 3 ? 30 : i === 10 ? 18 : 14; });
+    }
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -281,7 +299,7 @@ export default function GoldenDemosPage() {
             {r.pot && <span className={`entry-sub tv-pot tv-pot-${r.pot.toLowerCase()}`}>{r.pot === "P1" ? "P1 · with trend" : r.pot === "P2" ? "P2 · fade weak trend" : r.pot === "P3" ? "P3 · exhaustion fade" : r.pot === "P4" ? "P4 · weak trend" : `Pot ${r.pot}`}</span>}{r.gate && <span className="entry-sub tv-gate">{r.gate}</span>}</td>
           <td className="tv-levels">{r.levels.filter(([, v]) => v).map(([k, v, on]) => <span key={k} className={`entry-sub ${on ? "tv-lvl-on" : k.startsWith("SL") || k.startsWith("Stop") || k === "Zone SL" ? "negative" : ""}`}>{on ? "✓ " : ""}{k} {v}</span>)}</td>
           <td className={`tv-tps ${r.tps.length ? "positive" : ""}`}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>
-          <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span>{r.guard != null && <span className={`entry-sub ${cls(r.guard)}`}>Guard {money(r.guard)}</span>}</>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
+          <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span>{r.guard != null && <span className={`entry-sub ${cls(r.guard)}`}>Guard {money(r.guard)}</span>}</>}{!demo && r.selHow && <span className={`entry-sub ${cls(r.sel ?? 0)}`} title="Kaiser 15 Dec: Selected exit (paper, 1 lot)">Selected {r.sel != null ? money(r.sel) : "—"} ({r.selHow})</span>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
           <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>
           <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(v)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
@@ -316,7 +334,7 @@ export default function GoldenDemosPage() {
     </section>}
 
     {!demo && byDay.weeks.length > 0 && <section className="table-card">
-      <div className="table-title"><h2>By week and New York day · script</h2><span className="tv-title-right">New York day from 16:45 New York · 1 lot · cost $17 a trade</span></div>
+      <div className="table-title"><h2>By week and trading day · script</h2><span className="tv-title-right">trading day to 17:00 New York (02:45 PKT flat) · 1 lot · cost $17 a trade</span></div>
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of / day</th><th>Trades with the rules</th><th>With the rules</th><th>With the rules, after cost</th><th>Trades without</th><th>Without the rules</th><th>Without, after cost</th></tr></thead>
         <tbody>{byDay.weeks.map(([w, o]) => <Fragment key={w}>
           <tr><td><b>Week of {w}</b></td><td>{o.n}</td><td className={cls(o.usd)}><b>{usd(o.usd)}</b></td><td className={cls(o.usd - COST * o.n)}>{usd(o.usd - COST * o.n)}</td><td>{o.rn}</td><td className={cls(o.rusd)}>{usd(o.rusd)}</td><td className={cls(o.rusd - COST * o.rn)}>{usd(o.rusd - COST * o.rn)}</td></tr>
@@ -328,6 +346,13 @@ export default function GoldenDemosPage() {
       <div className="table-title"><h2>Golden Bounce from the script, by week</h2></div>
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Zones</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th><th>Golden Guard (M1-M6 zones)</th><th>Golden Run on the same zones</th></tr></thead>
         <tbody>{weeks.map(([w, o]) => <tr key={w}><td>{w}</td><td>{o.n}</td><td className={cls(o.run)}><b>{usd(o.run)}</b></td><td className={cls(o.strike)}>{usd(o.strike)}</td><td className={cls(o.split)}>{usd(o.split)}</td><td className={o.gn ? cls(o.guard) : ""}>{o.gn ? `${usd(o.guard)} (${o.gn})` : "—"}</td><td className={o.gn ? cls(o.grun) : ""}>{o.gn ? usd(o.grun) : "—"}</td></tr>)}</tbody></table></div>
+    </section>}
+
+    {!demo && exitWeeks.weeks.length > 0 && <section className="table-card">
+      <div className="table-title"><h2>Every exit by week · Selected exit</h2><span className="tv-title-right">{strat < 0 ? "all four plays" : PLAYS[strat]} · trades taken with the rules · paper, 1 lot, before cost · trading weeks</span></div>
+      <p className="news-source">Selected exit (Kaiser 15 Dec, paper only): Rebound and Break Run; Reclaim M10–M15 Strike, other charts Run; Bounce M10+ Run, M1–M6 Strike after a quiet day (yesterday&apos;s trading-day range below 0.9 × the 20-day average, read at the restart), otherwise Guard. Strike / Split / Guard count only the trades that have them (number in brackets).</p>
+      <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Trades</th><th>Golden Run</th><th>Golden Strike</th><th>Golden Split</th><th>Golden Guard (M1-M6)</th><th>Selected exit</th></tr></thead>
+        <tbody>{[...exitWeeks.weeks, ["Total", exitWeeks.total] as const].map(([w, o]) => <tr key={w}><td>{w === "Total" ? <b>Total</b> : w}</td><td>{o.n}</td><td className={cls(o.run)}>{usd(o.run)}</td><td className={cls(o.strike)}>{usd(o.strike)} ({o.sn})</td><td className={cls(o.split)}>{usd(o.split)} ({o.pn})</td><td className={o.gn ? cls(o.guard) : ""}>{o.gn ? `${usd(o.guard)} (${o.gn})` : "—"}</td><td className={cls(o.sel)}><b>{usd(o.sel)}</b> ({o.seln})</td></tr>)}</tbody></table></div>
     </section>}
   </main>;
 }

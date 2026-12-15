@@ -384,8 +384,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // a zone the gate skipped that a rule concerns: Rule 1 skipped it (live) or the moving day takes it (paper result until it is on)
   const bounceSkRow = (z: ScriptZone): Row[] => {
     const md = mdOf(z), r1 = z.reason.includes("MONDAY START"), pz = z.reason.startsWith("PAUSE:");
-    if (!md.take && !r1 && !pz) return [];
     const b = bounceRow(z);
+    // every other zone the gate skipped (user 15 Dec: all skips on the page): not traded, its paper result, no rule, outside every total
+    if (!md.take && !r1 && !pz) return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
+      exit: `${z.reason || "GATE SKIP"} (paper ${money(z.run)})`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
     return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
       exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (paper ${money(z.run)})` : `${z.reason} (paper ${money(z.run)})`,
       rl: rlMake([r1 && "Rule 1", md.take && "Moving day", (md.take || pz) && nyFirst(z.touch) && "New York first hour", (md.take || pz) && lateHours(z.touch) && "Late hours", (md.take || pz) && !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], false, md.take, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
@@ -400,7 +402,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     rl: rlMake(x.paperTrig ? [(x.r2 === "1" || x.r2 === "2") && "Rule 2", (x.sw === "1" || x.sw === "2") && "Golden Sweep", !!x.fed && "News rule", nyFirst(x.t) && "New York first hour", lateHours(x.t) && "Late hours",
       (x.ga === "1" || x.ga === "2") && "Break switch A", (x.gb === "1" || x.gb === "2") && "Break switch B"] : [], x.trig, x.trig, x.paperTrig ? x.res : null, x.t, [x.strike, x.split], kOf(x.key, x.side, 1)) });
   const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
-    return { ...BLANK, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why || (x.m5 ? "M5 close 100p stop" : "zone stop"),
+    return { ...BLANK, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && x.gate === "SKIP" && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${money((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
       tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT ?? "")], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,

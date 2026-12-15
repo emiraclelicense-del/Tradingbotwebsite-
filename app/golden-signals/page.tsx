@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { EMPTY_GOLDEN, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
-import { addDay, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
+import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
-import { figures, LISTS, SECTIONS, SECTION_INFO, type Figures, type ListName, type Section, type Signal } from "./signals";
+import { figures, LISTS, SECTIONS, SECTION_INFO, TESTS, TEST_LOT, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
 
 // Golden Signals (Kaiser's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
 // nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
@@ -18,6 +18,7 @@ const cls = (v: number | null | undefined) => (v == null ? "" : v > 0 ? "positiv
 const utc = (iso: string) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") : iso || "—");
 const pkt = (iso: string) => new Date(Date.parse(iso) + 5 * 3600000).toISOString().slice(0, 16).replace("T", " ");
 const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const tradingDayOfIso = (iso: string) => tradingDayOf(Date.parse(iso));
 // this week = the trading week (from Sunday 17:00 New York)
 const weekStart = () => tradingDayStart(tradingWeekOf(tradingToday()));
 
@@ -32,6 +33,7 @@ export default function GoldenSignalsPage() {
   const [list, setList] = useState<ListName>("Top");
   // Kaiser 15 Dec: the time sections (Total = Early + Community, the signal hours as before; the Night is data only)
   const [sec, setSec] = useState<"Total" | Section>("Total");
+  const [test, setTest] = useState<TestName>("Reclaim M5-M6");   // Kaiser 15 Dec: the tagged test shown below
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
@@ -107,6 +109,21 @@ export default function GoldenSignalsPage() {
         [s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" / "), s.confirmed[l.replace("Confirmed ", "") as "Top" | "Core" | "Wide"] ? "yes" : "no",
         ...(wide ? [s.tier, s.tierLot, r0(s.tierNet)] : [])]);
     }
+    // Kaiser 15 Dec: the three tagged tests and all signals and tests together
+    const tw = wb.addWorksheet("Tests", { views: [{ state: "frozen", ySplit: 1 }] });
+    tw.columns = [{ width: 44 }, ...Array(12).fill({ width: 14 })];
+    tw.addRow(["Tagged tests (apart from the signals, not in the Community view): trades the script takes with every current rule on; one signal a block (first trade, higher chart first); result after $17 a lot"]).font = { bold: true };
+    tw.addRow(["Test", "Hours", "Lot", "Signals", "Wins", "Losses", "Win rate", "Total", "Deepest drop", "Losing days", "Losing weeks", "Most trades open", "Most lots open"]).font = { bold: true };
+    const tl = (nm: string, h: string, lot: string, f: Figures, o?: { trades: number; lots: number }) => tw.addRow([nm, h, lot, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), r0(f.drop.amount), `${f.days.losing} of ${f.days.withSignal}`, `${f.weeks.losing} of ${f.weeks.n}`, o?.trades ?? "", o?.lots ?? ""]);
+    for (const t of rep.tests) { tl(t.name, t.hours, String(TEST_LOT), t.testLot); tl(t.name, t.hours, "1", t.oneLot); }
+    tl("All signals and tests together", "signals: Wide list at the tier lot; tests 0.5", "tier / 0.5", rep.together.atLot, rep.together.open).font = { bold: true };
+    tl("All signals and tests together", "", "1", rep.together.oneLot);
+    for (const t of rep.tests) {
+      const ws = wb.addWorksheet(`Test ${t.name}`.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
+      ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Trading day", 11], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Exit time UTC", 17], ["Result at one lot after cost", 13], [`Result at ${TEST_LOT} lot after cost`, 13]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+      ws.getRow(1).font = { bold: true };
+      for (const x of t.signals) ws.addRow([utc(x.t0), pkt(x.t0), tradingDayOfIso(x.t0), x.play, tfLabel(String(x.tf)), x.side.toUpperCase(), x.zone, Number(x.entry) || x.entry, utc(x.exitIso), r0(x.net), r0(x.lotNet)]);
+    }
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -166,6 +183,27 @@ export default function GoldenSignalsPage() {
           <td><b>{pkt(s.t0)}</b></td><td><span className={`pill ${s.label === "Core" ? "" : "gain"}`}>{s.label}</span></td><td>{s.play}</td><td><b>{tfLabel(String(s.tf))}</b></td><td><span className={`pill ${s.side === "buy" ? "gain" : "loss"}`}>{s.side.toUpperCase()}</span></td>
           <td>{s.entry}</td><td className={cls(s.net)}><b>{s.net == null ? "open" : usd(s.net)}</b></td><td>{s.lot}</td><td className={cls(s.lotNet)}>{usd(s.lotNet)}</td><td>{utc(s.exitIso)}</td></tr>)}</tbody></table></div>
     </section>}
+
+    {rep && (() => { const T = rep.tests.find((t) => t.name === test) ?? rep.tests[0], f = T.testLot;
+      const line = (nm: string, sub: string, g: Figures, o?: { trades: number; lots: number; tradesAt: string; lotsAt: string }) => <tr key={nm + sub}><td><b>{nm}</b><span className="entry-sub">{sub}</span></td>
+        <td><b>{g.n}</b></td><td className="positive">{g.wins}</td><td className="negative">{g.losses}</td><td>{g.winRate == null ? "—" : `${g.winRate.toFixed(1)}%`}</td><td className={cls(g.total)}><b>{usd(g.total)}</b></td>
+        <td className="negative">{usd(g.drop.amount)}{g.drop.amount < 0 && <span className="entry-sub">{utc(g.drop.from)} → {utc(g.drop.to)}</span>}</td><td>{g.days.losing} of {g.days.withSignal}</td><td>{g.weeks.losing} of {g.weeks.n}</td>
+        <td>{o ? <>{o.trades} trades<span className="entry-sub">{utc(o.tradesAt)}</span></> : "—"}</td><td>{o ? <>{o.lots} lots<span className="entry-sub">{utc(o.lotsAt)}</span></> : "—"}</td></tr>;
+      return <section className="table-card"><div className="table-title"><div><p className="eyebrow">TAGGED TESTS · RECLAIM AND BREAK</p><h2>Three test lists, apart from the signals</h2><p className="entry-sub">Not in the Community view · each test has its own hours (the 18:00 PKT cut and the time sections do not apply) · trades the script takes with every current rule on (news rule, New York first-hour and late-hours pauses) · one signal a block: blocks over the whole day from the test&apos;s own charts, the block&apos;s first trade (higher chart first in the same minute) when it falls inside the test&apos;s hours · the play&apos;s own entry, stop and exit · after $17 a lot</p></div><span>test lot {TEST_LOT}</span></div>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>Test</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>Most trades open</th><th>Most lots open</th></tr></thead>
+          <tbody>{rep.tests.flatMap((t) => [line(`Test "${t.name}"`, `${t.hours} · ${TEST_LOT} lot`, t.testLot), line(`Test "${t.name}"`, "1 lot", t.oneLot)])}
+            {line("All signals and tests together", `Bounce and Rebound signals (Wide list) at their tier lot ${lots.top} / ${lots.core} / ${lots.wide} + the tests at ${TEST_LOT}`, rep.together.atLot, rep.together.open)}
+            {line("All signals and tests together", "1 lot each", rep.together.oneLot)}</tbody></table></div>
+        <div className="time-filter-buttons gs-tabs">{TESTS.map((x) => <button key={x.name} type="button" className={test === x.name ? "active" : ""} aria-pressed={test === x.name} onClick={() => setTest(x.name)}>{x.name}</button>)}</div>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>By week ({TEST_LOT} lot)</th>{f.weeks.list.map((w) => <th key={w.week}>Week of {shortDay(w.week)}</th>)}</tr></thead>
+          <tbody><tr><td><b>{T.name}</b></td>{f.weeks.list.map((w) => <td key={w.week} className={cls(w.total)}><b>{w.n}</b> · {usd(w.total)}</td>)}</tr></tbody></table></div>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>Trading day</th><th>Signals</th><th>Result ({TEST_LOT} lot)</th></tr></thead>
+          <tbody>{f.days.list.length === 0 ? <tr><td className="empty" colSpan={3}>No signal in this period.</td></tr> : [...f.days.list].reverse().map((d) => <tr key={d.day}><td>{shortDay(d.day)}</td><td>{d.n}</td><td className={cls(d.total)}>{usd(d.total)}</td></tr>)}</tbody></table></div>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>Time UTC</th><th>PKT</th><th>Play</th><th>Chart</th><th>Side</th><th>Zone ID</th><th>Entry</th><th>Exit UTC</th><th>Result (1 lot)</th><th>At {TEST_LOT} lot</th></tr></thead>
+          <tbody>{T.signals.length === 0 ? <tr><td className="empty" colSpan={10}>{loading ? "Loading…" : "No signal in this period."}</td></tr> : [...T.signals].reverse().map((x) => <tr key={`${x.key}|${x.t0}`}>
+            <td><b>{utc(x.t0)}</b></td><td>{pkt(x.t0).slice(11)}</td><td>{x.play}</td><td><b>{tfLabel(String(x.tf))}</b></td><td><span className={`pill ${x.side === "buy" ? "gain" : "loss"}`}>{x.side.toUpperCase()}</span></td>
+            <td className="gs-zone">{x.zone}</td><td>{x.entry}</td><td>{utc(x.exitIso)}</td><td className={cls(x.net)}><b>{x.net == null ? "open" : usd(x.net)}</b></td><td className={cls(x.lotNet)}>{usd(x.lotNet)}</td></tr>)}</tbody></table></div>
+      </section>; })()}
 
     {rep && (() => { const miss = rep.signals.filter((x) => x.double && x.exitGuess).length; return miss > 0 && <p className="notice">Confirmed groups are not exact yet: {miss} signals with a double have no exit time in the stored script data, so for them the daily close (16:45 New York, the latest a trade can close) counts as the exit. They become exact when the scripts re-send their history with the exit times (Golden Bounce v1.42, Golden Rebound v1.42).</p>; })()}
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">BY WEEK</p><h2>Signals and result, week by week</h2></div></div>

@@ -181,13 +181,13 @@ const TOOLS = [
   },
   {
     name: "golden_signals",
-    description: "Golden Signals page (/golden-signals, Kaiser's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = Kaiser's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list.",
+    description: "Golden Signals page (/golden-signals, Kaiser's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5 at 0.5 lot) with all signals and tests together (most trades / lots open at once), and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = Kaiser's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list.",
     inputSchema: {
       type: "object",
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
-        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, or Community (the Community view)" },
+        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view), or one of the tagged tests: Reclaim M5-M6, Reclaim New York, Break M5" },
         section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
         rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
       },
@@ -380,13 +380,17 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const row = (x: Signal) => ({ time_utc: x.t0, section: x.section, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, exit_utc: x.exitIso, double: x.double,
       tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet, bot_paused: x.paused });
     const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
+    const wantTest = typeof a.list === "string" ? rep.tests.find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
       golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
       community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
-      rows: wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet })) : listRows.slice(0, n).map(row) });
+      // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together
+      tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, test_lot: 0.5, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot) })),
+      all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); the tests at 0.5 lot" },
+      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result_1_lot: x.net, result_test_lot: x.lotNet })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "statistics") {

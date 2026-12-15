@@ -28,7 +28,7 @@ export const SECTION_INFO: Record<Section, string> = { Early: "05:00-08:59 PKT (
 const sectionOf = (h: number): Section | null => (h < 4 ? "Early" : h < 13 ? "Community" : h >= 19 && h < 22 ? "Night" : null);
 
 export type Trade = {
-  key: string; zone: string; play: "Bounce" | "Rebound"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
+  key: string; zone: string; play: "Bounce" | "Rebound" | "Reclaim" | "Break"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
   exitIso: string; exitMin: number;   // Infinity while open
   exitGuess: boolean;                 // closed but the script sent no exit time: the daily close (16:45 New York) is used, the latest it can be
   entry: string; pl: number | null;  // one lot, before cost
@@ -117,19 +117,19 @@ export const weekOf = (min: number) => tradingWeekOf(tradingDayOf(min * 60000));
 export type Figures = {
   n: number; wins: number; losses: number; winRate: number | null; total: number; open: number;
   drop: { amount: number; from: string; to: string };
-  days: { withSignal: number; winning: number; losing: number; none: number; worst: [string, number] | null; best: [string, number] | null; mostInOneDay: number };
+  days: { withSignal: number; winning: number; losing: number; none: number; worst: [string, number] | null; best: [string, number] | null; mostInOneDay: number; list: { day: string; n: number; total: number }[] };
   weeks: { n: number; losing: number; list: { week: string; n: number; total: number }[] };
-  perWeek: number; perDay: number; byPlay: { Bounce: number; Rebound: number };
+  perWeek: number; perDay: number; byPlay: Record<string, number>;
 };
 // the figures of item 2 for one list; val = the result used (one lot after cost, or the tier lot); tradingDays / weeks of the period
 export function figures(xs: { min: number; play: string }[], val: (i: number) => number | null, period: { tradingDays: number; weeks: number }): Figures {
   const idx = xs.map((_, i) => i).sort((a, b) => xs[a].min - xs[b].min);
   let n = 0, wins = 0, losses = 0, total = 0, open = 0, run = 0, high = 0, highAt = "", drop = { amount: 0, from: "", to: "" };
   const day = new Map<string, number>(), dayN = new Map<string, number>(), week = new Map<string, { n: number; total: number }>();
-  const byPlay = { Bounce: 0, Rebound: 0 };
+  const byPlay: Record<string, number> = { Bounce: 0, Rebound: 0 };
   for (const i of idx) {
     const v = val(i), x = xs[i], when = new Date(x.min * 60000).toISOString();
-    byPlay[x.play as "Bounce" | "Rebound"] = (byPlay[x.play as "Bounce" | "Rebound"] ?? 0) + 1;
+    byPlay[x.play] = (byPlay[x.play] ?? 0) + 1;
     n++;
     const d = dayOf(x.min), w = weekOf(x.min);
     dayN.set(d, (dayN.get(d) ?? 0) + 1);
@@ -146,9 +146,57 @@ export function figures(xs: { min: number; play: string }[], val: (i: number) =>
   const wl = [...week.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([wkName, o]) => ({ week: wkName, ...o }));
   const closedN = wins + losses;
   return { n, wins, losses, winRate: closedN ? (wins / closedN) * 100 : null, total, open, drop: { ...drop, amount: -drop.amount },
-    days: { withSignal: dayN.size, winning: dl.filter(([, v]) => v > 0).length, losing: dl.filter(([, v]) => v < 0).length, none: Math.max(0, period.tradingDays - dayN.size), worst, best, mostInOneDay: Math.max(0, ...dayN.values()) },
+    days: { withSignal: dayN.size, winning: dl.filter(([, v]) => v > 0).length, losing: dl.filter(([, v]) => v < 0).length, none: Math.max(0, period.tradingDays - dayN.size), worst, best, mostInOneDay: Math.max(0, ...dayN.values()), list: [...dayN.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, k]) => ({ day: d, n: k, total: day.get(d) ?? 0 })) },
     weeks: { n: wl.length, losing: wl.filter((w) => w.total < 0).length, list: wl },
     perWeek: period.weeks ? n / period.weeks : 0, perDay: period.tradingDays ? n / period.tradingDays : 0, byPlay };
+}
+
+// Kaiser 15 Dec: three TAGGED TESTS of the Reclaim and the Break, apart from the signals (not in the Community view). Trades the
+// script takes with every current rule on (rl.inR: news rule, New York first-hour and late-hours pauses included). Blocks over the
+// whole day from the test's own charts (same play and side, 5 minutes or less after the block's last trade); the test lists the
+// block's first trade (same minute: the higher chart first) when it falls inside the test's hours (PKT = UTC + 5). Entry, stop and
+// exit: the play's own. Results at 1 lot and at the test lot 0.5, after $17 a lot.
+export type TestName = "Reclaim M5-M6" | "Reclaim New York" | "Break M5";
+export const TESTS: { name: TestName; play: number; tfs: number[] | null; hours: string; inHours: (utcMin: number) => boolean }[] = [
+  { name: "Reclaim M5-M6", play: 3, tfs: [5, 6], hours: "09:00-17:59 PKT (04:00-12:59 UTC)", inHours: (m) => m >= 240 && m < 780 },
+  { name: "Reclaim New York", play: 3, tfs: null, hours: "19:00-20:59 PKT (14:00-15:59 UTC)", inHours: (m) => m >= 840 && m < 960 },
+  { name: "Break M5", play: 1, tfs: [5], hours: "all hours (outside the rule pauses)", inHours: () => true },
+];
+export const TEST_LOT = 0.5;
+export type TestSignal = Trade & { test: TestName; net: number | null; lotNet: number | null };
+const PLAY_NAME = ["Bounce", "Break", "Rebound", "Reclaim"] as const;
+export function buildTests(rows: Row[]): Record<TestName, TestSignal[]> {
+  const out = {} as Record<TestName, TestSignal[]>;
+  for (const T of TESTS) {
+    const trades: Trade[] = [];
+    for (const r of rows) {
+      if (r.play !== T.play || !r.rl || !r.rl.inR || !Number.isFinite(Date.parse(r.rl.t0)) || (T.tfs && !T.tfs.includes(Number(r.tf)))) continue;
+      const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", min = cutMin(r.rl.t0);
+      const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
+      trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
+        t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
+        entry: r.entry, pl: r.rl.pl, block: -1, hours: true, section: null, paused: false });
+    }
+    trades.sort(byTime);
+    let nb = 0;
+    const last = new Map<string, { block: number; min: number }>(), firsts: Trade[] = [];
+    for (const t of trades) {
+      const k = t.side, o = last.get(k);
+      if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); firsts.push(t); }
+    }
+    out[T.name] = firsts.filter((t) => T.inHours(t.min % 1440)).map((t) => { const net = t.pl == null ? null : t.pl - COST; return { ...t, test: T.name, net, lotNet: net == null ? null : net * TEST_LOT }; });
+  }
+  return out;
+}
+// the most trades and the most lots open at the same time (entry minute to exit minute; a trade closed in a minute no longer
+// counts in that minute)
+export function concurrency(xs: { min: number; exitMin: number; lot: number }[]) {
+  const ev: [number, number, number][] = [];
+  for (const x of xs) { ev.push([x.min, 1, x.lot]); if (Number.isFinite(x.exitMin)) ev.push([Math.max(x.exitMin, x.min), -1, -x.lot]); }
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let n = 0, lots = 0, maxN = 0, maxLots = 0, atN = 0, atL = 0;
+  for (const [m, dn, dl] of ev) { n += dn; lots += dl; if (n > maxN) { maxN = n; atN = m; } if (lots > maxLots + 1e-9) { maxLots = lots; atL = m; } }
+  return { trades: maxN, tradesAt: atN ? new Date(atN * 60000).toISOString() : "", lots: Math.round(maxLots * 100) / 100, lotsAt: atL ? new Date(atL * 60000).toISOString() : "" };
 }
 
 // trading days (Mon-Fri trading days) and weeks in a period [fromMs, toMs)

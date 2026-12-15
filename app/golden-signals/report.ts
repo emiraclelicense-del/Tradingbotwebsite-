@@ -2,7 +2,7 @@
 // Kaiser's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, type GoldenData, type Row } from "../golden-demos/engine";
-import { buildSignals, figures, listOf, periodOf, LISTS, SECTIONS, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal } from "./signals";
+import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS, SECTIONS, TESTS, TEST_LOT, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal } from "./signals";
 
 // Kaiser's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
@@ -40,5 +40,13 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
     .filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
   const ggOne = figures(gg, (i) => (gg[i].pl == null ? null : gg[i].pl! - COST), period);
   const ggLot = figures(gg, (i) => (gg[i].pl == null ? null : (gg[i].pl! - COST) * gg[i].lot), period);
-  return { signals: shown, night, lists, wideTier, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot }, period, lots };
+  // Kaiser 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
+  const built = buildTests(rows);
+  const tests = TESTS.map((T) => { const xs = built[T.name].filter(inP);
+    return { name: T.name, hours: T.hours, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period) }; });
+  // "All signals and tests together": the Bounce and Rebound signals (the Wide list, at their tier lot) and the three tests (0.5 lot)
+  const comb = [...wide.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, lot: s.tierLot })),
+    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, lot: TEST_LOT })))];
+  const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb) };
+  return { signals: shown, night, lists, wideTier, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot }, tests, together, period, lots };
 }

@@ -133,6 +133,8 @@ drop policy if exists "Anyone can view m1 candles" on public.m1_candles;
 create policy "Anyone can view m1 candles" on public.m1_candles for select using (true);
 grant select on public.m1_candles to anon, authenticated;
 grant select, insert, update on public.m1_candles to service_role;
+-- M1 Data page (15 Dec 2026): "Delete the uploaded candles" removes a wrong CSV upload (only source 'csv-upload', through /api/m1-feed)
+grant delete on public.m1_candles to service_role;
 
 -- ===== Alexior Research (/research): strategy name, YouTube link, explanation. Run this block in the Supabase SQL Editor; safe to run again =====
 create table if not exists public.research_strategies (

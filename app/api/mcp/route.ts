@@ -256,8 +256,10 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     by_chart: g.tfTable.rows.map((x) => ({ chart: gTf(x.tf), ...Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(x.cells[k] as unknown as Record<string, unknown>)])) })),
     by_chart_total: Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(g.tfTable.total[k] as unknown as Record<string, unknown>)])),
     rules: demo ? [] : g.rulesTable.map((r) => ({ rule: r.rule, this_week: { week_of: g.thisWeek, trades: r.wkN, usd: r.wkUsd }, all_time: { trades: r.n, usd: r.usd } })),
-    by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn } })),
-    by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd } })),
+    by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
+    by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
+    // Kaiser 15 Dec: the Golden Map card (follows every filter, the result filter included)
+    golden_map_card: demo ? null : { trades: g.stMap.n, map_1_lot: g.stMap.map, run_same_trades_1_lot: g.stMap.run, map_after_cost: g.stMap.mapCost, run_after_cost: g.stMap.runCost, map_lot_used: g.stMap.mapLot, map_lot_used_after_cost: g.stMap.mapLotCost, run_lot_used: g.stMap.runLot, run_lot_used_after_cost: g.stMap.runLotCost },
     win_rate_groups: Object.fromEntries(g.lab.groups),
     // Kaiser 15 Dec: Golden Map against Run (display only), trades taken with the rules, after the $17 cost a lot
     golden_map: demo ? null : (() => { const m = g.goldenMap, f = (o: typeof m.total) => ({ trades: o.n, run_1_lot: r2(o.run1), map_1_lot: r2(o.map1), run_lot_used: r2(o.runL), map_lot_used: r2(o.mapL) });

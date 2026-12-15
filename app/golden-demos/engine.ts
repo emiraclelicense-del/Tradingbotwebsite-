@@ -514,6 +514,14 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       strike: sum(w.map((r) => r.rl!.sk)), split: sum(w.map((r) => r.rl!.sp)), hasTargets: w.some((r) => r.rl!.sk != null || r.rl!.sp != null),
       ...(() => { const g = w.filter((r) => r.rl!.gd != null); return { gN: g.length, guard: sum(g.map((r) => r.rl!.gd)), gRun: sum(g.map(pl)) }; })() };
   };
+  // Kaiser 15 Dec (display): the Golden Map card - trades taken with the rules that have a Golden Map result; 1 lot and the lot
+  // used, before and after the $17 cost (a lot), with the Run on the same trades
+  const mapStat = (rows: Row[]) => {
+    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && r.map != null), lot = (r: Row) => r.rl!.k?.lot ?? 1;
+    return { n: w.length, wins: w.filter((r) => r.map! > 0.5).length, map: sum(w.map((r) => r.map!)), run: sum(w.map((r) => r.rl!.pl)), mapCost: sum(w.map((r) => r.map! - COST)), runCost: sum(w.map((r) => r.rl!.pl! - COST)),
+      mapLot: sum(w.map((r) => r.map! * lot(r))), runLot: sum(w.map((r) => r.rl!.pl! * lot(r))), mapLotCost: sum(w.map((r) => (r.map! - COST) * lot(r))), runLotCost: sum(w.map((r) => (r.rl!.pl! - COST) * lot(r))) };
+  };
+  const stMap = mapStat(shown);
   // a chart cell / total: the script WITH the rules (the skips on), the demo account as traded
   const cellOf = (rows: Row[]) => { if (demo) return statOf(rows); const r = ruleStat(rows); return { ...r, closed: r.n, skipped: r.notTaken }; };
   const stR = ruleStat(all);
@@ -616,13 +624,13 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { weeks: [...wk.entries()].sort((a, b) => b[0].localeCompare(a[0])), plays, charts, how: [...how.entries()].sort((a, b) => a[0].localeCompare(b[0])), total, noMd };
   })();
   // by trading day (to 17:00 New York) and by week: with the rules / without
-  type DayAgg = { n: number; usd: number; rn: number; rusd: number };
+  type DayAgg = { n: number; usd: number; rn: number; rusd: number; map: number; mn: number };
   const byDay = (() => {
     const d = new Map<string, DayAgg>(), w = new Map<string, DayAgg>();
     for (const r of all) {
       if (!r.rl || r.rl.pl == null) continue;
       const day = nyDayOf(Date.parse(r.rl.t0));
-      for (const [m, k] of [[d, day], [w, nyWeekOf(day)]] as const) { const o = m.get(k) ?? { n: 0, usd: 0, rn: 0, rusd: 0 }; if (r.rl.inR) { o.n++; o.usd += r.rl.pl; } if (r.rl.raw) { o.rn++; o.rusd += r.rl.pl; } m.set(k, o); }
+      for (const [m, k] of [[d, day], [w, nyWeekOf(day)]] as const) { const o = m.get(k) ?? { n: 0, usd: 0, rn: 0, rusd: 0, map: 0, mn: 0 }; if (r.rl.inR) { o.n++; o.usd += r.rl.pl; if (r.map != null) { o.mn++; o.map += r.map; } } if (r.rl.raw) { o.rn++; o.rusd += r.rl.pl; } m.set(k, o); }
     }
     const srt = (m: Map<string, DayAgg>) => [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
     return { days: srt(d), weeks: srt(w) };
@@ -634,5 +642,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const tfs = ALL_TFS.filter((t) => per.some((rows) => rows.some((r) => r.tf === t)));
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
-  return { v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

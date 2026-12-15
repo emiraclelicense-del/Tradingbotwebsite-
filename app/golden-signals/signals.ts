@@ -11,12 +11,20 @@
 // - Confirmed (each list on its own): a signal with a double (Top: on M20+ with a double) while no signal with the same label
 //   is still open (open = entry minute until the exit minute; closed in the same minute or earlier no longer blocks).
 // - Wide tier lot: Top 2, Core 1, Wide only 0.5 (settings).
+// Kaiser 15 Dec (time sections, PKT = UTC + 5): Early 00:00-03:59 UTC (05:00-08:59 PKT, the team), Community 04:00-12:59 UTC
+// (09:00-17:59 PKT), Night 19:00-21:59 UTC (00:00-02:59 PKT, data only). Early + Community = the signal hours above, unchanged.
+// The Night is built on its own (its own blocks, doubles and confirmed labels inside 19:00-21:59 UTC) and also takes the trades
+// the bot's late-hours pause left out (from 21:00 UTC = 02:00 PKT) with their paper result (own exit, 1 lot), marked "bot paused".
 
 import { COST, type Row } from "../golden-demos/engine";
 
 export type ListName = "Top" | "Core" | "Wide" | "Confirmed Top" | "Confirmed Core" | "Confirmed Wide";
 export const LISTS: ListName[] = ["Top", "Core", "Wide", "Confirmed Top", "Confirmed Core", "Confirmed Wide"];
 export const TIER_LOTS_DEFAULT = { top: 2, core: 1, wide: 0.5 };
+export type Section = "Early" | "Community" | "Night";
+export const SECTIONS: Section[] = ["Early", "Community", "Night"];
+export const SECTION_INFO: Record<Section, string> = { Early: "05:00-08:59 PKT (00:00-03:59 UTC) · the team", Community: "09:00-17:59 PKT (04:00-12:59 UTC) · the community", Night: "00:00-02:59 PKT (19:00-21:59 UTC) · data only" };
+const sectionOf = (h: number): Section | null => (h < 4 ? "Early" : h < 13 ? "Community" : h >= 19 && h < 22 ? "Night" : null);
 
 export type Trade = {
   key: string; zone: string; play: "Bounce" | "Rebound"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
@@ -24,6 +32,7 @@ export type Trade = {
   exitGuess: boolean;                 // closed but the script sent no exit time: the daily close (16:45 New York) is used, the latest it can be
   entry: string; pl: number | null;  // one lot, before cost
   block: number; hours: boolean;     // in the signal hours
+  section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
 };
 export type Signal = Trade & {
   net: number | null;                // one lot after cost
@@ -48,17 +57,17 @@ const zoneOf = (key: string) => key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replac
 // time order: the minute, then the higher chart first
 const byTime = (a: Trade, b: Trade) => a.min - b.min || b.tf - a.tf || a.key.localeCompare(b.key);
 
-// rows = the Bounce (play 0) and Rebound (play 2) rows of the Golden Gate Updated engine
-export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT) {
+// rows = the Bounce (play 0) and Rebound (play 2) rows of the Golden Gate Updated engine; night = build the Night section
+export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = false) {
   const trades: Trade[] = [];
   for (const r of rows) {
-    if ((r.play !== 0 && r.play !== 2) || !r.rl || !r.rl.inS || !Number.isFinite(Date.parse(r.rl.t0))) continue;
+    if ((r.play !== 0 && r.play !== 2) || !r.rl || !(r.rl.inS || (night && r.rl.lh)) || !Number.isFinite(Date.parse(r.rl.t0))) continue;
     const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "";
     const min = cutMin(r.rl.t0), h = new Date(min * 60000).getUTCHours();
     const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
       t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-      entry: r.entry, pl: r.rl.pl, block: -1, hours: h < 13 });
+      entry: r.entry, pl: r.rl.pl, block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS });
   }
   trades.sort(byTime);
   // blocks: per play and side, 5 minutes or less after the block's last trade

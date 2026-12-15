@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, type DayMode as GDay } from "../../golden-demos/engine";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
-import { LISTS } from "../../golden-signals/signals";
+import { LISTS, type Signal } from "../../golden-signals/signals";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 
 // MCP connector (Model Context Protocol, Streamable HTTP, stateless JSON): lets Claude read this site's data.
@@ -165,7 +165,8 @@ const TOOLS = [
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
-        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core or Confirmed Wide" },
+        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, or Community (the Community view)" },
+        section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
         rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
       },
     },
@@ -348,13 +349,19 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const rep = signalsReport(data, fromMs, toMs);
     const fig = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ ...x, weeks: { ...x.weeks } });
     const want = typeof a.list === "string" ? LISTS.find((l) => l.toLowerCase() === a.list!.toString().trim().toLowerCase()) : undefined;
+    const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "community";
+    const sec = typeof a.section === "string" ? (["Early", "Community", "Night"] as const).find((k) => k.toLowerCase() === String(a.section).trim().toLowerCase()) : undefined;
     const n = rowsWanted(a.rows);
+    const row = (x: Signal) => ({ time_utc: x.t0, section: x.section, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, exit_utc: x.exitIso, double: x.double,
+      tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet, bot_paused: x.paused });
+    const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
       golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
-      rows: want ? rep.lists[want].signals.slice(0, n).map((x) => ({ time_utc: x.t0, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, exit_utc: x.exitIso, double: x.double,
-        tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet })) : [] });
+      sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
+      community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
+      rows: wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "history_page") return r2(await historyTool(pub, a));

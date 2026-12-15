@@ -2,7 +2,7 @@
 // Kaiser's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, type GoldenData, type Row } from "../golden-demos/engine";
-import { buildSignals, figures, listOf, periodOf, LISTS, TIER_LOTS_DEFAULT, type ListName, type Signal } from "./signals";
+import { buildSignals, figures, listOf, periodOf, LISTS, SECTIONS, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal } from "./signals";
 
 // Kaiser's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
@@ -18,11 +18,21 @@ export function goldenRows(data: GoldenData): Row[] {
 
 export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT) {
   const rows = goldenRows(data);
-  const { signals } = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2), lots);
+  const br = rows.filter((r) => r.play === 0 || r.play === 2);
+  const { signals } = buildSignals(br, lots);
   const inP = (s: { min: number }) => s.min * 60000 >= fromMs && s.min * 60000 < toMs;
   const shown = signals.filter(inP);
   const period = periodOf(fromMs, Math.min(toMs, Date.now()));
-  const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name); return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period) }]; })) as Record<ListName, { signals: Signal[]; fig: ReturnType<typeof figures> }>;
+  // the lists (Early + Community = the signal hours, as before) and each time section on its own; the Night is data only
+  const night = buildSignals(br, lots, true).signals.filter((s) => s.section === "Night" && inP(s));
+  const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);
+    const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period) }]; })) as Record<Section, { signals: Signal[]; fig: ReturnType<typeof figures> }>;
+    return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), sec }]; })) as Record<ListName, { signals: Signal[]; fig: ReturnType<typeof figures>; sec: Record<Section, { signals: Signal[]; fig: ReturnType<typeof figures> }> }>;
+  // the Community view (Kaiser 15 Dec): Core signals 09:00-17:59 PKT, labelled at the signal: Top · Confirmed (a live double),
+  // Top (M20+), Core; one lot and the tier lot (Top lots.top, Core lots.core); no daily cap
+  const community = lists.Core.sec.Community.signals.map((s) => { const label = s.double ? "Top · Confirmed" : s.tf >= 20 ? "Top" : "Core", lot = label === "Core" ? lots.core : lots.top;
+    return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot }; });
+  const communityFig = { oneLot: figures(community, (i) => community[i].net, period), tierLot: figures(community, (i) => community[i].lotNet, period) };
   const wide = lists.Wide.signals;
   const wideTier = figures(wide, (i) => wide[i].tierNet, period);
   // Golden Gate itself: every trade taken with the rules (the four plays), one lot and the lot used, after the cost
@@ -30,5 +40,5 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
     .filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
   const ggOne = figures(gg, (i) => (gg[i].pl == null ? null : gg[i].pl! - COST), period);
   const ggLot = figures(gg, (i) => (gg[i].pl == null ? null : (gg[i].pl! - COST) * gg[i].lot), period);
-  return { signals: shown, lists, wideTier, gg: { oneLot: ggOne, lotUsed: ggLot }, period, lots };
+  return { signals: shown, night, lists, wideTier, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot }, period, lots };
 }

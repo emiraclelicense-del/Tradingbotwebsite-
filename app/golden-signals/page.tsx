@@ -5,7 +5,7 @@ import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { EMPTY_GOLDEN, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
-import { LISTS, type Figures, type ListName, type Signal } from "./signals";
+import { figures, LISTS, SECTIONS, SECTION_INFO, type Figures, type ListName, type Section, type Signal } from "./signals";
 
 // Golden Signals (Kaiser's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
 // nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
@@ -29,6 +29,8 @@ export default function GoldenSignalsPage() {
   const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [lots, setLots] = useState({ top: 2, core: 1, wide: 0.5 });
   const [list, setList] = useState<ListName>("Top");
+  // Kaiser 15 Dec: the time sections (Total = Early + Community, the signal hours as before; the Night is data only)
+  const [sec, setSec] = useState<"Total" | Section>("Total");
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
@@ -46,14 +48,18 @@ export default function GoldenSignalsPage() {
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
     : [dFrom ? Date.parse(`${dFrom}T00:00:00Z`) - 2 * 3600000 : 0, dTo ? Date.parse(`${dTo}T00:00:00Z`) + 22 * 3600000 : Infinity];
   const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots)), [data, loading, fromMs, toMs, lots]);
-  const rows: Signal[] = rep ? rep.lists[list].signals : [];
+  const sigOf = (l: ListName): Signal[] => (!rep ? [] : sec === "Total" ? rep.lists[l].signals : rep.lists[l].sec[sec].signals);
+  const figOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].fig : rep.lists[l].sec[sec].fig);
+  const rows: Signal[] = sigOf(list);
+  const wideTierFig = useMemo(() => { if (!rep) return undefined; if (sec === "Total") return rep.wideTier; const w = rep.lists.Wide.sec[sec].signals; return figures(w, (i) => w[i].tierNet, rep.period); }, [rep, sec]);
 
   const summary: [string, Figures | undefined][] = rep ? [
-    ...LISTS.slice(0, 3).map((l) => [`Golden Signals ${l}`, rep.lists[l].fig] as [string, Figures]),
-    [`Golden Signals Wide, tier lot ${lots.top} / ${lots.core} / ${lots.wide}`, rep.wideTier],
-    ...LISTS.slice(3).map((l) => [l, rep.lists[l].fig] as [string, Figures]),
-    ["Golden Gate itself (one lot)", rep.gg.oneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed],
+    ...LISTS.slice(0, 3).map((l) => [`Golden Signals ${l}`, figOf(l)] as [string, Figures]),
+    [`Golden Signals Wide, tier lot ${lots.top} / ${lots.core} / ${lots.wide}`, wideTierFig],
+    ...LISTS.slice(3).map((l) => [l, figOf(l)] as [string, Figures]),
+    ...(sec === "Total" ? [["Golden Gate itself (one lot)", rep.gg.oneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed]] as [string, Figures][] : []),
   ] : [];
+  const secLabel = sec === "Total" ? "Total (Early + Community)" : `${sec} · ${SECTION_INFO[sec]}`;
   // one line under each list name in the week-by-week table: which plays and charts it holds
   const listNote = (name: string) => name === "Golden Signals Top" ? "Bounce M10+ · Rebound M15+ · on M20+ or with a double"
     : name === "Golden Signals Core" ? "Bounce M10+ · Rebound M15+"
@@ -69,7 +75,7 @@ export default function GoldenSignalsPage() {
     const wb = new ExcelJS.Workbook(), r0 = (v: number | null) => (v == null ? "" : Math.round(v * 100) / 100);
     const sum = wb.addWorksheet("Summary");
     sum.columns = [{ width: 44 }, ...Array(14).fill({ width: 14 })];
-    sum.addRow([`Golden Signals · ${PERIODS.find(([v]) => v === mode)?.[1]}`, `${utc(new Date(fromMs).toISOString())} to ${Number.isFinite(toMs) ? utc(new Date(toMs).toISOString()) : "now"} UTC`, `${rep.period.tradingDays} trading days`]).font = { bold: true, size: 13 };
+    sum.addRow([`Golden Signals · ${PERIODS.find(([v]) => v === mode)?.[1]} · ${secLabel}`, `${utc(new Date(fromMs).toISOString())} to ${Number.isFinite(toMs) ? utc(new Date(toMs).toISOString()) : "now"} UTC`, `${rep.period.tradingDays} trading days`]).font = { bold: true, size: 13 };
     sum.addRow([]);
     sum.addRow(["List", "Signals", "Wins", "Losses", "Win rate", "Total", "Deepest drop", "Drop from (UTC)", "Drop to (UTC)", "Losing days", "Days with a signal", "Worst day", "Best day", "Losing weeks", "A week / a day / most in a day"]).font = { bold: true };
     for (const [name, f] of summary) if (f) sum.addRow([name, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), r0(f.drop.amount), utc(f.drop.from), utc(f.drop.to), f.days.losing, f.days.withSignal,
@@ -78,14 +84,25 @@ export default function GoldenSignalsPage() {
     sum.addRow(["By week (signals / result)", ...weeks.map((w) => `Week of ${w}`)]).font = { bold: true };
     for (const [name, f] of summary) if (f) sum.addRow([name, ...weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return o ? `${o.n} / ${r0(o.total)}` : ""; })]);
     sum.addRow([]);
+    sum.addRow(["By time section (signals / win rate / total after cost)", ...SECTIONS.map((k) => `${k} · ${SECTION_INFO[k]}`), "Total (Early + Community)"]).font = { bold: true };
+    const cell = (f: Figures) => `${f.n} / ${f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`} / ${r0(f.total)}`;
+    for (const l of LISTS) sum.addRow([l, ...SECTIONS.map((k) => cell(rep.lists[l].sec[k].fig)), cell(rep.lists[l].fig)]);
+    sum.addRow([]);
+    sum.addRow(["Community view (Core, 09:00-17:59 PKT)", "Signals", "Wins", "Losses", "Win rate", "Total"]).font = { bold: true };
+    for (const [nm, f] of [["One lot", rep.communityFig.oneLot], [`Tier lot (Top ${lots.top}, Core ${lots.core})`, rep.communityFig.tierLot]] as [string, Figures][]) sum.addRow([nm, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total)]);
+    sum.addRow([]);
     sum.addRow(["Floating drawdown (open trades): not on the website yet - the script's own figure from ticks is the exact one."]);
+    const cw = wb.addWorksheet("Community view", { views: [{ state: "frozen", ySplit: 1 }] });
+    cw.columns = [["Time UTC", 17], ["Time PKT", 17], ["Label", 16], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Lot", 6], ["Result at the lot", 13], ["Exit time UTC", 17], ["Double", 7]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+    cw.getRow(1).font = { bold: true };
+    for (const s of rep.community) cw.addRow([utc(s.t0), pkt(s.t0), s.label, s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), s.lot, r0(s.lotNet), utc(s.exitIso), s.double ? "yes" : "no"]);
     for (const l of LISTS) {
       const ws = wb.addWorksheet(`Golden Signals ${l}`.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
       const wide = l === "Wide";
-      ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Exit time UTC", 17], ["Double", 7], ["Tiers", 16], ["Confirmed", 12],
+      ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Section", 10], ["Bot paused (Night, paper result)", 10], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Exit time UTC", 17], ["Double", 7], ["Tiers", 16], ["Confirmed", 12],
         ...(wide ? [["Tier at signal", 9], ["Tier lot", 7], ["Result at tier lot", 13]] : [])].map(([header, width]) => ({ header: String(header), width: Number(width) }));
       ws.getRow(1).font = { bold: true };
-      for (const s of rep.lists[l].signals) ws.addRow([utc(s.t0), pkt(s.t0), s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), utc(s.exitIso), s.double ? "yes" : "no",
+      for (const s of [...rep.lists[l].signals, ...rep.lists[l].sec.Night.signals]) ws.addRow([utc(s.t0), pkt(s.t0), s.section ?? "", s.paused ? "yes" : "", s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), utc(s.exitIso), s.double ? "yes" : "no",
         [s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" / "), s.confirmed[l.replace("Confirmed ", "") as "Top" | "Core" | "Wide"] ? "yes" : "no",
         ...(wide ? [s.tier, s.tierLot, r0(s.tierNet)] : [])]);
     }
@@ -99,7 +116,7 @@ export default function GoldenSignalsPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · SIGNALS (KAISER&apos;S NOTE V9)</p><h1>Golden <span>Signals</span></h1>
-      <p className="subhead">A record beside the Golden Gate demo script: no extra orders. Only Bounce and Rebound trades the script really took (all rules, the clear-15-minute-trend skip ignored), touched or triggered 00:00–12:59 UTC, one lot after the $17 cost. A block = same play and side, 5 minutes or less apart: one signal a block. Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double (another block on the same side had a Core trade 1–14 minutes before). Confirmed: a signal with a double while no signal with the same label is open.</p></div></section>
+      <p className="subhead">A record beside the Golden Gate demo script: no extra orders. Only Bounce and Rebound trades the script really took (all rules, the clear-15-minute-trend skip ignored), touched or triggered 00:00–12:59 UTC (05:00–17:59 PKT: the Early and Community sections; the Night section 00:00–02:59 PKT is shown on its own, data only), one lot after the $17 cost. A block = same play and side, 5 minutes or less apart: one signal a block. Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double (another block on the same side had a Core trade 1–14 minutes before). Confirmed: a signal with a double while no signal with the same label is open.</p></div></section>
 
     {error && <p className="notice">{error}</p>}
 
@@ -108,13 +125,16 @@ export default function GoldenSignalsPage() {
         {PERIODS.map(([v, label]) => <button key={v} type="button" className={mode === v ? "active" : ""} aria-pressed={mode === v} onClick={() => setMode(v)}>{label}</button>)}
         {mode === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}
       </div></fieldset>
+      <fieldset className="time-filter"><legend>Time section (PKT)</legend><div className="time-filter-buttons">
+        {(["Total", ...SECTIONS] as const).map((k) => <button key={k} type="button" className={sec === k ? "active" : ""} aria-pressed={sec === k} onClick={() => setSec(k)} title={k === "Total" ? "Early + Community: 05:00-17:59 PKT, the page as before" : SECTION_INFO[k]}>{k === "Total" ? "Total (05:00-17:59)" : k === "Early" ? "Early 05:00-08:59" : k === "Community" ? "Community 09:00-17:59" : "Night 00:00-02:59"}</button>)}
+      </div></fieldset>
       <fieldset className="time-filter"><legend>Wide tier lot (settings)</legend><div className="gs-lots">
         {(["top", "core", "wide"] as const).map((k) => <label key={k}>{k === "top" ? "Top lot" : k === "core" ? "Core lot" : "Wide lot"}<input type="number" min={0} step={0.1} value={lots[k]} onChange={(e) => setLots((o) => ({ ...o, [k]: Math.max(0, Number(e.target.value) || 0) }))} /></label>)}
         <button type="button" className="primary" onClick={exportExcel} disabled={!rep}>Export Excel</button>
       </div></fieldset>
     </section>
 
-    <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
+    <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total</th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={14}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>
           <td><b>{name}</b>{!name.startsWith("Golden Gate") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}</td>
@@ -129,17 +149,34 @@ export default function GoldenSignalsPage() {
       <p className="news-source">A day runs 22:00–22:00 UTC (named by the date it ends on), a week from Sunday 22:00 UTC (named by its Monday). Deepest drop = the largest fall of the running total of closed results from an earlier high, in the order the trades were opened. Floating drawdown (open trades) is not on the website yet: the script&apos;s own figure from ticks is the exact one.</p>
     </section>
 
+    {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">TIME SECTIONS (PKT = UTC + 5)</p><h2>Every list by time section</h2></div></div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th>{SECTIONS.map((k) => <th key={k}>{k}<span className="entry-sub">{SECTION_INFO[k]}</span></th>)}<th>Total<span className="entry-sub">Early + Community</span></th></tr></thead>
+        <tbody>{LISTS.map((l) => <tr key={l} className={l.startsWith("Confirmed") ? "gs-conf" : ""}><td><b>{l}</b></td>{[...SECTIONS.map((k) => rep.lists[l].sec[k].fig), rep.lists[l].fig].map((f, i) => <td key={i} className={cls(f.total)}><b>{f.n}</b> · {f.winRate == null ? "—" : `${f.winRate.toFixed(0)}%`} · {usd(f.total)}</td>)}</tr>)}</tbody></table></div>
+      <p className="news-source">Signals · win rate · total after the $17 cost, one lot. The section is read from the touch time (Bounce) or the trigger time (Rebound), start included, end excluded. Night signals from 02:00 PKT fall in the bot&apos;s late-hours pause: recorded with their paper result (own exit, one lot, flat at the daily close 16:45 New York) and marked &quot;bot paused&quot;.</p>
+    </section>}
+
+    {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW</p><h2>What the community receives</h2><p className="entry-sub">Core signals 09:00–17:59 PKT · label at the signal: Top · Confirmed (a live double), Top (M20 or above), Core · no daily cap</p></div><span>{rep.community.length} signals</span></div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>Lot</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>A week</th><th>A day</th></tr></thead>
+        <tbody>{([["One lot", rep.communityFig.oneLot], [`Tier lot (Top ${lots.top}, Core ${lots.core})`, rep.communityFig.tierLot]] as [string, Figures][]).map(([nm, f]) => <tr key={nm}><td><b>{nm}</b><span className="entry-sub">{(["Top · Confirmed", "Top", "Core"] as const).map((lb) => `${lb} ${rep.community.filter((x) => x.label === lb).length}`).join(" · ")}</span></td>
+          <td><b>{f.n}</b></td><td className="positive">{f.wins}</td><td className="negative">{f.losses}</td><td>{f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`}</td><td className={cls(f.total)}><b>{usd(f.total)}</b></td>
+          <td className="negative">{usd(f.drop.amount)}</td><td>{f.days.losing} of {f.days.withSignal}</td><td>{f.weeks.losing} of {f.weeks.n}</td><td>{f.perWeek.toFixed(1)}</td><td>{f.perDay.toFixed(1)}</td></tr>)}</tbody></table></div>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>Time PKT</th><th>Label</th><th>Play</th><th>Chart</th><th>Side</th><th>Entry</th><th>Result (1 lot)</th><th>Lot</th><th>At the lot</th><th>Exit UTC</th></tr></thead>
+        <tbody>{rep.community.length === 0 ? <tr><td className="empty" colSpan={10}>No signal in this period.</td></tr> : [...rep.community].reverse().map((s) => <tr key={`${s.key}|${s.t0}`}>
+          <td><b>{pkt(s.t0)}</b></td><td><span className={`pill ${s.label === "Core" ? "" : "gain"}`}>{s.label}</span></td><td>{s.play}</td><td><b>{tfLabel(String(s.tf))}</b></td><td><span className={`pill ${s.side === "buy" ? "gain" : "loss"}`}>{s.side.toUpperCase()}</span></td>
+          <td>{s.entry}</td><td className={cls(s.net)}><b>{s.net == null ? "open" : usd(s.net)}</b></td><td>{s.lot}</td><td className={cls(s.lotNet)}>{usd(s.lotNet)}</td><td>{utc(s.exitIso)}</td></tr>)}</tbody></table></div>
+    </section>}
+
     {rep && (() => { const miss = rep.signals.filter((x) => x.double && x.exitGuess).length; return miss > 0 && <p className="notice">Confirmed groups are not exact yet: {miss} signals with a double have no exit time in the stored script data, so for them the daily close (16:45 New York, the latest a trade can close) counts as the exit. They become exact when the scripts re-send their history with the exit times (Golden Bounce v1.42, Golden Rebound v1.42).</p>; })()}
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">BY WEEK</p><h2>Signals and result, week by week</h2></div></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th>{weeks.map((w) => <th key={w}>Week of {shortDay(w)}</th>)}</tr></thead>
         <tbody>{summary.map(([name, f]) => f && <tr key={name}><td><b>{name}</b>{listNote(name) && <span className="entry-sub">{listNote(name)}</span>}</td>{weeks.map((w) => { const o = f.weeks.list.find((x) => x.week === w); return <td key={w} className={cls(o?.total)}>{o ? <><b>{o.n}</b> · {usd(o.total)}</> : "—"}</td>; })}</tr>)}</tbody></table></div>
     </section>}
 
-    <section className="table-card"><div className="table-title"><div><p className="eyebrow">SIGNALS</p><h2>{list === "Top" || list === "Core" || list === "Wide" ? `Golden Signals ${list}` : list}</h2></div><span>{rows.length} signals</span></div>
+    <section className="table-card"><div className="table-title"><div><p className="eyebrow">SIGNALS</p><h2>{list === "Top" || list === "Core" || list === "Wide" ? `Golden Signals ${list}` : list}</h2><p className="entry-sub">{secLabel}</p></div><span>{rows.length} signals</span></div>
       <div className="time-filter-buttons gs-tabs">{LISTS.map((l) => <button key={l} type="button" className={list === l ? "active" : ""} aria-pressed={list === l} onClick={() => setList(l)}>{l}</button>)}</div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>Time UTC</th><th>PKT</th><th>Play</th><th>Chart</th><th>Side</th><th>Zone ID</th><th>Entry</th><th>Result (1 lot)</th><th>Exit UTC</th><th>Double</th><th>Tiers</th><th>Confirmed</th>{list === "Wide" && <><th>Tier</th><th>Tier lot</th><th>At tier lot</th></>}</tr></thead>
         <tbody>{rows.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No signal in this period."}</td></tr> : [...rows].reverse().map((s) => <tr key={`${s.key}|${s.t0}`}>
-          <td><b>{utc(s.t0)}</b></td><td>{pkt(s.t0).slice(11)}</td><td>{s.play}</td><td><b>{tfLabel(String(s.tf))}</b></td><td><span className={`pill ${s.side === "buy" ? "gain" : "loss"}`}>{s.side.toUpperCase()}</span></td>
+          <td><b>{utc(s.t0)}</b></td><td>{pkt(s.t0).slice(11)}<span className="entry-sub">{s.section}{s.paused ? " · bot paused" : ""}</span></td><td>{s.play}</td><td><b>{tfLabel(String(s.tf))}</b></td><td><span className={`pill ${s.side === "buy" ? "gain" : "loss"}`}>{s.side.toUpperCase()}</span></td>
           <td className="gs-zone">{s.zone}</td><td>{s.entry}</td><td className={cls(s.net)}><b>{s.net == null ? "open" : usd(s.net)}</b></td><td>{utc(s.exitIso)}</td>
           <td>{s.double ? <b className="positive">yes</b> : "no"}</td><td>{[s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" · ")}</td>
           <td>{(["Top", "Core", "Wide"] as const).filter((g) => s.confirmed[g]).map((g) => <span key={g} className="pill gain gs-conf-pill">{g}</span>)}</td>

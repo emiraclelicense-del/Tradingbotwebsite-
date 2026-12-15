@@ -45,7 +45,7 @@ export type Res = "win" | "be" | "loss" | "open" | "notraded";
 export const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
 export const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 export const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
-export type Row = { sel?: number | null; selHow?: string; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
@@ -83,7 +83,7 @@ export const fedMark = (unixS: number | null) => unixS != null && FOMC_MS.some((
 // taken (its result stays in the export as the paper result); the moving day ADDS the Bounce RANGING skips it takes. "Without the
 // rules" = what the script really traded. Old trigger = Reclaim mark only. Rows from before a rule's switch-on keep their result.
 export const COST = 17;
-export const RULES = ["Rule 1", "Rule 2", "Golden Flow", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake"] as const;
+export const RULES = ["Rule 1", "Rule 2", "Golden Flow", "Golden Flow V1 released", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake"] as const;
 export type Rule = (typeof RULES)[number];
 export const SWITCH_ON = "11 Dec 2026 14:00 UTC (19:00 PKT)";
 export const PZ_ON = "14 Dec 2026 14:00 UTC (19:00 PKT)";
@@ -91,6 +91,7 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "Rule 1": ["Golden Bounce", "skips", "11 Dec 2026 14:00 UTC (it acts only Sunday 19:00-22:00 New York: first 13 Dec)"],
   "Rule 2": ["Golden Break", "skips", "9 Dec 2026 23:15 UTC (18:15 New York)"],
   "Golden Flow": ["Golden Reclaim", "skips", SWITCH_ON],
+  "Golden Flow V1 released": ["Golden Reclaim", "takes back a Reclaim that Golden Flow alone stopped when it goes WITH the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)", "page: every row, switch Golden Flow V1 (on by default); script: Golden_Reclaim v1.43 from its update (older rows: their paper result)"],
   "Golden Pulse": ["Golden Reclaim", "skips", SWITCH_ON],
   "Golden Sweep": ["Golden Break", "skips", SWITCH_ON],
   "News rule": ["Break / Rebound / Reclaim", "skips", "60 min before / 30 min after, FOMC to 16:45 New York: in the scripts since the 10 Dec update (older rows: mark only)"],
@@ -311,18 +312,18 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
 }
 
 // gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
-export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null };
+export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number };   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
 export type GoldenData = { script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
-export type GoldenFilters = { days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean };
+export type GoldenFilters = { days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (Kaiser 15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
-const LAB_CACHE = new WeakMap<GoldenData, unknown>();
-function labCached<T>(data: GoldenData, make: () => T): T { if (!LAB_CACHE.has(data)) LAB_CACHE.set(data, make()); return LAB_CACHE.get(data) as T; }
+const LAB_CACHE = new WeakMap<GoldenData, Map<string, unknown>>();
+function labCached<T>(data: GoldenData, key: string, make: () => T): T { const m = LAB_CACHE.get(data) ?? new Map<string, unknown>(); LAB_CACHE.set(data, m); if (!m.has(key)) m.set(key, make()); return m.get(key) as T; }
 // everything the page works out from the data and its filters (the cards, tables, rules, labels, export)
 export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const { script, skipped, live, brk, rr } = data;
   const quiet = data.quiet ?? {};
-  const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f;
+  const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f, v1 = f.v1 !== false;
   // filters shared by everything on the page (time, chart, session, side)
   // Kaiser 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
@@ -373,7 +374,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // lh (Golden Signals Night, Kaiser 15 Dec): taken but for the late-hours pause alone (the clear-15-minute-trend skip ignored, as in
   // Golden Signals); pauseBase = a row the script itself paused ("PAUSE: LATE HOURS", paper result kept)
   const rlMake = (marks: (Rule | false)[], raw: boolean, inBase: boolean, pl: number | null, t0: string, ex: (number | null)[] = [], k: KInfo | null = null, pauseBase = false): RowRules => {
-    const m = marks.filter(Boolean) as Rule[]; return { lh: (inBase || pauseBase) && m.includes("Late hours") && m.every((r) => r === "Late hours" || r === "Clear 15-minute trend"), marks: m, raw, pl, t0, inR: inBase && !m.some((r) => SKIP_RULES.has(r)), inS: inBase && !m.some((r) => SKIP_RULES.has(r) && r !== "Clear 15-minute trend"), sk: pl == null ? null : ex[0] ?? null, sp: pl == null ? null : ex[1] ?? null, gd: pl == null ? null : ex[2] ?? null, k };
+    const m = marks.filter(Boolean) as Rule[], rel = m.includes("Golden Flow V1 released"), skips = (r: Rule) => SKIP_RULES.has(r) && !(rel && r === "Golden Flow"); return { lh: (inBase || pauseBase) && m.includes("Late hours") && m.every((r) => r === "Late hours" || r === "Clear 15-minute trend"), marks: m, raw, pl, t0, inR: inBase && !m.some(skips), inS: inBase && !m.some((r) => skips(r) && r !== "Clear 15-minute trend"), sk: pl == null ? null : ex[0] ?? null, sp: pl == null ? null : ex[1] ?? null, gd: pl == null ? null : ex[2] ?? null, k };
   };
   const per = (p: Play) => { const t = lShown.filter((x) => x.play === p); const closed = t.filter((x) => x.result !== "open"); return { n: t.length, open: t.length - closed.length, wins: closed.filter((x) => (x.usd ?? 0) > 0).length, closed: closed.length, usd: sum(closed.map((x) => x.usd)) }; };
 
@@ -421,8 +422,15 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`, details: [...(x.recalc ? [recalcNote(x.recalc)] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), `Session: ${x.sess}`], zid: x.zid,
     rl: rlMake(x.paperTrig ? [(x.r2 === "1" || x.r2 === "2") && "Rule 2", (x.sw === "1" || x.sw === "2") && "Golden Sweep", !!x.fed && "News rule", nyFirst(x.t) && "New York first hour", lateHours(x.t) && "Late hours",
       (x.ga === "1" || x.ga === "2") && "Break switch A", (x.gb === "1" || x.gb === "2") && "Break switch B"] : [], x.trig, x.trig, x.paperTrig ? x.res : null, x.t, [x.strike, x.split], kOf(x.key, x.side, 1)) });
+  // Kaiser 15 Dec Golden Flow V1: a Reclaim Golden Flow marks goes on when it goes WITH the daily trend (the reading of its trading
+  // day: EMA 20 vs EMA 50 of the daily closes, last completed day); any other rule that stops it still stops it. The script's own
+  // "SKIP: GOLDEN FLOW" rows (Flow came first in the script, their paper result kept) are then taken with their paper result.
+  const dayTrend = (iso: string) => quiet[tradingDayOf(Date.parse(iso))];
   const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
-    return { ...BLANK, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && x.gate === "SKIP" && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${money((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
+    const dt = i === 3 ? dayTrend(x.trig) : undefined, dtr = dt?.t == null ? "" : `Daily trend ${dt.t > 0 ? "bullish" : dt.t < 0 ? "bearish" : "equal"} (EMA 20 ${dt.e20} / EMA 50 ${dt.e50})`;
+    const rlive = x.traded || /^(SKIP|PAUSE): /.test(x.why);
+    const rel = v1 && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
+    return { ...BLANK, dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && x.gate === "SKIP" && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${money((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
       tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT ?? "")], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
@@ -430,8 +438,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,
       details: [...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
       rl: (() => { const live = x.traded || /^(SKIP|PAUSE): /.test(x.why), h = i === 3 ? oldH(x) : null, rc = i === 3;
-        return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
-          rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded, live ? x.own : !x.traded && x.gate === "SKIP" && i === 2 ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null, x.trig, [x.strike, x.split], kOf(x.key, x.side, i), x.why.startsWith("PAUSE: LATE")); })() };
+        return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rel && "Golden Flow V1 released", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
+          rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded || (rel && x.why === "SKIP: GOLDEN FLOW"), live ? x.own : !x.traded && x.gate === "SKIP" && i === 2 ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null, x.trig, [x.strike, x.split], kOf(x.key, x.side, i), x.why.startsWith("PAUSE: LATE")); })() };
   };
   // Kaiser 15 Dec "Selected exit" (paper, 1 lot): Rebound / Break Run; Reclaim M10-M15 Strike, other charts Run; Bounce M10+ Run,
   // M1-M6 Strike after a quiet day (yesterday's trading-day range < 0.9 x the 20-day average, read at the restart), otherwise Guard
@@ -446,7 +454,26 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     }
     return { ...r, sel: x.pl, selHow: "Run" };
   };
-  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsBy0(i, pf).map(selOf);
+  // Kaiser 15 Dec "Golden Map" (display only, the bots keep their exits): one exit per taken trade - Bounce M1-M6 Strike after a
+  // quiet day, otherwise Guard (Run without a Guard result); Bounce M10+ Run; Reclaim M10-M15 Strike; Reclaim M1-M6 Strike after a
+  // quiet day AND H1 ADX (the script's, last gate input) from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break Run;
+  // moving-day trades their paper value (Run)
+  const mapOf = (r: Row): Row => {
+    const x = r.rl;
+    if (!x || x.pl == null) return { ...r, map: null, mapHow: "" };
+    const tf = Number(r.tf), q = quiet[tradingDayOf(Date.parse(x.t0))]?.q, qs = q == null ? " (quiet day not known)" : "";
+    const strike = (how: string): Row => (x.sk != null ? { ...r, map: x.sk, mapHow: how } : { ...r, map: x.pl, mapHow: "Run (no Strike result)" });
+    if (x.marks.includes("Moving day")) return { ...r, map: x.pl, mapHow: "Run (moving day, paper value)" };
+    if (r.play === 0 && tf <= 6) return q ? strike("Strike (quiet day)") : x.gd != null ? { ...r, map: x.gd, mapHow: `Guard${qs}` } : { ...r, map: x.pl, mapHow: `Run (no Guard result)${qs}` };
+    if (r.play === 3 && tf >= 10 && tf <= 15) return strike("Strike");
+    if (r.play === 3 && tf <= 6) {
+      const a = r.hadx ?? null;
+      if (q && a != null && a >= 15 && a < 25) return strike(`Strike (quiet day, H1 ADX ${a})`);
+      return { ...r, map: x.pl, mapHow: `Run (${q == null ? "quiet day not known" : !q ? "not a quiet day" : a == null ? "H1 ADX not known" : `H1 ADX ${a}`})` };
+    }
+    return { ...r, map: x.pl, mapHow: "Run" };
+  };
+  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsBy0(i, pf).map(selOf).map(mapOf);
   const rowsBy0 = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
   const scriptRows = (i: number): Row[] => rowsBy(i, pass);
@@ -496,7 +523,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // win-rate groups (inside = touch 00:00-13:00 UTC = 05:00-18:00 PKT): trades taken with the rules from 1 Nov 22:00 UTC, closed
   // before the last New York close (17:00 New York), a win = above the $17 cost. Recommended lot 1.5 = Bounce TOP inside (paper).
   type Lab = { dbl: boolean; grade: "TOP" | "STANDARD" | ""; inside: boolean; group: string; lot: number };
-  const lab = labCached(data, () => {
+  const lab = labCached(data, v1 ? "v1" : "old", () => {
     const T = (r: Row) => Date.parse(r.rl!.t0), sd = (r: Row) => r.side.toLowerCase();
     const rows = [0, 1, 2, 3].flatMap((i) => rowsBy(i, () => true)).filter((r) => r.rl && Number.isFinite(T(r)));
     const taken = rows.filter((r) => r.rl!.inR).sort((a, b) => T(a) - T(b));
@@ -544,7 +571,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const thisWeek = nyWeekOf(nyDayOf(Date.now()));
   const rulesFor = (ps: number[]) => {
     const rows = ps.flatMap((i) => rowsBy(i, passNT)).filter((r) => r.rl && r.rl.pl != null);
-    return RULES.map((rule) => { const xs = rows.filter((r) => rule === "Cold brake" ? r.play === 0 && r.rl!.inR && lab.brake.has(nyDayOf(Date.parse(r.rl!.t0))) : r.rl!.marks.includes(rule)), wk = xs.filter((r) => nyWeekOf(nyDayOf(Date.parse(r.rl!.t0))) === thisWeek);
+    return RULES.map((rule) => { const xs = rows.filter((r) => rule === "Cold brake" ? r.play === 0 && r.rl!.inR && lab.brake.has(nyDayOf(Date.parse(r.rl!.t0))) : rule === "Golden Flow V1 released" ? r.rl!.inR && r.rl!.marks.includes(rule) : r.rl!.marks.includes(rule)), wk = xs.filter((r) => nyWeekOf(nyDayOf(Date.parse(r.rl!.t0))) === thisWeek);
       return { rule, wkN: wk.length, wkUsd: sum(wk.map((r) => r.rl!.pl)), n: xs.length, usd: sum(xs.map((r) => r.rl!.pl)) }; });
   };
   const rulesTable = demo || loading ? [] : rulesFor(strat < 0 ? [0, 1, 2, 3] : [strat]);
@@ -567,6 +594,27 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const total = weeksL.reduce<ExitAgg>((t, [, o]) => { for (const k of Object.keys(t) as (keyof ExitAgg)[]) t[k] += o[k]; return t; }, { n: 0, run: 0, strike: 0, sn: 0, split: 0, pn: 0, guard: 0, gn: 0, sel: 0, seln: 0 });
     return { weeks: weeksL, total };
   })();
+  // Kaiser 15 Dec Golden Map against Run: trades taken with the rules, 1 lot and the lot used, after the $17 cost (a lot)
+  type MapAgg = { n: number; run1: number; map1: number; runL: number; mapL: number };
+  const goldenMap = (() => {
+    const z = (): MapAgg => ({ n: 0, run1: 0, map1: 0, runL: 0, mapL: 0 });
+    const wk = new Map<string, MapAgg>(), pl = new Map<string, MapAgg>(), ch = new Map<string, MapAgg>(), how = new Map<string, number>(), total = z(), noMd = z();
+    for (const r of all) {
+      const x = r.rl;
+      if (!x || !x.inR || x.pl == null || r.map == null) continue;
+      const lot = x.k?.lot ?? 1, md = x.marks.includes("Moving day");
+      const add = (o: MapAgg) => { o.n++; o.run1 += x.pl! - COST; o.map1 += r.map! - COST; o.runL += (x.pl! - COST) * lot; o.mapL += (r.map! - COST) * lot; };
+      const at = (m: Map<string, MapAgg>, k: string) => { const o = m.get(k) ?? z(); m.set(k, o); return o; };
+      add(total); if (!md) add(noMd);
+      add(at(wk, tradingWeekOf(tradingDayOf(Date.parse(x.t0)))));
+      add(at(pl, md ? `${PLAYS[r.play]} · moving day` : PLAYS[r.play]));
+      add(at(ch, `${r.play}|${r.tf}`));
+      const h = `${PLAYS[r.play].replace("Golden ", "")} · ${(r.mapHow ?? "").replace(/ \(.*$/, "")}`; how.set(h, (how.get(h) ?? 0) + 1);
+    }
+    const plays = [...pl.entries()].sort((a, b) => PLAYS.findIndex((p) => a[0].startsWith(p)) - PLAYS.findIndex((p) => b[0].startsWith(p)) || a[0].localeCompare(b[0]));
+    const charts = [...ch.entries()].sort((a, b) => Number(a[0].split("|")[0]) - Number(b[0].split("|")[0]) || Number(a[0].split("|")[1]) - Number(b[0].split("|")[1])).map(([k, o]) => [`${PLAYS[Number(k.split("|")[0])]} ${tfLabel(k.split("|")[1])}`, o] as [string, MapAgg]);
+    return { weeks: [...wk.entries()].sort((a, b) => b[0].localeCompare(a[0])), plays, charts, how: [...how.entries()].sort((a, b) => a[0].localeCompare(b[0])), total, noMd };
+  })();
   // by trading day (to 17:00 New York) and by week: with the rules / without
   type DayAgg = { n: number; usd: number; rn: number; rusd: number };
   const byDay = (() => {
@@ -586,5 +634,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const tfs = ALL_TFS.filter((t) => per.some((rows) => rows.some((r) => r.tf === t)));
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
-  return { exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

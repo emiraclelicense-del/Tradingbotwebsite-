@@ -105,7 +105,7 @@ const TOOLS = [
   },
   {
     name: "golden_demos",
-    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the notes, and optionally the trade rows with their labels. Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days).",
+    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the Golden Map against Run (display only; total, without the moving-day trades, by week / play / chart, 1 lot and lot used, after cost), the notes, and optionally the trade rows with their labels, Selected exit and Golden Map choice. Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days).",
     inputSchema: {
       type: "object",
       properties: {
@@ -118,6 +118,7 @@ const TOOLS = [
         session: { type: "string", description: "all (default), asian, london or newyork" },
         side: { type: "string", description: "all (default), buy or sell" },
         result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open, skip (every row the rules do not take)" },
+        golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
       },
     },
@@ -173,6 +174,7 @@ const TOOLS = [
         trades: { type: "string", description: "rules (default: taken with the rules), traded (as really traded, no rules) or paper (every result, paper too)" },
         exit: { type: "string", description: "run (default), strike, split, guard (M1-M6 Bounce only) or sel (Kaiser's Selected exit)" },
         cost: { type: "boolean", description: "Take off the $17 cost per trade (default true)" },
+        golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
         pairs: { type: "number", description: "How many ranked pairs of all four to list (default 12, max 100)" },
       },
     },
@@ -234,7 +236,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const dFrom = ymd(a.from), dTo = ymd(a.to);
   const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
-    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false };
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on" };
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
@@ -247,7 +249,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const cell = (c: Record<string, unknown>) => ({ trades: c.closed ?? c.n, wins: c.wins, usd: c.usd, skipped: c.skipped });
   const rowsN = rowsWanted(a.rows);
   return {
-    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res },
+    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off" },
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
     totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
@@ -257,10 +259,13 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn } })),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd } })),
     win_rate_groups: Object.fromEntries(g.lab.groups),
+    // Kaiser 15 Dec: Golden Map against Run (display only), trades taken with the rules, after the $17 cost a lot
+    golden_map: demo ? null : (() => { const m = g.goldenMap, f = (o: typeof m.total) => ({ trades: o.n, run_1_lot: r2(o.run1), map_1_lot: r2(o.map1), run_lot_used: r2(o.runL), map_lot_used: r2(o.mapL) });
+      return { total: f(m.total), without_moving_day: f(m.noMd), by_week: m.weeks.map(([w, o]) => ({ week_of: w, ...f(o) })), by_play: m.plays.map(([k, o]) => ({ play: k, ...f(o) })), by_chart: m.charts.map(([k, o]) => ({ chart: k, ...f(o) })), exit_chosen: Object.fromEntries(m.how) }; })(),
     notes: data.hidden,
     rows_total: g.shown.length,
     rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
-      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, label: g.labelOf(r), key: r.tk ?? r.key })),
+      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, label: g.labelOf(r), key: r.tk ?? r.key })),
   };
 }
 
@@ -387,7 +392,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   if (name === "statistics") {
     const dFrom = ymd(a.from), dTo = ymd(a.to);
     const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
-    const ff = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"), res: "all" as const, strat: -1, demo: false, loading: false };
+    const ff = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"), res: "all" as const, strat: -1, demo: false, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on" };
     const which = pick(a.trades, ["rules", "traded", "paper"] as const, "rules") as StatWhich, exit = pick(a.exit, ["run", "strike", "split", "guard", "sel"] as const, "run") as StatExit;
     const cost = a.cost === undefined ? true : a.cost === true || a.cost === "true";
     const data = await loadGolden(pub);

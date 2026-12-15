@@ -30,7 +30,17 @@ export async function POST(request: Request) {
   if (!tokenOk(body.token, token)) return Response.json({ error: "bad token" }, { status: 401 });
 
   const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
-  if (!symbol || typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
+  if (!symbol) return Response.json({ error: "symbol is required" }, { status: 400 });
+
+  // M1 Data page: take back a wrong CSV upload ({"delete":"csv-upload"}): only candles of that source are removed, never the feed
+  if (body.delete !== undefined) {
+    if (body.delete !== "csv-upload") return Response.json({ error: "only csv-upload candles can be deleted" }, { status: 400 });
+    const db = createClient(url, key, { auth: { persistSession: false } });
+    const { error, count } = await db.from("m1_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("source", "csv-upload");
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ ok: true, deleted: count ?? 0 });
+  }
+  if (typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
 
   const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy", "csv-upload"];
   const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;

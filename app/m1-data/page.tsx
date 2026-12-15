@@ -30,7 +30,13 @@ const UPLOAD_BATCH = 500;
 // CSV import: this page's own CSV, a TradingView chart export (time = unix seconds or with its UTC offset), an MT5 export
 // (<DATE> <TIME> columns) or any file with time / open / high / low / close (volume optional) columns. A time without its own
 // zone (no "Z", "+05:00" or "GMT+0200") is read in the zone picked on the page. Only whole minutes are kept.
-type Parsed = { rows: [number, number, number, number, number, number | null][]; skipped: number; error: string };
+type Parsed = { rows: [number, number, number, number, number, number | null][]; skipped: number; error: string; mt5: boolean; future: number };
+// MT5 brokers (OANDA, most others) keep the server clock at New York + 7 h: UTC+3 in the US summer, UTC+2 in winter
+const MT5_ZONE = 9999;
+const NY_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const nyOffMin = (ms: number) => { const p = Object.fromEntries(NY_PARTS.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000); };
+// local = the server clock read as if UTC (seconds) -> real UTC seconds
+const fromMt5 = (local: number) => { for (const ny of [-240, -300]) { const u = local - (ny + 420) * 60; if (nyOffMin(u * 1000) === ny) return u; } return local - 120 * 60; };
 const num = (x: string | undefined) => { const v = Number((x ?? "").replace(/["']/g, "").trim()); return (x ?? "").trim() !== "" && Number.isFinite(v) ? v : null; };
 function timeOf(raw: string, offMin: number): number | null {
   const x = raw.replace(/["']/g, "").trim();
@@ -44,12 +50,13 @@ function timeOf(raw: string, offMin: number): number | null {
   const tail = x.slice(m[0].length), z = tail.match(/(Z|[+-]\d{2}:?\d{2})\s*$/i);
   let off = offMin;
   if (z) off = z[1].toUpperCase() === "Z" ? 0 : (z[1][0] === "-" ? -1 : 1) * (Number(z[1].slice(1, 3)) * 60 + Number(z[1].slice(-2)));
-  const s = Date.UTC(+y, +mo - 1, +d, +m[4], +m[5], +(m[6] ?? 0)) / 1000 - off * 60;
+  const local = Date.UTC(+y, +mo - 1, +d, +m[4], +m[5], +(m[6] ?? 0)) / 1000;
+  const s = off === MT5_ZONE ? fromMt5(local) : local - off * 60;
   return Number.isFinite(s) ? s : null;
 }
 function parseCsv(text: string, offMin: number): Parsed {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
-  if (!lines.length) return { rows: [], skipped: 0, error: "The file is empty." };
+  if (!lines.length) return { rows: [], skipped: 0, error: "The file is empty.", mt5: false, future: 0 };
   const sep = lines[0].includes("\t") ? "\t" : lines[0].includes(";") && !lines[0].includes(",") ? ";" : ",";
   const split = (l: string) => l.split(sep).map((c) => c.trim());
   const head = split(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
@@ -61,7 +68,7 @@ function parseCsv(text: string, offMin: number): Parsed {
     if (head[ti] === "timeutc" || head[ti] === "gmttime") offMin = 0; else if (head[ti] === "timepkt") offMin = 300;   // the column name says the zone
     if (head[ti] === "time" && head.includes("date")) di = head.indexOf("date");   // MT5: <DATE> and <TIME> columns
     oi = find("open", "o"); hi = find("high", "h"); li = find("low", "l"); ci = find("close", "c"); vi = find("volume", "tickvol", "vol", "v");
-    if (ti < 0 || oi < 0 || hi < 0 || li < 0 || ci < 0) return { rows: [], skipped: 0, error: `Columns not found (need time, open, high, low, close). Header: ${lines[0].slice(0, 120)}` };
+    if (ti < 0 || oi < 0 || hi < 0 || li < 0 || ci < 0) return { rows: [], skipped: 0, error: `Columns not found (need time, open, high, low, close). Header: ${lines[0].slice(0, 120)}`, mt5: false, future: 0 };
   }
   const byT = new Map<number, Parsed["rows"][number]>();
   let skipped = 0;
@@ -71,7 +78,8 @@ function parseCsv(text: string, offMin: number): Parsed {
     if (t === null || t % 60 !== 0 || o === null || h === null || lo === null || cl === null || h < lo) { skipped++; continue; }
     byT.set(t, [t, o, h, lo, cl, vi >= 0 ? num(c[vi]) : null]);
   }
-  return { rows: [...byT.values()].sort((a, b) => a[0] - b[0]), skipped, error: byT.size ? "" : "No candles found in the file." };
+  const rows = [...byT.values()].sort((a, b) => a[0] - b[0]), nowS = Date.now() / 1000 + 120;
+  return { rows, skipped, error: byT.size ? "" : "No candles found in the file.", mt5: di >= 0 || lines[0].includes("<"), future: rows.filter((r) => r[0] > nowS).length };
 }
 const MAX_DAYS = 31;
 const PAGE = 120;
@@ -81,6 +89,9 @@ export default function M1DataPage() {
   const [symbols, setSymbols] = useState<string[]>(SYMBOLS);
   const [dFrom, setDFrom] = useState(pktToday());
   const [dTo, setDTo] = useState(pktToday());
+  // All time: every candle of the symbol (no day limit; read once, not every minute)
+  const [allTime, setAllTime] = useState(false);
+  const [progress, setProgress] = useState("");
   const [rows, setRows] = useState<Candle[]>([]);
   const [latest, setLatest] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,7 +109,7 @@ export default function M1DataPage() {
   // live: when the days include today the candles are read again every minute
   const [tick, setTick] = useState(0);
   const lastKey = useRef("");
-  const live = dTo >= pktToday();
+  const live = !allTime && dTo >= pktToday();
   useEffect(() => { if (!live) return; const id = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(id); }, [live]);
 
   // every symbol stored: walk the (symbol, t) key one symbol at a time (one small query per symbol)
@@ -119,17 +130,40 @@ export default function M1DataPage() {
     return () => { stop = true; };
   }, []);
 
-  const quick = (back: number, len: number) => { const end = addDays(pktToday(), -back); setDTo(end); setDFrom(addDays(end, -(len - 1))); };
+  const quick = (back: number, len: number) => { const end = addDays(pktToday(), -back); setAllTime(false); setDTo(end); setDFrom(addDays(end, -(len - 1))); };
 
   useEffect(() => {
     let stop = false;
     (async () => {
-      const key = `${symbol}|${dFrom}|${dTo}`;
+      const key = allTime ? `${symbol}|all` : `${symbol}|${dFrom}|${dTo}`;
       // a new symbol / days: full reload (page 1); the minute refresh keeps the page you are on
       if (key !== lastKey.current) { lastKey.current = key; setLoading(true); setPage(0); }
       setError("");
+      if (allTime) {
+        // count first, then read 1,000 candles a call, 6 calls at a time
+        const { count, error: ce } = await supabase.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", symbol);
+        if (stop) return;
+        if (ce) { setError(ce.message); setLoading(false); return; }
+        const total = count ?? 0, parts: Candle[][] = [];
+        let done = 0;
+        for (let i = 0; i < total; i += 6000) {
+          const batch = await Promise.all([0, 1, 2, 3, 4, 5].map((k) => i + k * 1000).filter((f) => f < total).map((f) =>
+            supabase.from("m1_candles").select("t,o,h,l,c,v,source").eq("symbol", symbol).order("t").range(f, f + 999)));
+          if (stop) return;
+          const bad = batch.find((b) => b.error);
+          if (bad?.error) { setError(bad.error.message); break; }
+          for (const b of batch) { parts.push((b.data ?? []) as Candle[]); done += b.data?.length ?? 0; }
+          setProgress(`${done.toLocaleString()} / ${total.toLocaleString()}`);
+        }
+        const out = parts.flat();
+        setProgress("");
+        setLatest(out.length ? out[out.length - 1].t : null);
+        setRows(out);
+        setLoading(false);
+        return;
+      }
       const from = pktDayStart(dFrom), to = pktDayStart(dTo) + 86400000;
-      if (!(to > from) || to - from > MAX_DAYS * 86400000) { setRows([]); setError(`Pick up to ${MAX_DAYS} days.`); setLoading(false); return; }
+      if (!(to > from) || to - from > MAX_DAYS * 86400000) { setRows([]); setError(`Pick up to ${MAX_DAYS} days, or All time.`); setLoading(false); return; }
       const out: Candle[] = [];
       for (let i = 0; ; i += 1000) {
         const { data, error } = await supabase.from("m1_candles").select("t,o,h,l,c,v,source").eq("symbol", symbol)
@@ -146,7 +180,7 @@ export default function M1DataPage() {
       setLoading(false);
     })();
     return () => { stop = true; };
-  }, [symbol, dFrom, dTo, tick]);
+  }, [symbol, dFrom, dTo, tick, allTime]);
 
   // missing minutes inside a trading session (a gap of 2 minutes to 3 hours; longer = market closed). The daily gold break
   // 17:00-18:00 New York (03:00-04:00 PKT in winter) is not a gap: a gap that starts at 16:55-17:05 New York and ends by
@@ -168,7 +202,7 @@ export default function M1DataPage() {
     for (const r of rows) { const ms = Date.parse(r.t); lines.push(`${utcText(ms)},${pktText(ms)},${r.o},${r.h},${r.l},${r.c},${r.v ?? ""},${SOURCE_NAMES[r.source ?? "tv"] ?? r.source}`); }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-    a.download = `${symbol}-M1-${dFrom}${dTo !== dFrom ? `-to-${dTo}` : ""}.csv`;
+    a.download = allTime ? `${symbol}-M1-all-time.csv` : `${symbol}-M1-${dFrom}${dTo !== dFrom ? `-to-${dTo}` : ""}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -194,6 +228,19 @@ export default function M1DataPage() {
     } catch (e) { setUpMsg(`Upload failed: ${String(e)}. ${stored.toLocaleString()} candles sent before.`); } finally { setUpBusy(false); }
   }
 
+  async function removeUpload() {
+    const sym = upSym.toUpperCase().trim();
+    if (!upToken) { setUpMsg("Enter the upload key (the M1 Feed token) first."); return; }
+    if (!window.confirm(`Delete every candle of ${sym} with source "CSV upload"? TradingView candles stay.`)) return;
+    setUpBusy(true);
+    try {
+      const res = await fetch("/api/m1-feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: upToken, symbol: sym, delete: "csv-upload" }) });
+      const j = await res.json().catch(() => ({}));
+      setUpMsg(res.ok && j.ok ? `Deleted ${Number(j.deleted ?? 0).toLocaleString()} uploaded candles of ${sym}.` : `Not deleted: ${res.status === 401 ? "wrong upload key" : j.error ?? res.status}`);
+      setTick((n) => n + 1);
+    } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
+  }
+
   const shown = [...rows].reverse().slice(page * PAGE, page * PAGE + PAGE);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const ageMin = latest ? Math.round((Date.now() - Date.parse(latest)) / 60000) : null;
@@ -208,17 +255,18 @@ export default function M1DataPage() {
         {symbols.map((x) => <button key={x} type="button" className={symbol === x ? "active" : ""} aria-pressed={symbol === x} onClick={() => setSymbol(x)} title={SYMBOL_NAMES[x] || x}>{symbol === x ? "✓ " : ""}{x}{SYMBOL_NAMES[x] ? ` · ${SYMBOL_NAMES[x]}` : ""}</button>)}
         <span className="tv-dates"><label>Other <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase().trim())} aria-label="Symbol" size={10} /></label></span>
       </div></fieldset>
-      <fieldset className="time-filter"><legend>Days (Pakistan time) · selected: <b>{dFrom === dTo ? dFrom : `${dFrom} – ${dTo}`}</b></legend><div className="time-filter-buttons">
+      <fieldset className="time-filter"><legend>Days (Pakistan time) · selected: <b>{allTime ? "All time" : dFrom === dTo ? dFrom : `${dFrom} – ${dTo}`}</b></legend><div className="time-filter-buttons">
         {([["Today", 0, 1], ["Yesterday", 1, 1], ["7 days", 0, 7]] as const).map(([label, back, len]) => {
-          const on = dTo === addDays(pktToday(), -back) && dFrom === addDays(dTo, -(len - 1));
+          const on = !allTime && dTo === addDays(pktToday(), -back) && dFrom === addDays(dTo, -(len - 1));
           return <button key={label} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => quick(back, len)}>{on ? "✓ " : ""}{label}</button>;
         })}
-        <span className="tv-dates"><label>From <input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label></span>
+        <button type="button" className={allTime ? "active" : ""} aria-pressed={allTime} onClick={() => { if (allTime) setTick((n) => n + 1); setAllTime(true); }} title="Every candle stored for this symbol (click again to read it again)">{allTime ? "✓ " : ""}All time</button>
+        <span className="tv-dates"><label>From <input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => { setAllTime(false); setDFrom(e.target.value); }} /></label><label>To <input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => { setAllTime(false); setDTo(e.target.value); }} /></label></span>
       </div></fieldset>
     </section>
 
     <section className="stats" aria-label="Summary">
-      <article><span>Candles</span><strong>{loading ? "…" : rows.length.toLocaleString()}</strong><span>{rows.length ? `${pktText(Date.parse(rows[0].t))} – ${pktText(Date.parse(rows[rows.length - 1].t))} PKT` : "none in these days"}</span></article>
+      <article><span>Candles</span><strong>{loading ? (progress || "…") : rows.length.toLocaleString()}</strong><span>{rows.length ? `${pktText(Date.parse(rows[0].t))} – ${pktText(Date.parse(rows[rows.length - 1].t))} PKT` : "none in these days"}</span></article>
       <article><span>Last candle stored</span><strong>{latest ? pktText(Date.parse(latest)).slice(11) : "—"}</strong><span>{latest ? `${pktText(Date.parse(latest)).slice(0, 10)} PKT${ageMin !== null ? ` · ${ageMin < 120 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} h ago`}` : ""}` : "nothing yet"}{live ? " · page updates every minute" : ""}</span></article>
       <article><span>Missing minutes</span><strong>{loading ? "…" : gaps.reduce((s, g) => s + g.mins, 0)}</strong><span>{gaps.length ? `${gaps.length} gaps inside trading hours` : "no gaps"}</span></article>
     </section>
@@ -227,7 +275,7 @@ export default function M1DataPage() {
     {gaps.length > 0 && <p className="notice">Gaps (no candle from TradingView, often a quiet minute): {gaps.slice(0, 12).map((g) => `${pktText(g.from)} PKT +${g.mins}m`).join(" · ")}{gaps.length > 12 ? ` … (${gaps.length - 12} more)` : ""}</p>}
 
     <section className="table-card">
-      <div className="table-title"><h2>{symbol} M1 · {dFrom}{dTo !== dFrom ? ` – ${dTo}` : ""}</h2>
+      <div className="table-title"><h2>{symbol} M1 · {allTime ? "all time" : `${dFrom}${dTo !== dFrom ? ` – ${dTo}` : ""}`}</h2>
         <div className="tv-title-right"><button type="button" className="tv-export" onClick={downloadCsv} disabled={!rows.length}>Download CSV</button></div></div>
       <div className="table-wrap"><table className="entries-table">
         <thead><tr><th>Time (PKT)</th><th>Time (UTC)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Source</th></tr></thead>
@@ -254,7 +302,7 @@ export default function M1DataPage() {
         <fieldset className="time-filter"><legend>File</legend><div className="time-filter-buttons">
           <span className="tv-dates"><label>CSV file <input type="file" accept=".csv,.txt,text/csv" onChange={(e) => { const f = e.target.files?.[0]; setUpMsg(""); if (!f) { setUpText(""); setUpName(""); return; } setUpName(f.name); f.text().then(setUpText); }} /></label></span>
           <span className="tv-dates"><label>Times without a zone are <select value={upZone} onChange={(e) => setUpZone(Number(e.target.value))}>
-            <option value={0}>UTC</option><option value={300}>Pakistan (UTC+5)</option><option value={120}>UTC+2 (MT5 winter)</option><option value={180}>UTC+3 (MT5 summer)</option><option value={-300}>New York winter (UTC-5)</option><option value={-240}>New York summer (UTC-4)</option>
+            <option value={0}>UTC</option><option value={MT5_ZONE}>MT5 server time (New York + 7 h: UTC+3 summer / UTC+2 winter)</option><option value={300}>Pakistan (UTC+5)</option><option value={120}>UTC+2 (fixed)</option><option value={180}>UTC+3 (fixed)</option><option value={-300}>New York winter (UTC-5)</option><option value={-240}>New York summer (UTC-4)</option>
           </select></label></span>
         </div></fieldset>
         <fieldset className="time-filter"><legend>Upload</legend><div className="time-filter-buttons">
@@ -263,7 +311,13 @@ export default function M1DataPage() {
         </div></fieldset>
       </div>
       {parsed && <p className="notice">{parsed.error || `${upName}: ${parsed.rows.length.toLocaleString()} candles, ${utcText(parsed.rows[0][0] * 1000)} – ${utcText(parsed.rows[parsed.rows.length - 1][0] * 1000)} UTC (first ${pktText(parsed.rows[0][0] * 1000)} PKT, open ${parsed.rows[0][1]}, close ${parsed.rows[0][4]})${parsed.skipped ? ` · ${parsed.skipped} lines skipped (no whole-minute time or prices)` : ""}. Check the first time and price before you upload.`}</p>}
+      {parsed && !parsed.error && parsed.mt5 && upZone !== MT5_ZONE && <p className="notice">This looks like an MT5 export: its times are the broker server time. Pick &quot;MT5 server time&quot; above unless you know the file is in another zone.</p>}
+      {parsed && parsed.future > 0 && <p className="notice">{parsed.future.toLocaleString()} candles of this file would be in the future: the time zone is wrong. Pick the right zone before you upload.</p>}
       {upMsg && <p className="notice">{upMsg}</p>}
+      <div className="history-filters"><fieldset className="time-filter"><legend>Take back a wrong upload</legend><div className="time-filter-buttons">
+        <button type="button" disabled={upBusy} onClick={removeUpload}>Delete the uploaded candles of {upSym}</button>
+        <span className="tv-dates">Only candles with source &quot;CSV upload&quot; are deleted; TradingView and the other back-fills stay. Needs the upload key.</span>
+      </div></fieldset></div>
     </section>
   </main>;
 }

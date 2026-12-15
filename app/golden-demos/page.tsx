@@ -18,7 +18,7 @@ export default function GoldenDemosPage() {
   const [dTo, setDTo] = useState(pktToday);
   const [session, setSession] = useState<"all" | Session>("all");
   const [side, setSide] = useState<"all" | "buy" | "sell">("all");
-  const [res, setRes] = useState<"all" | Res>("all");
+  const [res, setRes] = useState<"all" | "skip" | Res>("all");
   const [page, setPage] = useState(0);
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
@@ -240,7 +240,7 @@ export default function GoldenDemosPage() {
         {([["all", "All"], ["buy", "Buy"], ["sell", "Sell"]] as const).map(([v, label]) => <button key={v} type="button" className={side === v ? "active" : ""} aria-pressed={side === v} onClick={() => setSide(v)}>{label}</button>)}
       </div></fieldset>
       <fieldset className="time-filter"><legend>Result</legend><div className="time-filter-buttons">
-        {([["all", "All"], ["win", "Win"], ["be", "Breakeven"], ["loss", "Loss"], ["notraded", "Not traded"], ["open", "Open"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
+        {([["all", "All"], ["win", "Win"], ["be", "Breakeven"], ["loss", "Loss"], ["notraded", "Not traded"], ["open", "Open"], ["skip", "Skip"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
       </div></fieldset>
     </section>
 
@@ -249,7 +249,8 @@ export default function GoldenDemosPage() {
       <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>
       <article><span>Breakeven</span><strong>{stR.be}</strong></article>
       <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
-      <article><span>Not traded</span><strong>{stR.notTaken}</strong></article>
+      <article><span>Not traded (skips)</span><strong>{stR.notTaken}</strong>
+        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.notTaken > stR.skipPaperN ? ` · ${stR.notTaken - stR.skipPaperN} still running or without one` : ""}</small></article>
       <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
       <article><span>Golden Run P/L (skips on, 1 lot)</span><strong className={cls(stR.usd)}>{stR.n ? usd(stR.usd) : "—"}</strong>
         <small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small><small>After $17 cost: {usd(stR.cost)}</small><small>At the lot used (Move score / EMA 50 cell): {usd(stR.lotUsd)} · after cost {usd(stR.lotCost)}</small></article>

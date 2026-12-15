@@ -116,7 +116,7 @@ const TOOLS = [
         tf: { type: "string", description: "Charts in minutes, comma list, e.g. '5,10,15' (default all)" },
         session: { type: "string", description: "all (default), asian, london or newyork" },
         side: { type: "string", description: "all (default), buy or sell" },
-        result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open" },
+        result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open, skip (every row the rules do not take)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
       },
     },
@@ -213,7 +213,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const dFrom = ymd(a.from), dTo = ymd(a.to);
   const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "7", "14", "month", "lastmonth", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
-    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open"] as const, "all"), strat, demo, loading: false };
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false };
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);

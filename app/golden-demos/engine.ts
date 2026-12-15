@@ -305,7 +305,7 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
 
 export type GoldenData = { script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], error: "" };
-export type GoldenFilters = { days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | Res; strat: number; demo: boolean; loading: boolean };
+export type GoldenFilters = { days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean };
 // the order-block labels depend on the data only (not the filters): worked out once per data set
 const LAB_CACHE = new WeakMap<GoldenData, unknown>();
 function labCached<T>(data: GoldenData, make: () => T): T { if (!LAB_CACHE.has(data)) LAB_CACHE.set(data, make()); return LAB_CACHE.get(data) as T; }
@@ -411,7 +411,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       details: [...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
       rl: (() => { const live = x.traded || /^(SKIP|PAUSE): /.test(x.why), h = i === 3 ? oldH(x) : null, rc = i === 3;
         return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
-          rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded, live ? x.own : null, x.trig, [x.strike, x.split], kOf(x.key, x.side, i)); })() };
+          rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded, live ? x.own : !x.traded && x.gate === "SKIP" && i === 2 ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null, x.trig, [x.strike, x.split], kOf(x.key, x.side, i)); })() };
   };
   const rowsBy = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
@@ -435,13 +435,17 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       ...(() => { const g = closed.filter((r) => r.guard != null); return { gN: g.length, guard: sum(g.map((r) => r.guard ?? null)), gRun: sum(g.map((r) => r.usd)) }; })() };
   };
   const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
-  const shown = res === "all" ? all : all.filter((r) => r.res === res);
+  // "skip" = every row the rules do not take (the gate / rule skips, the same rows as the "Not traded (skips)" card)
+  const resOk = (r: Row) => res === "all" || (res === "skip" ? !!r.rl && !r.rl.inR : r.res === res);
+  const shown = all.filter(resOk);
   const st = statOf(all);
   // Kaiser 11 Dec: the script WITH the rules (what the demo script takes) and WITHOUT them (what it really traded), 1 lot
   const ruleStat = (rows: Row[]) => {
     const pl = (r: Row) => r.rl?.pl ?? 0, w = rows.filter((r) => r.rl?.inR && r.rl.pl != null), raw = rows.filter((r) => r.rl?.raw && r.rl.pl != null);
     return { n: w.length, wins: w.filter((r) => pl(r) > 0.5).length, be: w.filter((r) => Math.abs(pl(r)) <= 0.5).length, losses: w.filter((r) => pl(r) < -0.5).length,
       usd: sum(w.map(pl)), cost: sum(w.map(pl)) - COST * w.length, notTaken: rows.filter((r) => r.rl && !r.rl.inR).length,
+      // the skips' paper results at 1 lot (a skip whose paper trade is still running has none yet)
+      ...(() => { const s = rows.filter((r) => r.rl && !r.rl.inR && r.rl.pl != null); return { skipPaperN: s.length, skipPaper: sum(s.map(pl)) }; })(),
       rawN: raw.length, rawUsd: sum(raw.map(pl)), rawCost: sum(raw.map(pl)) - COST * raw.length,
       // Kaiser 12 Dec K1 / K2: the result at the lot used (1, 1.5 or 2; cost $17 a lot)
       lotUsd: sum(w.map((r) => pl(r) * (r.rl!.k?.lot ?? 1))), lotCost: sum(w.map((r) => (pl(r) - COST) * (r.rl!.k?.lot ?? 1))),
@@ -524,7 +528,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // every chart: trades, win rate and P/L of each strategy (script or demo, the filters above)
   const tfTable = (() => {
     const ps = strat < 0 ? [0, 1, 2, 3] : [strat];
-    const per = ps.map((i) => rowsOf(i).filter((r) => res === "all" || r.res === res));
+    const per = ps.map((i) => rowsOf(i).filter(resOk));
     const tfs = ALL_TFS.filter((t) => per.some((rows) => rows.some((r) => r.tf === t)));
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();

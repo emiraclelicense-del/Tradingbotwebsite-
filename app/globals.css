@@ -198,3 +198,7 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .gs-table td{color:#e6efec;font-size:13.5px}.gs-table .gs-gg td{background:#132026}.gs-table .gs-conf td:first-child b{color:#70f1bb}
 .gs-table .gs-zone{font:12px 'DM Mono',monospace;color:#c3d1cd}.gs-tabs{margin:0 0 14px}.gs-conf-pill{margin-right:4px}
 .gs-table .entry-sub{display:block;margin-top:3px;font-size:12px;font-weight:400;color:#9fb0ab;white-space:nowrap}
+
+/* M1 Data: the selected filter button stands out from the hover look */
+.m1-filters .time-filter-buttons button.active{background:#70f1bb;border-color:#70f1bb;color:#06251a;box-shadow:0 0 0 2px rgba(112,241,187,.35)}.m1-filters .time-filter-buttons button.active:hover{background:#8ff5ca;color:#06251a}.m1-filters .time-filter legend b{color:#70f1bb}
+body[data-theme="light"] .m1-filters .time-filter-buttons button.active{background:#1aae72;border-color:#1aae72;color:#fff}body[data-theme="light"] .m1-filters .time-filter legend b{color:#11623c}

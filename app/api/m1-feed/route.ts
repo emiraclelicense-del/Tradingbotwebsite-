@@ -8,6 +8,7 @@ import { timingSafeEqual } from "node:crypto";
 // (or EA_LOG_TOKEN when M1_FEED_TOKEN is not set). Rows are upserted by (symbol, t), so a candle sent twice is stored once.
 // Back-fill (15 Dec 2026): "source" = "oanda-export" (TradingView OANDA chart exports) or "kaiser-file" (Kaiser's 1-minute file)
 // marks older candles loaded by hand; those never overwrite a candle already stored (the live feed stays as it came).
+// "dukascopy" = Dukascopy 1-minute history (backfill_duka.py), "csv-upload" = a CSV file uploaded on the M1 Data page.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
   if (!symbol || typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
 
-  const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy"];
+  const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy", "csv-upload"];
   const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;
   if (!source) return Response.json({ error: `source must be one of ${SOURCES.join(", ")}` }, { status: 400 });
 

@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, type DayMode as GDay } from "../../golden-demos/engine";
+import { basisOf, pairName, statsOf, type Cell as StatCell, type Exit as StatExit, type Which as StatWhich } from "../../statistics/stats";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { LISTS, type Signal } from "../../golden-signals/signals";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
@@ -104,7 +105,7 @@ const TOOLS = [
   },
   {
     name: "golden_demos",
-    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the notes, and optionally the trade rows with their labels. Filters like the page; times UTC, days are Pakistan days.",
+    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the notes, and optionally the trade rows with their labels. Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days).",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,6 +155,25 @@ const TOOLS = [
         impact: { type: "string", description: "Comma list, e.g. 'High' or 'High,Medium' (default all)" },
         search: { type: "string", description: "Text to find in the title, e.g. CPI" },
         limit: { type: "number", description: "Max rows, default 500, max 5000" },
+      },
+    },
+  },
+  {
+    name: "statistics",
+    description: "Statistics page (/statistics): for each Golden strategy (Bounce, Break, Rebound, Reclaim) every chart M1..H4 with trades, wins, win rate and total, its best 3 charts, and the best strategy + chart pairs of all four (ranked by total). Same filters as the page: days (trading days), charts, session, side, which trades, which exit, cost.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        days: { type: "string", description: "all (default), today, yesterday, 7, 14, month, lastmonth or since (2 Nov); or give from / to" },
+        from: { type: "string", description: "First trading day YYYY-MM-DD (date range)" },
+        to: { type: "string", description: "Last trading day YYYY-MM-DD (date range)" },
+        tf: { type: "string", description: "Charts, comma list, e.g. '1,3,M5,H1' (default all)" },
+        session: { type: "string", description: "all (default), asian, london or newyork" },
+        side: { type: "string", description: "all (default), buy or sell" },
+        trades: { type: "string", description: "rules (default: taken with the rules), traded (as really traded, no rules) or paper (every result, paper too)" },
+        exit: { type: "string", description: "run (default), strike, split, guard (M1-M6 Bounce only) or sel (Kaiser's Selected exit)" },
+        cost: { type: "boolean", description: "Take off the $17 cost per trade (default true)" },
+        pairs: { type: "number", description: "How many ranked pairs of all four to list (default 12, max 100)" },
       },
     },
   },
@@ -364,6 +384,20 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       rows: wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
+  if (name === "statistics") {
+    const dFrom = ymd(a.from), dTo = ymd(a.to);
+    const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "7", "14", "month", "lastmonth", "since"] as const, "all");
+    const ff = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"), res: "all" as const, strat: -1, demo: false, loading: false };
+    const which = pick(a.trades, ["rules", "traded", "paper"] as const, "rules") as StatWhich, exit = pick(a.exit, ["run", "strike", "split", "guard", "sel"] as const, "run") as StatExit;
+    const cost = a.cost === undefined ? true : a.cost === true || a.cost === "true";
+    const data = await loadGolden(pub);
+    if (data.error) throw new Error(data.error);
+    const g = computeGolden(data, ff), st = statsOf(g, which, exit, cost);
+    const out = (c: StatCell) => ({ pair: pairName(c), strategy: GOLDEN_PLAYS[c.play], chart: gTf(c.tf), trades: c.n, wins: c.wins, win_rate_pct: c.n ? Math.round((c.wins / c.n) * 1000) / 10 : null, total: c.total, per_trade: c.n ? c.total / c.n : null });
+    return r2({ page: "Statistics (/statistics)", basis: basisOf(which, exit, cost), filters: { time: g.dayLabel, charts: ff.tf.length ? ff.tf.map(gTf) : "all", session: ff.session, side: ff.side },
+      best_3_overall: st.ranked.slice(0, 3).map(out), ranked_pairs: st.ranked.slice(0, lim(a.pairs, 12, 100)).map(out),
+      strategies: GOLDEN_PLAYS.map((p, i) => ({ strategy: p, best_3: st.top3[i].map(out), charts: st.cells[i].map(out), total: st.cells[i].reduce((s2, c) => s2 + c.total, 0), trades: st.cells[i].reduce((s2, c) => s2 + c.n, 0) })) });
+  }
   if (name === "history_page") return r2(await historyTool(pub, a));
   throw new Error(`unknown tool: ${name}`);
 }

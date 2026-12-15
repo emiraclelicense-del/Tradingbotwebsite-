@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
   if (!symbol || typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
 
-  const SOURCES = ["tv", "oanda-export", "kaiser-file"];
+  const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy"];
   const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;
   if (!source) return Response.json({ error: `source must be one of ${SOURCES.join(", ")}` }, { status: 400 });
 

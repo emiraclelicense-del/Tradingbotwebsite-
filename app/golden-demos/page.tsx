@@ -249,8 +249,8 @@ export default function GoldenDemosPage() {
       <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>
       <article><span>Breakeven</span><strong>{stR.be}</strong></article>
       <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
-      <article><span>Not traded (skips)</span><strong>{stR.notTaken}</strong>
-        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.notTaken > stR.skipPaperN ? ` · ${stR.notTaken - stR.skipPaperN} still running or without one` : ""}</small></article>
+      <article><span>Skipped (gate / rules)</span><strong>{stR.skipN}</strong>
+        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.skipN > stR.skipPaperN ? ` · ${stR.skipN - stR.skipPaperN} still running or without one` : ""}</small><small>Miss trades (not a skip): {stR.missN}</small></article>
       <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
       <article><span>Golden Run P/L (skips on, 1 lot)</span><strong className={cls(stR.usd)}>{stR.n ? usd(stR.usd) : "—"}</strong>
         <small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small><small>After $17 cost: {usd(stR.cost)}</small><small>At the lot used (Move score / EMA 50 cell): {usd(stR.lotUsd)} · after cost {usd(stR.lotCost)}</small></article>

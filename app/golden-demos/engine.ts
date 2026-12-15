@@ -44,7 +44,7 @@ export type Res = "win" | "be" | "loss" | "open" | "notraded";
 export const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", loss: "LOSS", open: "OPEN", notraded: "NOT TRADED" };
 export const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 export const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
-export type Row = { tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
@@ -382,17 +382,20 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       rl: rlMake([r1Yes(z) && "Rule 1", fedMark(Date.parse(z.touch) / 1000) && "News rule", mdLive(z) && "Moving day", nyFirst(z.touch) && "New York first hour", lateHours(z.touch) && "Late hours", !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], true, true, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) };
   };
   // a zone the gate skipped that a rule concerns: Rule 1 skipped it (live) or the moving day takes it (paper result until it is on)
+  // a MISS (user 15 Dec): the zone was there and the trade was to be taken, but it was not (the limits were with another
+  // order block / another trade was running; a Break whose stop entry never filled) - not a gate / rule skip
+  const MISS_RE = /^ANOTHER (OB HAD THE LIMITS|TRADE RUNNING)/;
   const bounceSkRow = (z: ScriptZone): Row[] => {
     const md = mdOf(z), r1 = z.reason.includes("MONDAY START"), pz = z.reason.startsWith("PAUSE:");
     const b = bounceRow(z);
     // every other zone the gate skipped (user 15 Dec: all skips on the page): not traded, its paper result, no rule, outside every total
-    if (!md.take && !r1 && !pz) return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
+    if (!md.take && !r1 && !pz) return [{ ...b, ms: MISS_RE.test(z.reason), res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
       exit: `${z.reason || "GATE SKIP"} (paper ${money(z.run)})`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
     return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
       exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (paper ${money(z.run)})` : `${z.reason} (paper ${money(z.run)})`,
       rl: rlMake([r1 && "Rule 1", md.take && "Moving day", (md.take || pz) && nyFirst(z.touch) && "New York first hour", (md.take || pz) && lateHours(z.touch) && "Late hours", (md.take || pz) && !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], false, md.take, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
   };
-  const breakRow = (x: BrRow): Row => ({ ...BLANK, tk: x.key, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper ${x.res ?? "—"})` : x.why,
+  const breakRow = (x: BrRow): Row => ({ ...BLANK, ms: !x.trig && !x.paperTrig, tk: x.key, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper ${x.res ?? "—"})` : x.why,
     strike: x.trig ? x.strike : null, split: x.trig ? x.split : null, other: [...(x.m5stop ? [["Runner with the zone stop E4", x.runE4] as [string, number | null]] : []), ["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
     tLabel: x.trig ? "Opened" : x.paperTrig ? "Filled (paper)" : "Touch", times: [[x.trig ? "Closed" : "Closed (paper)", isoUtc(x.exit)], ["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)]],
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
@@ -436,16 +439,17 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   };
   const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
   // "skip" = every row the rules do not take (the gate / rule skips, the same rows as the "Not traded (skips)" card)
-  const resOk = (r: Row) => res === "all" || (res === "skip" ? !!r.rl && !r.rl.inR : r.res === res);
+  // "notraded" (Miss trade) = the misses only; "skip" = the gate / rule skips (every row the rules do not take, misses left out)
+  const resOk = (r: Row) => res === "all" || (res === "skip" ? !!r.rl && !r.rl.inR && !r.ms : res === "notraded" ? !!r.ms || (r.res === "notraded" && !r.rl) : r.res === res);
   const shown = all.filter(resOk);
   const st = statOf(all);
   // Kaiser 11 Dec: the script WITH the rules (what the demo script takes) and WITHOUT them (what it really traded), 1 lot
   const ruleStat = (rows: Row[]) => {
     const pl = (r: Row) => r.rl?.pl ?? 0, w = rows.filter((r) => r.rl?.inR && r.rl.pl != null), raw = rows.filter((r) => r.rl?.raw && r.rl.pl != null);
     return { n: w.length, wins: w.filter((r) => pl(r) > 0.5).length, be: w.filter((r) => Math.abs(pl(r)) <= 0.5).length, losses: w.filter((r) => pl(r) < -0.5).length,
-      usd: sum(w.map(pl)), cost: sum(w.map(pl)) - COST * w.length, notTaken: rows.filter((r) => r.rl && !r.rl.inR).length,
-      // the skips' paper results at 1 lot (a skip whose paper trade is still running has none yet)
-      ...(() => { const s = rows.filter((r) => r.rl && !r.rl.inR && r.rl.pl != null); return { skipPaperN: s.length, skipPaper: sum(s.map(pl)) }; })(),
+      usd: sum(w.map(pl)), cost: sum(w.map(pl)) - COST * w.length, notTaken: rows.filter((r) => r.rl && !r.rl.inR).length, missN: rows.filter((r) => r.ms).length,
+      // the skips (gate / rules; a miss is not a skip) and their paper results at 1 lot (a skip still running has none yet)
+      ...(() => { const k = rows.filter((r) => r.rl && !r.rl.inR && !r.ms), s = k.filter((r) => r.rl!.pl != null); return { skipN: k.length, skipPaperN: s.length, skipPaper: sum(s.map(pl)) }; })(),
       rawN: raw.length, rawUsd: sum(raw.map(pl)), rawCost: sum(raw.map(pl)) - COST * raw.length,
       // Kaiser 12 Dec K1 / K2: the result at the lot used (1, 1.5 or 2; cost $17 a lot)
       lotUsd: sum(w.map((r) => pl(r) * (r.rl!.k?.lot ?? 1))), lotCost: sum(w.map((r) => (pl(r) - COST) * (r.rl!.k?.lot ?? 1))),

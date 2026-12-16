@@ -202,3 +202,4 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 /* M1 Data: the selected filter button stands out from the hover look */
 .m1-filters .time-filter-buttons button.active{background:#70f1bb;border-color:#70f1bb;color:#06251a;box-shadow:0 0 0 2px rgba(112,241,187,.35)}.m1-filters .time-filter-buttons button.active:hover{background:#8ff5ca;color:#06251a}.m1-filters .time-filter legend b{color:#70f1bb}
 body[data-theme="light"] .m1-filters .time-filter-buttons button.active{background:#1aae72;border-color:#1aae72;color:#fff}body[data-theme="light"] .m1-filters .time-filter legend b{color:#11623c}
+.period-line{margin:10px 0 0;font-size:13px;color:#aebcb8}.period-line b{color:#edf5f3}.period-line .entry-sub{display:block;margin-top:3px;font:12px 'DM Mono',monospace;color:#8a9a96}

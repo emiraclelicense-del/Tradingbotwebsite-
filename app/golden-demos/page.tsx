@@ -7,6 +7,9 @@ import { ALL_TFS, COST, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule } from "./engine";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
+// "16 Dec 2026 06:50" (UTC)
+const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
+
 export default function GoldenDemosPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -41,7 +44,7 @@ export default function GoldenDemosPage() {
   }, []);
   const { rr, hidden } = data;
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1]);
-  const { stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const { span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
   useEffect(() => { setPage(0); }, [strat, demo, tf, days, dFrom, dTo, session, side, res]);
@@ -274,7 +277,11 @@ export default function GoldenDemosPage() {
       <fieldset className="time-filter"><legend>Time</legend><div className="time-filter-buttons">
         {DAY_OPTIONS.map(({ value, label }) => <button key={value} type="button" className={days === value ? "active" : ""} aria-pressed={days === value} onClick={() => setDays(value)}>{label}</button>)}
         {days === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} max={dTo || undefined} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} min={dFrom || undefined} onChange={(e) => setDTo(e.target.value)} /></label></span>}
-      </div></fieldset>
+      </div>
+        {/* the period of the time filter and the first / last trade in it (UTC) */}
+        <p className="period-line">{loading ? "Loading…" : <>Period: <b>{from > 0 ? whenUtc(from) : span.first ? whenUtc(Date.parse(span.first)) : "—"}</b> → <b>{Number.isFinite(to) ? whenUtc(to) : "now"}</b> UTC
+          {span.n > 0 ? <span className="entry-sub">First trade {whenUtc(Date.parse(span.first))} · last trade {whenUtc(Date.parse(span.last))} UTC · {span.n} rows</span> : <span className="entry-sub">No trade in this period</span>}</>}</p>
+      </fieldset>
       <fieldset className="time-filter"><legend>Session</legend><div className="time-filter-buttons">
         {(["all", "asian", "london", "newyork"] as const).map((v) => <button key={v} type="button" className={session === v ? "active" : ""} aria-pressed={session === v} onClick={() => setSession(v)} title={v === "all" ? undefined : `${SESSION_LABELS[v]}: ${sessionRange(v)} Pakistan time`}>{v === "all" ? "All" : <>{SESSION_LABELS[v]}<span className="tv-range">{sessionRange(v)}</span></>}</button>)}
       </div></fieldset>

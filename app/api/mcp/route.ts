@@ -136,6 +136,8 @@ const TOOLS = [
         result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open, skip (every row the rules do not take)" },
         golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
         new_switches: { type: "string", description: "Kaiser DEMO V1 (16 Dec) switches B / C / D / E (Release B, Release C, Skip D, Release E, Held by release): on (default) or off" },
+        c1_trend_day: { type: "string", description: "Kaiser 17 Dec 'C1 trend day' (Reclaim M1-M6: Golden Map Strike (quiet day) -> Run when the last closed H1 close is the day's extreme and 1 x H1 ATR beyond the day's open): on (default) or off" },
+        zone_lot: { type: "string", description: "Kaiser DEMO V1 addendum (16 Dec) 'Reclaim lot by zone size' (5.42 / stop distance, max 3, demo accounts 4-7): on (default) or off (Reclaims at the lot used, as in DEMO V1)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
       },
     },
@@ -253,7 +255,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const dFrom = ymd(a.from), dTo = ymd(a.to);
   const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
-    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on" };
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on", zl: pick(a.zone_lot, ["on", "off"] as const, "on") === "on", c1: pick(a.c1_trend_day, ["on", "off"] as const, "on") === "on" };
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
@@ -266,13 +268,16 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const cell = (c: Record<string, unknown>) => ({ trades: c.closed ?? c.n, wins: c.wins, usd: c.usd, skipped: c.skipped });
   const rowsN = rowsWanted(a.rows);
   return {
-    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off" },
+    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off" },
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
     totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
     by_chart: g.tfTable.rows.map((x) => ({ chart: gTf(x.tf), ...Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(x.cells[k] as unknown as Record<string, unknown>)])) })),
     by_chart_total: Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(g.tfTable.total[k] as unknown as Record<string, unknown>)])),
     rules: demo ? [] : g.rulesTable.map((r) => ({ rule: r.rule, this_week: { week_of: g.thisWeek, trades: r.wkN, usd: r.wkUsd }, all_time: { trades: r.n, usd: r.usd } })),
+    // Kaiser DEMO V1 addendum: Reclaims taken, Golden Map after $17 cost, zone-size lot minus lot used
+    c1_trend_day: g.c1On && g.c1Stat ? { note: "Reclaims taken whose Golden Map exit C1 changed from Strike to Run; difference = Run minus Strike, 1 lot", this_week: { week_of: g.thisWeek, trades: g.c1Stat.wkN, won: g.c1Stat.wkWon, difference_usd: r2(g.c1Stat.wkDiff) }, all_time: { trades: g.c1Stat.n, won: g.c1Stat.won, difference_usd: r2(g.c1Stat.diff), run_usd: r2(g.c1Stat.run), strike_usd: r2(g.c1Stat.strike) } } : null,
+    reclaim_lot_by_zone_size: g.zlOn && g.zlStat ? { this_week: { week_of: g.thisWeek, trades: g.zlStat.wkN, difference_usd: r2(g.zlStat.wkDiff) }, all_time: { trades: g.zlStat.n, difference_usd: r2(g.zlStat.diff), at_zone_size_lot: r2(g.zlStat.zone), at_lot_used: r2(g.zlStat.used) } } : null,
     by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     // Kaiser 15 Dec: the Golden Map card (follows every filter, the result filter included)
@@ -284,7 +289,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     notes: data.hidden,
     rows_total: g.shown.length,
     rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
-      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, switch_tag: r.swTag || null, h4_adx: r.rl ? g.h4At(Date.parse(r.rl.t0)) : null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, golden_map_exit_used: r.mx?.used ?? null, golden_map_exit_utc: r.mx?.t || null, golden_map_exit_price: r.mx?.px ?? null, golden_map_exit_note: r.mx ? [r.mx.fix ? (r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles") : "", r.mx.late ? RUN_LATE_NOTE : ""].filter(Boolean).join("; ") || null : null, paper: r.rl && !r.rl.inR && r.rl.pl != null ? { run: r.rl.pl, strike: r.rl.sk, split: r.rl.sp, guard: r.play === 0 ? r.rl.gd : null } : null, label: g.labelOf(r), key: r.tk ?? r.key })),
+      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, switch_tag: r.swTag || null, h4_adx: r.rl ? g.h4At(Date.parse(r.rl.t0)) : null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, stop_distance: r.zl?.dist ?? null, zone_size_lot: r.zl?.lot ?? null, lot_replaced: r.zl?.was ?? null, lot: r.rl ? g.lotOf(r) : null, golden_map_exit_used: r.mx?.used ?? null, golden_map_exit_utc: r.mx?.t || null, golden_map_exit_price: r.mx?.px ?? null, golden_map_exit_note: r.mx ? [r.mx.fix ? (r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles") : "", r.mx.late ? RUN_LATE_NOTE : ""].filter(Boolean).join("; ") || null : null, paper: r.rl && !r.rl.inR && r.rl.pl != null ? { run: r.rl.pl, strike: r.rl.sk, split: r.rl.sp, guard: r.play === 0 ? r.rl.gd : null } : null, label: g.labelOf(r), key: r.tk ?? r.key })),
   };
 }
 

@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, COST, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGolden, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
+import { ALL_TFS, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGolden, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule } from "./engine";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
@@ -16,6 +16,8 @@ export default function GoldenDemosPage() {
   const [strat, setStrat] = useState<number>(-1);              // -1 = all four, else index in PLAYS
   const [demo, setDemo] = useState(false);
   const [sw, setSw] = useState(true);                          // Kaiser DEMO V1 (16 Dec): the 4 new switches B / C / D / E (on by default)
+  const [c1, setC1] = useState(true);                          // Kaiser 17 Dec: C1 trend day (Reclaim M1-M6 Golden Map Strike -> Run on a trend day)
+  const [zl, setZl] = useState(true);                          // Kaiser DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
   const [v1, setV1] = useState(true);                          // Kaiser 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);
   const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
@@ -44,8 +46,8 @@ export default function GoldenDemosPage() {
     return () => { alive = false; };
   }, []);
   const { rr, hidden } = data;
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw]);
-  const { h4At, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1]);
+  const { c1On, c1Stat, zlOn, zlStat, h4At, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
   useEffect(() => { setPage(0); }, [strat, demo, tf, days, dFrom, dTo, session, side, res]);
@@ -222,10 +224,10 @@ export default function GoldenDemosPage() {
       gm.addRow([]); head("Play"); for (const [k, o] of goldenMap.plays) line(k, o);
       gm.addRow([]); head("Chart"); for (const [k, o] of goldenMap.charts) line(k, o);
       gm.addRow([]);
-      gm.addRow(["Play", "Chart", "Side", "Zone ID", "Entry / touch UTC", "Trading day", "Quiet day", "H1 ADX (Reclaim)", "Lot used", "Golden Map uses", "Run (USD)", "Strike (USD)", "Guard (USD)", "Golden Map (USD)", "Switch tag", "H4 ADX at entry", "Exit used", "Exit point time UTC", "Exit point price", "Exit point note"]).font = { bold: true };
+      gm.addRow(["Play", "Chart", "Side", "Zone ID", "Entry / touch UTC", "Trading day", "Quiet day", "H1 ADX (Reclaim)", "Lot used", "Golden Map uses", "Run (USD)", "Strike (USD)", "Guard (USD)", "Golden Map (USD)", "Switch tag", "H4 ADX at entry", "Exit used", "Exit point time UTC", "Exit point price", "Exit point note", ...(zlOn ? ["Stop distance (USD)", "Zone-size lot", "Lot it replaces (lot used)", "Golden Map at the zone-size lot, after cost"] : [])]).font = { bold: true };
       const xs = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(scriptRows).filter((r) => r.rl?.inR && r.rl.pl != null).sort((a, b) => Date.parse(a.rl!.t0) - Date.parse(b.rl!.t0));
       for (const r of xs) { const x = r.rl!, d = nyDayOf(Date.parse(x.t0)), q = quiet[d]?.q;
-        gm.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), utc(x.t0), d, q == null ? "not known" : q ? "yes" : "no", r.play === 3 ? r.hadx ?? "" : "", x.k?.lot ?? 1, r.mapHow ?? "", x.pl, x.sk ?? "", x.gd ?? "", r.map ?? "", r.swTag ?? "", h4At(Date.parse(x.t0)) ?? "", ...mxCells(r)]); }
+        gm.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), utc(x.t0), d, q == null ? "not known" : q ? "yes" : "no", r.play === 3 ? r.hadx ?? "" : "", x.k?.lot ?? 1, r.mapHow ?? "", x.pl, x.sk ?? "", x.gd ?? "", r.map ?? "", r.swTag ?? "", h4At(Date.parse(x.t0)) ?? "", ...mxCells(r), ...(zlOn ? (r.zl ? [r.zl.dist, r.zl.lot, r.zl.was, r.map == null ? "" : Math.round((r.map - COST) * r.zl.lot * 100) / 100] : ["", "", "", ""]) : [])]); }
       // the zones not taken with their paper results (Kaiser 16 Dec: also Reclaim GATE TRADE, Rebound DEPTH FLOOR, BLOCKED TIME)
       gm.addRow([]);
       gm.addRow(["Zones not taken: paper results (1 lot), the Golden Map choice and its exit point"]).font = { bold: true };
@@ -283,6 +285,14 @@ export default function GoldenDemosPage() {
       <fieldset className="time-filter"><legend>New switches B / C / D / E</legend><div className="time-filter-buttons">
         <button type="button" className={sw ? "active" : ""} aria-pressed={sw} onClick={() => setSw(true)} title="Release B (TOP inside), Release C (M20 / M30 with H4 ADX under 20), Skip D (Break against the daily reading in a full range), Release E (Golden Pulse exception)">{sw ? "✓ " : ""}On</button>
         <button type="button" className={!sw ? "active" : ""} aria-pressed={!sw} onClick={() => setSw(false)} title="the Golden Gate without the 4 new switches">{!sw ? "✓ " : ""}Off</button>
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Reclaim lot by zone size</legend><div className="time-filter-buttons">
+        <button type="button" className={zl ? "active" : ""} aria-pressed={zl} onClick={() => setZl(true)} title={`Every Reclaim at the zone-size lot: ${ZL_K} / stop distance (entry to stop, USD), never above ${ZL_MAX}, rounded down to 0.01 (accounts 4-7 on the demo)`}>{zl ? "✓ " : ""}On</button>
+        <button type="button" className={!zl ? "active" : ""} aria-pressed={!zl} onClick={() => setZl(false)} title="the Reclaims at the lot used (Move score / EMA 50 cell), as in DEMO V1">{!zl ? "✓ " : ""}Off (lot used)</button>
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>C1 trend day (Reclaim M1-M6)</legend><div className="time-filter-buttons">
+        <button type="button" className={c1 ? "active" : ""} aria-pressed={c1} onClick={() => setC1(true)} title="Golden Map: a Reclaim M1-M6 'Strike (quiet day)' is Run when the last closed H1 close at the entry is the trading day's lowest (sell) / highest (buy) H1 close, 3+ H1 candles of the day closed, and it lies 1 x H1 ATR(14) or more beyond the day's open">{c1 ? "✓ " : ""}On</button>
+        <button type="button" className={!c1 ? "active" : ""} aria-pressed={!c1} onClick={() => setC1(false)} title="the Golden Map as before">{!c1 ? "✓ " : ""}Off</button>
       </div></fieldset>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
         {["all", ...ALL_TFS].map((v) => { const on = v === "all" ? tf.length === 0 : tf.includes(v); return <button key={v} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>; })}
@@ -349,6 +359,7 @@ export default function GoldenDemosPage() {
           <td><b className={cls(r.usd ?? 0)}>Run {money(r.usd)}</b>{r.res !== "notraded" && !demo && <><span className={`entry-sub ${cls(r.strike ?? 0)}`}>Strike {money(r.strike)}</span><span className={`entry-sub ${cls(r.split ?? 0)}`}>Split {money(r.split)}</span>{r.guard != null && <span className={`entry-sub ${cls(r.guard)}`}>Guard {money(r.guard)}</span>}</>}{!demo && r.selHow && <span className={`entry-sub ${cls(r.sel ?? 0)}`} title="Kaiser 15 Dec: Selected exit (paper, 1 lot)">Selected {r.sel != null ? money(r.sel) : "—"} ({r.selHow})</span>}{!demo && r.mapHow && r.rl?.inR && <span className={`entry-sub ${cls(r.map ?? 0)}`} title="Kaiser 15 Dec: Golden Map (display only, 1 lot, before cost)">Golden Map {money(r.map ?? null)} · {r.mapHow}</span>}<span className="entry-sub" style={{ whiteSpace: "normal", minWidth: 150 }}>{r.exit || "—"}</span>{r.exitSub.map((x, k) => <span key={k} className="entry-sub">{x}</span>)}</td>
           {!demo && <><td>{r.mapHow ? <><b>{r.mapHow.split(" (")[0]}</b>{r.mapHow.includes(" (") && <span className="entry-sub">{r.mapHow.slice(r.mapHow.indexOf(" (") + 2, -1)}</span>}</> : r.mx ? <b>{r.mx.used}</b> : "—"}
             {r.mx && <span className="entry-sub" title="Kaiser 16 Dec: the exit point of the exit the Golden Map chose (Run without a Golden Map choice)">Exit point ({r.mx.used.split(" (")[0]}): {pktText(r.mx.t)}{r.mx.px != null ? ` · ${r.mx.px}` : " · price not in the script data"}{r.mx.fix ? ` · ${r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles"}` : ""}{r.mx.late ? ` · ${RUN_LATE_NOTE}` : ""}</span>}
+            {zlOn && r.zl && <span className="entry-sub" title="Kaiser 16 Dec addendum: Reclaim lot by zone size">Stop {r.zl.dist.toFixed(2)} USD · zone-size lot {r.zl.lot.toFixed(2)} · replaces lot used {r.zl.was}</span>}
             {r.rl && !r.rl.inR && r.rl.pl != null && <span className="entry-sub" title="Not taken: its paper results, 1 lot">Paper: Run {money(r.rl.pl)} · Strike {money(r.rl.sk)} · Split {money(r.rl.sp)}{r.play === 0 ? ` · Guard ${money(r.rl.gd)}` : ""}</span>}</td>
             <td>{r.rl?.inR && r.map != null ? <><b className={cls(r.map)}>{money(r.map)}</b><span className="entry-sub">after cost {money(r.map - COST)}</span></> : r.map != null ? <span className="entry-sub">not taken · paper {money(r.map)}</span> : "—"}</td></>}
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
@@ -382,7 +393,15 @@ export default function GoldenDemosPage() {
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Rule</th><th>Strategy</th><th>On from (UTC)</th><th>This week: trades</th><th>This week: made / would have made</th><th>All time: trades</th><th>All time: made / would have made</th></tr></thead>
         <tbody>{RULE_GROUPS.flatMap(([grp, rs]) => [<tr key={grp}><td colSpan={7}><b>{grp}</b></td></tr>,
           ...rulesTable.filter((r) => rs.includes(r.rule) && (sw || !NEW_SWITCHES.has(r.rule))).map((r) => <tr key={r.rule}><td><b>{RULE_LABEL[r.rule] ?? r.rule}</b><span className="entry-sub">{RULE_INFO[r.rule][1]}</span></td><td>{RULE_INFO[r.rule][0]}</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>{RULE_INFO[r.rule][2]}</td>
-          <td>{r.wkN}</td><td className={cls(r.wkUsd)}>{r.wkN ? usd(r.wkUsd) : "—"}</td><td>{r.n}</td><td className={cls(r.usd)}>{r.n ? usd(r.usd) : "—"}</td></tr>)])}</tbody></table></div>
+          <td>{r.wkN}</td><td className={cls(r.wkUsd)}>{r.wkN ? usd(r.wkUsd) : "—"}</td><td>{r.n}</td><td className={cls(r.usd)}>{r.n ? usd(r.usd) : "—"}</td></tr>)])}
+          {zlOn && zlStat && <><tr><td colSpan={7}><b>Lot</b></td></tr>
+          <tr><td><b>Reclaim lot by zone size</b><span className="entry-sub">every Reclaim taken at {ZL_K} / stop distance (entry to stop, USD), never above {ZL_MAX}, rounded down to 0.01, in place of the lot used · result = Golden Map after $17 cost, zone-size lot minus lot used</span>
+            <span className="entry-sub">All time: zone-size lot {usd(zlStat.zone)} · lot used {usd(zlStat.used)}</span></td><td>Reclaim</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>demo accounts 4-7 (Kaiser 16 Dec addendum)</td>
+            <td>{zlStat.wkN}</td><td className={cls(zlStat.wkDiff)}>{zlStat.wkN ? usd(zlStat.wkDiff) : "—"}</td><td>{zlStat.n}</td><td className={cls(zlStat.diff)}>{zlStat.n ? usd(zlStat.diff) : "—"}</td></tr></>}
+          {c1On && c1Stat && <><tr><td colSpan={7}><b>Golden Map</b></td></tr>
+          <tr><td><b>C1 trend day</b><span className="entry-sub">Reclaim M1-M6: the Golden Map&apos;s &quot;Strike (quiet day)&quot; becomes Run when the last closed H1 close is the day&apos;s extreme in the trade&apos;s direction (3+ H1 candles closed) and 1 x H1 ATR(14) or more beyond the day&apos;s open · result = Run minus Strike on the same trades, 1 lot</span>
+            <span className="entry-sub">Won: this week {c1Stat.wkWon} of {c1Stat.wkN} · all time {c1Stat.won} of {c1Stat.n} · all time Run {usd(c1Stat.run)} · Strike {usd(c1Stat.strike)}</span></td><td>Reclaim</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>all demo accounts that trade Reclaims (Kaiser 17 Dec)</td>
+            <td>{c1Stat.wkN}</td><td className={cls(c1Stat.wkDiff)}>{c1Stat.wkN ? usd(c1Stat.wkDiff) : "—"}</td><td>{c1Stat.n}</td><td className={cls(c1Stat.diff)}>{c1Stat.n ? usd(c1Stat.diff) : "—"}</td></tr></>}</tbody></table></div>
     </section>}
 
     {!demo && byDay.weeks.length > 0 && <section className="table-card">

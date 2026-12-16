@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { computeGolden, loadGolden } from "../golden-demos/engine";
-import { ACCOUNTS, CAP_USD, COST, PLAY_N, byPeriod, parseDemo, scriptMap, slipOf, statOf, tfMin, timeOf, type AccStat, type DemoTrade, type GuardEvent } from "./demo";
+import { ACCOUNTS, CAP_USD, COST, PLAY_N, byPeriod, lotsOf, parseDemo, scriptMap, slipOf, statOf, tfMin, timeOf, type AccStat, type DemoTrade, type GuardEvent } from "./demo";
 
 // Kaiser 16 Dec "DEMO ACCOUNTS": 7 MT5 demo accounts that execute the Golden Gate / Golden Signals trades.
 // This page: the ONE kill switch for all 7 accounts (point 0 h), every guard that fired (point 0 i), the accounts' settings and
@@ -41,6 +41,7 @@ export default function DemoAccountsPage() {
   const [tick, setTick] = useState(0);
   const [account, setAccount] = useState("All");
   const [by, setBy] = useState<"day" | "week">("day");
+  const [today, setToday] = useState(false);   // Kaiser 16 Dec addendum: Reclaims of accounts 4-7 in the script comparison at the zone-size lot (false) or the lot it would use today
 
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 15000); return () => clearInterval(id); }, []);
   useEffect(() => {
@@ -90,11 +91,11 @@ export default function DemoAccountsPage() {
   }
 
   const names = ["All", ...ACCOUNTS.map((a) => a.name)];
-  const summary = useMemo(() => ACCOUNTS.map((a) => ({ a, st: statOf(trades.filter((t) => t.acct === a.n), events.filter((e) => e.account === a.name), script) })), [trades, events, script]);
-  const sum14 = useMemo(() => statOf(trades.filter((t) => t.acct >= 1 && t.acct <= 4), events.filter((e) => ACCOUNTS.slice(0, 4).some((a) => a.name === e.account)), script), [trades, events, script]);
+  const summary = useMemo(() => ACCOUNTS.map((a) => ({ a, st: statOf(trades.filter((t) => t.acct === a.n), events.filter((e) => e.account === a.name), script, today) })), [trades, events, script, today]);
+  const sum14 = useMemo(() => statOf(trades.filter((t) => t.acct >= 1 && t.acct <= 4), events.filter((e) => ACCOUNTS.slice(0, 4).some((a) => a.name === e.account)), script, today), [trades, events, script, today]);
   const periods = useMemo(() => (account === "All" ? ACCOUNTS : ACCOUNTS.filter((a) => a.name === account))
-    .flatMap((a) => byPeriod(trades.filter((t) => t.acct === a.n), events.filter((e) => e.account === a.name), by, script).map((r) => ({ ...r, name: a.name })))
-    .sort((x, y) => y.period.localeCompare(x.period) || x.name.localeCompare(y.name)), [trades, events, script, by, account]);
+    .flatMap((a) => byPeriod(trades.filter((t) => t.acct === a.n), events.filter((e) => e.account === a.name), by, script, today).map((r) => ({ ...r, name: a.name })))
+    .sort((x, y) => y.period.localeCompare(x.period) || x.name.localeCompare(y.name)), [trades, events, script, by, account, today]);
   const p5 = useMemo(() => {   // account 5 beside the sum of 1-4, by period
     if (account !== "All" && account !== "Golden Gate combined") return [];
     const a5 = byPeriod(trades.filter((t) => t.acct === 5), [], by), a14 = byPeriod(trades.filter((t) => t.acct >= 1 && t.acct <= 4), [], by);
@@ -151,6 +152,10 @@ export default function DemoAccountsPage() {
       <fieldset className="time-filter"><legend>Period · selected: <b>{by === "day" ? "By trading day" : "By week"}</b></legend><div className="time-filter-buttons">
         {(["day", "week"] as const).map((x) => <button key={x} type="button" className={by === x ? "active" : ""} aria-pressed={by === x} onClick={() => setBy(x)}>{by === x ? "✓ " : ""}{x === "day" ? "By trading day" : "By week"}</button>)}
       </div></fieldset>
+      <fieldset className="time-filter"><legend>Reclaim lot (accounts 4-7, script comparison)</legend><div className="time-filter-buttons">
+        <button type="button" className={!today ? "active" : ""} aria-pressed={!today} onClick={() => setToday(false)} title="the Reclaims at the zone-size lot the account placed (5.42 / stop distance, max 3)">{!today ? "✓ " : ""}Zone-size lot</button>
+        <button type="button" className={today ? "active" : ""} aria-pressed={today} onClick={() => setToday(true)} title="the Reclaims at the lot the account would use today: base 0.2 x lot used (accounts 4/5), the tier lot (6), the lot it has today (7)">{today ? "✓ " : ""}Lot it would use today</button>
+      </div></fieldset>
     </section>
 
     <section className="table-card">
@@ -174,8 +179,8 @@ export default function DemoAccountsPage() {
       <div className="table-title"><h2>Trades · {account} (newest {shownTrades.length})</h2></div>
       <div className="table-wrap"><table className="entries-table">
         <thead><tr><th>Account</th><th>Play</th><th>Chart</th><th>Side</th><th>Tier / lot used</th><th>Lots</th><th>Signal (UTC)</th><th>Entry (UTC)</th><th>Entry price</th><th>Planned</th><th>Slippage (USD a unit)</th><th>Spread</th><th>Stop</th><th>Golden Map exit</th><th>Switch tag</th><th>Exit (UTC)</th><th>Exit price</th><th>Result (USD)</th><th>Script, same lots</th></tr></thead>
-        <tbody>{shownTrades.length ? shownTrades.map((t) => { const pl = script?.get(`${PLAY_N[t.play]}|${tfMin(t.tf)}|${t.zone}`), sc = pl == null ? null : (pl - COST) * t.lots, sl = slipOf(t);
-          return <tr key={t.key}><td>{t.account}</td><td>{t.play}</td><td>{t.tf}</td><td>{t.side.toUpperCase()}</td><td>{t.tier || "—"}</td><td>{t.lots.toFixed(2)}</td><td>{utcU(t.sig)}</td><td>{utcU(t.entry)}</td>
+        <tbody>{shownTrades.length ? shownTrades.map((t) => { const pl = script?.get(`${PLAY_N[t.play]}|${tfMin(t.tf)}|${t.zone}`), sc = pl == null ? null : (pl - COST) * lotsOf(t, today), sl = slipOf(t);
+          return <tr key={t.key}><td>{t.account}</td><td>{t.play}</td><td>{t.tf}</td><td>{t.side.toUpperCase()}</td><td>{t.tier || "—"}</td><td>{t.lots.toFixed(2)}{t.zl && <span className="entry-sub" title={t.zl.tag}>stop {t.zl.dist.toFixed(2)} USD · zone-size lot {t.zl.lot.toFixed(2)} · today {t.zl.today.toFixed(2)}</span>}</td><td>{utcU(t.sig)}</td><td>{utcU(t.entry)}</td>
             <td>{t.entryPx ?? ""}</td><td>{t.planned ?? ""}</td><td>{sl == null ? "" : sl.toFixed(2)}</td><td>{t.spread ?? ""}</td><td>{t.stop ?? ""}</td><td>{t.mapHow || "—"}</td><td>{t.swTag || "—"}</td><td>{t.open ? "OPEN" : utcU(t.exit)}</td><td>{t.exitPx ?? ""}</td>
             <td className={cls(t.net ?? 0)}>{t.open ? "open" : usd2(t.net)}</td><td className={cls(sc ?? 0)}>{usd2(sc)}</td></tr>; })
           : <tr><td colSpan={19}>No demo trade yet.</td></tr>}</tbody>

@@ -9,6 +9,10 @@
 // SMA start), each later trading day's close = its last 1-minute candle in m1_candles.
 // Kaiser DEMO V1 (16 Dec): h4 = ADX(14, Wilder) of the 4-hour bars on the UTC clock (00/04/08/12/16/20) built from the same 1-minute
 // candles, by bar start (unix seconds), closed bars only. A row reads the last closed bar (the 08:00 bar from 12:00).
+// Kaiser 17 Dec C1 TREND DAY: c1 = the closed H1 bars (UTC hours, from the same 1-minute candles; by bar start, unix seconds) whose
+// close is the lowest (-1) / highest (1) H1 close of its trading day so far, with at least 3 H1 candles of the day closed, and lies at
+// least 1 x ATR(14, Wilder; first ATR = average of 14 true ranges) of that bar beyond the trading day's open (open of the day's first
+// H1 candle) in that direction. Only those bars are listed; a row reads the last closed H1 bar at its entry.
 import { createClient } from "@supabase/supabase-js";
 import { tradingDayOf } from "../../trading-day";
 
@@ -29,19 +33,22 @@ export async function GET() {
     if (ce) throw new Error(ce.message);
     const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>();
     const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
+    const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
     let lastT = 0;
     for (let i = 0; i < (count ?? 0); i += 10000) {
       const parts = await Promise.all(Array.from({ length: 10 }, (_, k) => i + k * 1000).filter((f) => f < (count ?? 0)).map((f) =>
-        db.from("m1_candles").select("t,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
+        db.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
       for (const p of parts) {
         if (p.error) throw new Error(p.error.message);
-        for (const c of (p.data ?? []) as { t: string; h: number; l: number; c: number }[]) {
+        for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number }[]) {
           const d = tradingDayOf(Date.parse(c.t)), h = Number(c.h), l = Number(c.l);
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
           if (!(hi.get(d)! >= h)) hi.set(d, h);
           if (!(lo.get(d)! <= l)) lo.set(d, l);
           const ts = Math.floor(Date.parse(c.t) / 1000), s4 = ts - (ts % 14400), b = b4.get(s4);
           if (!b) b4.set(s4, [h, l, Number(c.c)]); else { if (h > b[0]) b[0] = h; if (l < b[1]) b[1] = l; b[2] = Number(c.c); }
+          const s1 = ts - (ts % 3600), b1x = b1.get(s1);
+          if (!b1x) b1.set(s1, [Number(c.o), h, l, Number(c.c)]); else { if (h > b1x[1]) b1x[1] = h; if (l < b1x[2]) b1x[2] = l; b1x[3] = Number(c.c); }
           if (ts > lastT) lastT = ts;
         }
       }
@@ -89,7 +96,23 @@ export async function GET() {
         }
         prev = [h, l, c];
       } }
-    return Response.json({ days, h4 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    // C1 trend day bars (closed H1 bars only)
+    const c1: Record<string, number> = {};
+    { const S = [...b1.keys()].sort((a, b) => a - b);
+      let pc: number | null = null, k = 0, sum = 0, atr: number | null = null, day = "", dOpen = 0, lo = 0, hi = 0, n = 0;
+      for (const s0 of S) {
+        if (s0 + 3600 > lastT + 60) break;
+        const [o, h, l, c] = b1.get(s0)!;
+        if (pc != null) { const t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); k++; if (k <= 14) { sum += t; if (k === 14) atr = sum / 14; } else atr = (atr! * 13 + t) / 14; }
+        pc = c;
+        const d = tradingDayOf(s0 * 1000);
+        if (d !== day) { day = d; dOpen = o; lo = c; hi = c; n = 0; }
+        n++; lo = Math.min(lo, c); hi = Math.max(hi, c);
+        if (n < 3 || atr == null) continue;
+        if (c <= lo && dOpen - c >= atr) c1[String(s0)] = -1;
+        else if (c >= hi && c - dOpen >= atr) c1[String(s0)] = 1;
+      } }
+    return Response.json({ days, h4, c1 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

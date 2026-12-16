@@ -24,7 +24,7 @@ const SYMBOL_NAMES: Record<string, string> = {
   NAS100USD: "Nasdaq", VIX: "", US02Y: "2-year yield", US10Y: "10-year yield", US30Y: "30-year yield", BTCUSD: "Bitcoin",
 };
 const SYMBOLS = Object.keys(SYMBOL_NAMES);
-const SOURCE_NAMES: Record<string, string> = { tv: "TradingView", "oanda-export": "OANDA export", "kaiser-file": "Kaiser file", dukascopy: "Dukascopy", "csv-upload": "CSV upload" };
+const SOURCE_NAMES: Record<string, string> = { tv: "TradingView", "oanda-export": "OANDA export", "kaiser-file": "Kaiser file", dukascopy: "Dukascopy", "csv-upload": "CSV upload", yahoo: "Yahoo Finance", "vix-rebuilt": "VIX rebuilt" };
 const UPLOAD_BATCH = 500;
 
 // CSV import: this page's own CSV, a TradingView chart export (time = unix seconds or with its UTC offset), an MT5 export
@@ -248,7 +248,7 @@ export default function M1DataPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">RAW DATA · TRADINGVIEW</p><h1>M1 <span>Data</span></h1>
-      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent live by the M1 Feed alert (each candle the minute it closes). Older history from 1 Sep 2026 is loaded from Dukascopy, OANDA exports or uploaded CSV files (the Source column says which); a loaded file never replaces a minute already stored. Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold and oil have no candles in their daily break 17:00-18:00 New York (03:00 to about 04:04 PKT), forex and gold none at the weekend, VIX and US10Y only in their market hours; those are not counted as gaps. Bitcoin trades all week.</p></div></section>
+      <p className="subhead">Raw 1-minute candles from TradingView (the same feed the four Golden scripts use), sent live by the M1 Feed alert (each candle the minute it closes). Older history from 1 Sep 2026 is loaded from Dukascopy, Yahoo Finance, OANDA exports or uploaded CSV files (the Source column says which); a loaded file never replaces a minute already stored. VIX: real 1-minute cash VIX only from about 17 Nov (Yahoo Finance, the same prices as TradingView); before that the minutes are “VIX rebuilt”: the minute moves of the Dukascopy VIX CFD set to the level of the real cash VIX every 5 minutes (from 19 Oct) or every hour (1 Sep to 19 Oct), so they are close but not exact (typical difference about 0.02 with 5-minute levels, about 0.12 with hourly levels; real 1-minute bars are used wherever they exist). Times in Pakistan time (PKT) and UTC; each candle is listed at its open time. Gold and oil have no candles in their daily break 17:00-18:00 New York (03:00 to about 04:04 PKT), forex and gold none at the weekend, VIX and US10Y only in their market hours; those are not counted as gaps. Bitcoin trades all week.</p></div></section>
 
     <section className="history-filters m1-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Symbol · selected: <b>{symbol}{SYMBOL_NAMES[symbol] ? ` (${SYMBOL_NAMES[symbol]})` : ""}</b></legend><div className="time-filter-buttons">

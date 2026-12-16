@@ -9,6 +9,9 @@ import { timingSafeEqual } from "node:crypto";
 // Back-fill (15 Dec 2026): "source" = "oanda-export" (TradingView OANDA chart exports) or "kaiser-file" (Kaiser's 1-minute file)
 // marks older candles loaded by hand; those never overwrite a candle already stored (the live feed stays as it came).
 // "dukascopy" = Dukascopy 1-minute history (backfill_duka.py), "csv-upload" = a CSV file uploaded on the M1 Data page.
+// "yahoo" = Yahoo Finance 1-minute history (backfill_yahoo.py, 16 Dec: the cash VIX, same prices as TradingView's VIX).
+// "vix-rebuilt" = cash VIX minutes rebuilt where no real 1-minute history is free (1 Sep - about 17 Nov): the minute moves of
+// the Dukascopy VIX CFD (VIXCFD), set to the level of the real cash VIX 5-minute (from 19 Oct) or 1-hour bars (backfill_yahoo.py).
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
   }
   if (typeof body.c !== "string") return Response.json({ error: "symbol and c are required" }, { status: 400 });
 
-  const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy", "csv-upload"];
+  const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy", "csv-upload", "yahoo", "vix-rebuilt"];
   const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;
   if (!source) return Response.json({ error: `source must be one of ${SOURCES.join(", ")}` }, { status: 400 });
 

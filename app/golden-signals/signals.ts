@@ -31,12 +31,14 @@ export type Trade = {
   key: string; zone: string; play: "Bounce" | "Rebound" | "Reclaim" | "Break"; tf: number; side: "buy" | "sell"; t0: string; min: number;   // entry minute (unix minutes)
   exitIso: string; exitMin: number;   // Infinity while open
   exitGuess: boolean;                 // closed but the script sent no exit time: the daily close (16:45 New York) is used, the latest it can be
-  entry: string; pl: number | null;  // one lot, before cost
+  entry: string; pl: number | null;  // one lot, before cost (Run: the play's own exit)
+  mapPl: number | null; mapHow: string;   // Kaiser 16 Dec: the Golden Map exit of the same trade (one lot, before cost) and which exit it is
   block: number; hours: boolean;     // in the signal hours
   section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
 };
 export type Signal = Trade & {
   net: number | null;                // one lot after cost
+  mapNet: number | null; mapTierNet: number | null;   // the Golden Map exit, one lot / tier lot, after cost
   double: boolean; wide: boolean; core: boolean; top: boolean;
   tier: "Top" | "Core" | "Wide"; tierLot: number; tierNet: number | null;
   confirmed: { Top: boolean; Core: boolean; Wide: boolean };
@@ -68,7 +70,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
     const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
       t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-      entry: r.entry, pl: r.rl.pl, block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS });
+      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS });
   }
   trades.sort(byTime);
   // blocks: per play and side, 5 minutes or less after the block's last trade
@@ -91,8 +93,8 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
     // the tier of the trade itself at the moment it fires (for the Wide tier lot)
     const tier: Signal["tier"] = coreOk(t) && (t.tf >= 20 || double) ? "Top" : coreOk(t) ? "Core" : "Wide";
     const tierLot = tier === "Top" ? lots.top : tier === "Core" ? lots.core : lots.wide;
-    const net = t.pl == null ? null : t.pl - COST;
-    return { ...t, net, double, wide: wideSet.has(t), core, top, tier, tierLot, tierNet: net == null ? null : net * tierLot, confirmed: { Top: false, Core: false, Wide: false } };
+    const net = t.pl == null ? null : t.pl - COST, mapNet = t.mapPl == null ? null : t.mapPl - COST;
+    return { ...t, net, mapNet, mapTierNet: mapNet == null ? null : mapNet * tierLot, double, wide: wideSet.has(t), core, top, tier, tierLot, tierNet: net == null ? null : net * tierLot, confirmed: { Top: false, Core: false, Wide: false } };
   });
   // the confirmed label, one at a time in each group
   for (const [g, inList, may] of [["Top", (s: Signal) => s.top, (s: Signal) => s.tf >= 20 && s.double], ["Core", (s: Signal) => s.core, (s: Signal) => s.double], ["Wide", (s: Signal) => s.wide, (s: Signal) => s.double]] as const) {
@@ -163,7 +165,7 @@ export const TESTS: { name: TestName; play: number; tfs: number[] | null; hours:
   { name: "Break M5", play: 1, tfs: [5], hours: "all hours (outside the rule pauses)", inHours: () => true },
 ];
 export const TEST_LOT = 0.5;
-export type TestSignal = Trade & { test: TestName; net: number | null; lotNet: number | null };
+export type TestSignal = Trade & { test: TestName; net: number | null; lotNet: number | null; mapNet: number | null; mapLotNet: number | null };
 const PLAY_NAME = ["Bounce", "Break", "Rebound", "Reclaim"] as const;
 export function buildTests(rows: Row[]): Record<TestName, TestSignal[]> {
   const out = {} as Record<TestName, TestSignal[]>;
@@ -175,7 +177,7 @@ export function buildTests(rows: Row[]): Record<TestName, TestSignal[]> {
       const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
       trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
         t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-        entry: r.entry, pl: r.rl.pl, block: -1, hours: true, section: null, paused: false });
+        entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false });
     }
     trades.sort(byTime);
     let nb = 0;
@@ -184,7 +186,8 @@ export function buildTests(rows: Row[]): Record<TestName, TestSignal[]> {
       const k = t.side, o = last.get(k);
       if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); firsts.push(t); }
     }
-    out[T.name] = firsts.filter((t) => T.inHours(t.min % 1440)).map((t) => { const net = t.pl == null ? null : t.pl - COST; return { ...t, test: T.name, net, lotNet: net == null ? null : net * TEST_LOT }; });
+    out[T.name] = firsts.filter((t) => T.inHours(t.min % 1440)).map((t) => { const net = t.pl == null ? null : t.pl - COST, mapNet = t.mapPl == null ? null : t.mapPl - COST;
+      return { ...t, test: T.name, net, lotNet: net == null ? null : net * TEST_LOT, mapNet, mapLotNet: mapNet == null ? null : mapNet * TEST_LOT }; });
   }
   return out;
 }

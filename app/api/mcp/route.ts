@@ -1,6 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, type DayMode as GDay } from "../../golden-demos/engine";
+import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, EXIT_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+// Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
+const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
+  return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
 import { basisOf, pairName, statsOf, type Cell as StatCell, type Exit as StatExit, type Which as StatWhich } from "../../statistics/stats";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { LISTS, type Signal } from "../../golden-signals/signals";
@@ -105,7 +108,7 @@ const TOOLS = [
   },
   {
     name: "golden_demos",
-    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the Golden Map against Run (display only; total, without the moving-day trades, by week / play / chart, 1 lot and lot used, after cost), the notes, and optionally the trade rows with their labels, Selected exit and Golden Map choice. Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days).",
+    description: "The Golden Gate Updated page (/golden-demos) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the Golden Map against Run (display only; total, without the moving-day trades, by week / play / chart, 1 lot and lot used, after cost), the notes, and optionally the trade rows with their labels, Selected exit and Golden Map choice, entry time and exit time (exit_utc; exit_time_from says whether the script sent it or it was recalculated on 1-minute candles for an older row). Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days).",
     inputSchema: {
       type: "object",
       properties: {
@@ -266,7 +269,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
       return { total: f(m.total), without_moving_day: f(m.noMd), by_week: m.weeks.map(([w, o]) => ({ week_of: w, ...f(o) })), by_play: m.plays.map(([k, o]) => ({ play: k, ...f(o) })), by_chart: m.charts.map(([k, o]) => ({ chart: k, ...f(o) })), exit_chosen: Object.fromEntries(m.how) }; })(),
     notes: data.hidden,
     rows_total: g.shown.length,
-    rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
+    rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
       entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, label: g.labelOf(r), key: r.tk ?? r.key })),
   };
 }
@@ -379,20 +382,27 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "community";
     const sec = typeof a.section === "string" ? (["Early", "Community", "Night"] as const).find((k) => k.toLowerCase() === String(a.section).trim().toLowerCase()) : undefined;
     const n = rowsWanted(a.rows);
-    const row = (x: Signal) => ({ time_utc: x.t0, section: x.section, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, exit_utc: x.exitIso, double: x.double,
-      tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet, bot_paused: x.paused });
+    const row = (x: Signal) => ({ time_utc: x.t0, section: x.section, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, golden_map_result: x.mapNet, golden_map_exit: x.mapHow || null, exit_utc: x.exitIso, double: x.double,
+      tiers: [x.top && "Top", x.core && "Core", x.wide && "Wide"].filter(Boolean), confirmed: x.confirmed, tier: x.tier, tier_lot: x.tierLot, tier_result: x.tierNet, golden_map_tier_result: x.mapTierNet, bot_paused: x.paused });
+    // Kaiser 16 Dec: the Golden Map result of the same signals (results above = Run, the play's own exit)
+    const mf = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ signals: x.n, wins: x.wins, losses: x.losses, win_rate: x.winRate, total: x.total, deepest_drop: x.drop.amount });
     const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
     const wantTest = typeof a.list === "string" ? rep.tests.find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
+      result_is: "Run (the play's own exit), one lot after the $17 cost; golden_map = the same signals with the Golden Map exit",
+      golden_map: { lists: Object.fromEntries(LISTS.map((l) => [l, mf(rep.lists[l].mapFig)])), wide_tier_lot: mf(rep.wideTierMap), golden_gate: { one_lot: mf(rep.gg.mapOneLot), lot_used: mf(rep.gg.mapLotUsed) },
+        sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, mf(rep.lists[l].sec[k].mapFig)]))])),
+        community: { one_lot: mf(rep.communityFig.mapOneLot), tier_lot: mf(rep.communityFig.mapTierLot) }, tests: rep.tests.map((x) => ({ test: x.name, at_test_lot: mf(x.mapTestLot), one_lot: mf(x.mapOneLot) })),
+        all_signals_and_tests: { at_lots: mf(rep.together.mapAtLot), one_lot: mf(rep.together.mapOneLot) } },
       golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
       community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
       // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together
       tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, test_lot: 0.5, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot) })),
       all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); the tests at 0.5 lot" },
-      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result_1_lot: x.net, result_test_lot: x.lotNet })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet })) : listRows.slice(0, n).map(row) });
+      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "statistics") {

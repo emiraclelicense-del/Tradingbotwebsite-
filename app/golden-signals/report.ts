@@ -16,6 +16,9 @@ export function goldenRows(data: GoldenData): Row[] {
   return [0, 1, 2, 3].flatMap((i) => g.rowsBy(i, () => true));
 }
 
+// fig = Run (the play's own exit), mapFig = the Golden Map exit of the same signals (Kaiser 16 Dec), one lot after cost
+type ListPart = { signals: Signal[]; fig: ReturnType<typeof figures>; mapFig: ReturnType<typeof figures> };
+
 export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT) {
   const rows = goldenRows(data);
   const br = rows.filter((r) => r.play === 0 || r.play === 2);
@@ -26,27 +29,32 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // the lists (Early + Community = the signal hours, as before) and each time section on its own; the Night is data only
   const night = buildSignals(br, lots, true).signals.filter((s) => s.section === "Night" && inP(s));
   const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);
-    const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period) }]; })) as Record<Section, { signals: Signal[]; fig: ReturnType<typeof figures> }>;
-    return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), sec }]; })) as Record<ListName, { signals: Signal[]; fig: ReturnType<typeof figures>; sec: Record<Section, { signals: Signal[]; fig: ReturnType<typeof figures> }> }>;
+    const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period), mapFig: figures(ys, (i) => ys[i].mapNet, period) }]; })) as Record<Section, ListPart>;
+    return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), mapFig: figures(xs, (i) => xs[i].mapNet, period), sec }]; })) as Record<ListName, ListPart & { sec: Record<Section, ListPart> }>;
   // the Community view (Kaiser 15 Dec): Core signals 09:00-17:59 PKT, labelled at the signal: Top · Confirmed (a live double),
   // Top (M20+), Core; one lot and the tier lot (Top lots.top, Core lots.core); no daily cap
   const community = lists.Core.sec.Community.signals.map((s) => { const label = s.double ? "Top · Confirmed" : s.tf >= 20 ? "Top" : "Core", lot = label === "Core" ? lots.core : lots.top;
-    return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot }; });
-  const communityFig = { oneLot: figures(community, (i) => community[i].net, period), tierLot: figures(community, (i) => community[i].lotNet, period) };
+    return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot, mapLotNet: s.mapNet == null ? null : s.mapNet * lot }; });
+  const communityFig = { oneLot: figures(community, (i) => community[i].net, period), tierLot: figures(community, (i) => community[i].lotNet, period),
+    mapOneLot: figures(community, (i) => community[i].mapNet, period), mapTierLot: figures(community, (i) => community[i].mapLotNet, period) };
   const wide = lists.Wide.signals;
-  const wideTier = figures(wide, (i) => wide[i].tierNet, period);
+  const wideTier = figures(wide, (i) => wide[i].tierNet, period), wideTierMap = figures(wide, (i) => wide[i].mapTierNet, period);
   // Golden Gate itself: every trade taken with the rules (the four plays), one lot and the lot used, after the cost
-  const gg = rows.filter((r) => r.rl && r.rl.inR && Number.isFinite(Date.parse(r.rl.t0))).map((r) => ({ min: Math.floor(Date.parse(r.rl!.t0) / 60000), play: "Bounce", pl: r.rl!.pl, lot: r.rl!.k?.lot ?? 1 }))
+  const gg = rows.filter((r) => r.rl && r.rl.inR && Number.isFinite(Date.parse(r.rl.t0))).map((r) => ({ min: Math.floor(Date.parse(r.rl!.t0) / 60000), play: "Bounce", pl: r.rl!.pl, map: r.map ?? null, lot: r.rl!.k?.lot ?? 1 }))
     .filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
   const ggOne = figures(gg, (i) => (gg[i].pl == null ? null : gg[i].pl! - COST), period);
   const ggLot = figures(gg, (i) => (gg[i].pl == null ? null : (gg[i].pl! - COST) * gg[i].lot), period);
+  const ggMapOne = figures(gg, (i) => (gg[i].map == null ? null : gg[i].map! - COST), period);
+  const ggMapLot = figures(gg, (i) => (gg[i].map == null ? null : (gg[i].map! - COST) * gg[i].lot), period);
   // Kaiser 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
   const built = buildTests(rows);
   const tests = TESTS.map((T) => { const xs = built[T.name].filter(inP);
-    return { name: T.name, hours: T.hours, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period) }; });
+    return { name: T.name, hours: T.hours, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period),
+      mapOneLot: figures(xs, (i) => xs[i].mapNet, period), mapTestLot: figures(xs, (i) => xs[i].mapLotNet, period) }; });
   // "All signals and tests together": the Bounce and Rebound signals (the Wide list, at their tier lot) and the three tests (0.5 lot)
-  const comb = [...wide.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, lot: s.tierLot })),
-    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, lot: TEST_LOT })))];
-  const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb) };
-  return { signals: shown, night, lists, wideTier, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot }, tests, together, period, lots };
+  const comb = [...wide.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, mv: s.mapTierNet, mone: s.mapNet, lot: s.tierLot })),
+    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: TEST_LOT })))];
+  const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb),
+    mapAtLot: figures(comb, (i) => comb[i].mv, period), mapOneLot: figures(comb, (i) => comb[i].mone, period) };
+  return { signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, tests, together, period, lots };
 }

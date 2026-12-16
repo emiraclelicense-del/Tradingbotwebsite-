@@ -201,3 +201,34 @@ grant select on public.k_readings to anon, authenticated;
 grant select, insert, update on public.k_readings to service_role;
 drop policy if exists "Anyone can view k readings" on public.k_readings;
 create policy "Anyone can view k readings" on public.k_readings for select using (true);
+
+-- ===== Demo accounts (Kaiser 16 Dec, point 0): ONE kill switch for all 7 MT5 demo accounts + the guard events the EAs send.
+-- Written only by /api/demo-control (service role). Run this block in the Supabase SQL Editor; safe to run again =====
+create table if not exists public.demo_control (
+  id int primary key default 1 check (id = 1),   -- one row
+  kill boolean not null default false,           -- true = every Golden EA closes everything and opens nothing
+  note text not null default '',
+  updated_at timestamptz not null default now()
+);
+insert into public.demo_control (id) values (1) on conflict (id) do nothing;
+create table if not exists public.demo_guard_events (
+  id bigserial primary key,
+  t timestamptz not null default now(),          -- when the guard fired (EA time, UTC)
+  account text not null,                         -- Golden Bounce / Break / Rebound / Reclaim / Gate combined / Signals / Harvest
+  login bigint,                                  -- MT5 account number
+  kind text not null,                            -- NO STOP LOSS, STOP LOSS KEPT, LOT CAPPED, MAX LOTS, DAILY STOP, EQUITY STOP, KILL SWITCH, NEW TRADE REFUSED, WORST OPEN (page only)
+  detail text not null default '',
+  ticket bigint
+);
+create index if not exists demo_guard_events_t on public.demo_guard_events (t desc);
+alter table public.demo_control enable row level security;
+alter table public.demo_guard_events enable row level security;
+grant select on public.demo_control, public.demo_guard_events to anon, authenticated;
+grant select, insert, update on public.demo_control, public.demo_guard_events to service_role;
+grant usage, select on sequence public.demo_guard_events_id_seq to service_role;
+drop policy if exists "Anyone can view demo control" on public.demo_control;
+create policy "Anyone can view demo control" on public.demo_control for select using (true);
+drop policy if exists "Anyone can view demo guard events" on public.demo_guard_events;
+create policy "Anyone can view demo guard events" on public.demo_guard_events for select using (true);
+-- the demo record of every Golden EA trade (point 5): account|play|chart|tier|lots|signal|entry|entry price|first fill|planned|stop|exit|exit price|net USD|spread|login|lot used|open
+alter table public.trade_entries add column if not exists demo_info text;

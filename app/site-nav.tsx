@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/golden-signals", label: "Golden Signals" },
   { href: "/statistics", label: "Statistics" },
   { href: "/m1-data", label: "M1 Data" },
+  { href: "/demo-accounts", label: "Demo Accounts" },
   { href: "/research", label: "Alexior Research" },
   { href: "/news", label: "News" },
 ];

@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 //   {"ea_key":"...","event":"open"|"close","trade_date":"2026-11-24","bot_name":"OB Touch XAUUSD","session":"london",
 //    "timeframe":"M10","side":"buy","entry":"4128.10-4131.40","layers":3,"active_entry":"E3 4130.20","stop_loss":"4125.00",
 //    "take_profit":"4135.00-4160.00","result":"open"|"tp"|"sl"|"be","pips":12.5,"profit_usd":70.92,"comment":"..."}
+// Golden demo-account EAs (Bounce v1.43 / RR v1.92) also send "demo": the Demo Accounts record (app/demo-accounts/demo.ts).
 // Golden Gate EA (v1.10+) also sends "golden": "Golden Run|TP1 unix|TP1 price|exit unix|exit price|exit reason|P/L 1st half|P/L 2nd half|2nd half at TP2".
 // Header "x-ea-token" must equal the Vercel env EA_LOG_TOKEN. Rows are written with SUPABASE_SERVICE_ROLE_KEY (server only).
 
@@ -55,10 +56,10 @@ export async function POST(request: Request) {
   // EA trend ("With trend" / "Against trend", H1 EMA 50/200 at the first fill)
   const trend = text(body.trend, 60);
   // Golden Targets (Golden Gate EA): stored only when sent, so the other EAs' rows never lose / need the column
-  const golden = text(body.golden, 800);
-  const full = golden ? { ...row, golden_info: golden } : row;
-  // the golden_info column not created yet (SQL not run): the row is still saved without it
-  const noCol = (e: { message: string } | null) => !!e && /golden_info/.test(e.message);
+  const golden = text(body.golden, 800), demo = text(body.demo, 400);
+  const full = { ...row, ...(golden ? { golden_info: golden } : {}), ...(demo ? { demo_info: demo } : {}) };
+  // the golden_info / demo_info column not created yet (SQL not run): the row is still saved without it
+  const noCol = (e: { message: string } | null) => !!e && /golden_info|demo_info/.test(e.message);
 
   const db = createClient(url, key, { auth: { persistSession: false } });
   const { data: existing, error: findError } = await db.from("trade_entries").select("id, result, trend").eq("ea_key", eaKey).maybeSingle();

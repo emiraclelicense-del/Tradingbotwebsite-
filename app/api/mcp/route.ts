@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, EXIT_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, EXIT_FIX_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 // Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
@@ -45,6 +45,19 @@ const lim = (v: unknown, def: number, max: number) => {
 };
 
 const TOOLS = [
+  {
+    name: "demo_accounts",
+    description: "Demo Accounts page (Kaiser 16 Dec, 7 MT5 demo accounts): the kill switch state (one switch for all accounts) and every account-protection guard the EAs reported (missing stop loss, stop kept, lot capped by the 3% cap, max lots, daily / equity stop, kill switch, new trade refused). Times UTC, newest first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: { type: "string", description: "Account name, e.g. Golden Bounce (default all)" },
+        from: { type: "string", description: "Start, ISO time or YYYY-MM-DD (UTC)" },
+        to: { type: "string", description: "End (exclusive), ISO time or YYYY-MM-DD (UTC)" },
+        limit: { type: "number", description: "Max events, default 500, max 5000" },
+      },
+    },
+  },
   {
     name: "m1_candles",
     description: "Raw 1-minute candles (TradingView M1 feed) from the site's M1 Data page. Times are UTC (t = candle open). Oldest first.",
@@ -122,6 +135,7 @@ const TOOLS = [
         side: { type: "string", description: "all (default), buy or sell" },
         result: { type: "string", description: "Rows / chart table filter: all (default), win, be, loss, notraded, open, skip (every row the rules do not take)" },
         golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
+        new_switches: { type: "string", description: "Kaiser DEMO V1 (16 Dec) switches B / C / D / E (Release B, Release C, Skip D, Release E, Held by release): on (default) or off" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
       },
     },
@@ -239,7 +253,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const dFrom = ymd(a.from), dTo = ymd(a.to);
   const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
-    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on" };
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on" };
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
@@ -270,7 +284,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     notes: data.hidden,
     rows_total: g.shown.length,
     rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
-      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, label: g.labelOf(r), key: r.tk ?? r.key })),
+      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, switch_tag: r.swTag || null, h4_adx: r.rl ? g.h4At(Date.parse(r.rl.t0)) : null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, golden_map_exit_used: r.mx?.used ?? null, golden_map_exit_utc: r.mx?.t || null, golden_map_exit_price: r.mx?.px ?? null, golden_map_exit_note: r.mx ? [r.mx.fix ? (r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles") : "", r.mx.late ? RUN_LATE_NOTE : ""].filter(Boolean).join("; ") || null : null, paper: r.rl && !r.rl.inR && r.rl.pl != null ? { run: r.rl.pl, strike: r.rl.sk, split: r.rl.sp, guard: r.play === 0 ? r.rl.gd : null } : null, label: g.labelOf(r), key: r.tk ?? r.key })),
   };
 }
 
@@ -301,6 +315,21 @@ async function historyTool(pub: Db, a: Record<string, unknown>) {
 // pub = the publishable (anon) key: trade_results / research_strategies are public tables whose grants cover anon, not the service role
 async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown>) {
   const f = iso(a.from), t = iso(a.to);
+  if (name === "demo_accounts") {
+    const { data: c, error: ce } = await db.from("demo_control").select("kill,note,updated_at").eq("id", 1).maybeSingle();
+    if (ce) throw new Error(ce.message);
+    const acc = typeof a.account === "string" ? a.account.trim() : "";
+    const build = () => {
+      let q = db.from("demo_guard_events").select("t,account,login,kind,detail,ticket");
+      if (acc) q = q.in("account", [acc, "ALL ACCOUNTS"]);
+      if (f) q = q.gte("t", f);
+      if (t) q = q.lt("t", t);
+      return q.order("t", { ascending: false });
+    };
+    const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
+    return { kill_switch: { on: !!c?.kill, note: c?.note ?? "", since: c?.updated_at ?? null }, account: acc || "all", count: rows.length, ...note(more), guard_events: rows,
+      note_trades: "Per-account trades and results (point 5) are added once the demo accounts are connected." };
+  }
   if (name === "m1_candles") {
     const symbol = typeof a.symbol === "string" && a.symbol ? a.symbol.toUpperCase() : "XAUUSD";
     const build = () => {

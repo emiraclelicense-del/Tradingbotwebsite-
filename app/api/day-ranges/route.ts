@@ -7,6 +7,8 @@
 // New York): EMA 20 and EMA 50 of the daily closes; t = 1 bullish (EMA 20 above EMA 50), -1 bearish, 0 equal; e20 / e50 = the
 // values read. The EMAs run on from their values after the trading day of 31 Aug 2026 (Kaiser's 1-minute files from June 2024,
 // SMA start), each later trading day's close = its last 1-minute candle in m1_candles.
+// Kaiser DEMO V1 (16 Dec): h4 = ADX(14, Wilder) of the 4-hour bars on the UTC clock (00/04/08/12/16/20) built from the same 1-minute
+// candles, by bar start (unix seconds), closed bars only. A row reads the last closed bar (the 08:00 bar from 12:00).
 import { createClient } from "@supabase/supabase-js";
 import { tradingDayOf } from "../../trading-day";
 
@@ -26,6 +28,8 @@ export async function GET() {
     const { count, error: ce } = await db.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", "XAUUSD").gte("t", FROM);
     if (ce) throw new Error(ce.message);
     const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>();
+    const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
+    let lastT = 0;
     for (let i = 0; i < (count ?? 0); i += 10000) {
       const parts = await Promise.all(Array.from({ length: 10 }, (_, k) => i + k * 1000).filter((f) => f < (count ?? 0)).map((f) =>
         db.from("m1_candles").select("t,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
@@ -36,6 +40,9 @@ export async function GET() {
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
           if (!(hi.get(d)! >= h)) hi.set(d, h);
           if (!(lo.get(d)! <= l)) lo.set(d, l);
+          const ts = Math.floor(Date.parse(c.t) / 1000), s4 = ts - (ts % 14400), b = b4.get(s4);
+          if (!b) b4.set(s4, [h, l, Number(c.c)]); else { if (h > b[0]) b[0] = h; if (l < b[1]) b[1] = l; b[2] = Number(c.c); }
+          if (ts > lastT) lastT = ts;
         }
       }
     }
@@ -64,7 +71,25 @@ export async function GET() {
       if (days[d]) Object.assign(days[d], { t: e20 > e50 ? 1 : e20 < e50 ? -1 : 0, e20: rd(e20), e50: rd(e50) });
       if (d < today && cl.has(d) && wd(d) >= 1 && wd(d) <= 5) { const c = cl.get(d)!; e20 = k20 * c + (1 - k20) * e20; e50 = k50 * c + (1 - k50) * e50; }
     }
-    return Response.json({ days }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    // H4 ADX (Wilder 14: smoothed TR / +DM / -DM, first ADX = the average of the first 14 DX)
+    const h4: Record<string, number> = {};
+    { const N = 14, S = [...b4.keys()].sort((a, b) => a - b);
+      let prev: [number, number, number] | null = null, i = 0, tr = 0, pd = 0, nd = 0, adx: number | null = null; const dxs: number[] = [];
+      for (const s0 of S) {
+        const [h, l, c] = b4.get(s0)!;
+        if (prev) {
+          const [ph, pl, pc] = prev, t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)), up = h - ph, dn = pl - l;
+          const p = up > dn && up > 0 ? up : 0, n = dn > up && dn > 0 ? dn : 0; i++;
+          if (i <= N) { tr += t; pd += p; nd += n; } else { tr = tr - tr / N + t; pd = pd - pd / N + p; nd = nd - nd / N + n; }
+          if (i >= N && tr > 0) {
+            const pdi = (100 * pd) / tr, ndi = (100 * nd) / tr, dx = pdi + ndi > 0 ? (100 * Math.abs(pdi - ndi)) / (pdi + ndi) : 0;
+            if (adx == null) { dxs.push(dx); if (dxs.length === N) adx = dxs.reduce((a, b) => a + b, 0) / N; } else adx = (adx * (N - 1) + dx) / N;
+            if (adx != null && s0 + 14400 <= lastT + 60) h4[String(s0)] = Math.round(adx * 10000) / 10000;
+          }
+        }
+        prev = [h, l, c];
+      } }
+    return Response.json({ days, h4 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

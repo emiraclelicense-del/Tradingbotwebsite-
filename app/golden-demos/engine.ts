@@ -6,6 +6,7 @@ import ORIGINAL from "./original.json";
 import MOVING from "./moving.json";
 import KMOVE from "./kmove.json";
 import EXIT_FIX from "./exit-times.json";
+import MIN_FIX from "./entry-exit-minutes.json";
 import { alignedAt, lotDown, stallAt, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 export { recalcNote, low6, no1min, bounceOld, bounceSource };
@@ -73,7 +74,7 @@ export const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982"
 export const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(v) && v > 1e8 ? new Date((v > 1e11 ? v : v * 1000)).toISOString() : ""; };
 
 
-export type ScriptZone = { exitClosed?: boolean; t1x?: string; d100?: boolean; guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
+export type ScriptZone = { minFix?: string; exitClosed?: boolean; t1x?: string; d100?: boolean; guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
   closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string; exitT?: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
 // Kaiser 10 Dec: Golden Flow (H1 ADX < 20 and the trade against fast M15, both gate inputs) and Golden Pulse (H1 efficiency (12),
@@ -221,10 +222,10 @@ export function sweepOf(key: string, p: string[]) {
   const hs = v[0] === 1, ls = v[1] === 1, buy = p[1] === "1";
   return { hs, ls, sw: (buy ? ls && !hs : hs && !ls) ? "1" : "0", swSrc: "recalculated (OANDA 1-minute)" };
 }
-export type RrRow = { t1x?: string; exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null; fl: boolean | null; eff: number | null; drr: number | null; pu: boolean | null; fpSrc: string; fed: boolean; nowWhy: string; brkU?: number | null };
+export type RrRow = { minFix?: string; t1x?: string; exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null; fl: boolean | null; eff: number | null; drr: number | null; pu: boolean | null; fpSrc: string; fed: boolean; nowWhy: string; brkU?: number | null };
 export const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
-export type BrRow = { ny?: string; lh?: string; ga?: string; gb?: string; gw?: string; t1x?: string; fed?: boolean; nowWhy?: string; hs?: boolean | null; ls?: boolean | null; sw?: string; swSrc?: string; paperTrig?: boolean; dop?: string; r2?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null; runE4: number | null; m5stop: boolean };
+export type BrRow = { minFix?: string; ny?: string; lh?: string; ga?: string; gb?: string; gw?: string; t1x?: string; fed?: boolean; nowWhy?: string; hs?: boolean | null; ls?: boolean | null; sw?: string; swSrc?: string; paperTrig?: boolean; dop?: string; r2?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null; runE4: number | null; m5stop: boolean };
 export type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[]; eaKey: string };
 
 export const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
@@ -244,10 +245,13 @@ export const BREAK_TFS = new Set(["5", "10", "12", "15", "20", "30", "60"]);
 export const isoT = (s?: string | null) => (s && Number.isFinite(Date.parse(s)) ? `${new Date(s).toISOString().slice(0, 19)}+00:00` : "");
 export const utc = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 19).replace("T", " ") : "");
 // Kaiser 16 Dec: rows sent before the scripts carried the exit time get it recalculated on 1-minute candles (exit-times.json)
+const MINS = MIN_FIX as unknown as { bounce: Record<string, number[]>; rr: Record<string, number[]>; brk: Record<string, number[]> };
 const EXITS = EXIT_FIX as unknown as { bounce: Record<string, number>; rr: Record<string, number>; tp1: { bounce: Record<string, number>; rr: Record<string, number>; brk?: Record<string, number> }; run: { bounce: Record<string, number> } };
 // Kaiser 16 Dec exit point: TP1 time recalculated on 1-minute candles where the script sent none (or the row's result is recalculated)
 export const TP1_FIX_NOTE = "TP1 time recalculated on 1-minute candles";
 export const RUN_LATE_NOTE = "time = all parts closed (Run and Split): the script does not send the runner's own exit time";
+export const MIN_NOTE = "Minute from the 1-minute candles (the script stamped the chart candle)";
+const minNote = (what: string) => `${MIN_NOTE}: ${what}`;
 export const EXIT_FIX_NOTE = "Exit time recalculated on 1-minute candles (the script did not send it for this older row; same rules, the result matches the stored one)";
 export const unixUtc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
 export const playOf = (bot: string): Play | null => PLAYS.find((p) => bot.includes(p)) ?? null;
@@ -355,8 +359,8 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
     };
     // Kaiser 17 Dec (data fixes item 3): a closed Bounce with a result but no exit time from the script (old script version: the
     // M10-M15 Bounces of 26-29 Oct, the H1 chart before v1.43): its exit time = the row's closed time (the chart candle it closed in)
-    const toZoneX = (r: Record<string, unknown>): ScriptZone => {
-      const z = toZone(r), c = Date.parse(z.closed);
+    const toZoneX = (z: ScriptZone): ScriptZone => {
+      const c = Date.parse(z.closed);
       return !z.exitT && z.result !== "open" && z.run != null && Number.isFinite(c) ? { ...z, exitT: new Date(c).toISOString().slice(0, 19).replace("T", " "), exitClosed: true } : z;
     };
     const fixZone = (z: ScriptZone): ScriptZone => {
@@ -371,7 +375,7 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
       const v = rc.v.split("|");
       return { ...z, touch: rc.touch, vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]), exitT: unixUtc(v[5]), guard: num(v[6]), guardT: unixUtc(v[7]), recalc: rc.src, recalcGap: rc.gap };
     };
-    const szFix: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map(toZoneX).map(fixZone);
+    const szFix: ScriptZone[] = rows.filter((r) => String(r.result) !== "blocked").map(toZone).map(fixZone).map(toZoneX);
     // Kaiser 9 Dec: the zones the gate skipped, with their paper results (own sheet in the export)
     const skFix: ScriptZone[] = rows.filter((r) => String(r.result) === "blocked").map(toZone).map(fixZone).filter((z) => !no1min(z.tf, z.touch, z.vres) || z.recalc);
     const hideB = (z: ScriptZone) => !z.recalc && no1min(z.tf, z.touch, z.vres);
@@ -437,7 +441,16 @@ const LAB_CACHE = new WeakMap<GoldenData, Map<string, unknown>>();
 function labCached<T>(data: GoldenData, key: string, make: () => T): T { const m = LAB_CACHE.get(data) ?? new Map<string, unknown>(); LAB_CACHE.set(data, m); if (!m.has(key)) m.set(key, make()); return m.get(key) as T; }
 // everything the page works out from the data and its filters (the cards, tables, rules, labels, export)
 export function computeGolden(data: GoldenData, f: GoldenFilters) {
-  const { script, skipped, live, brk, rr } = data;
+  const { live } = data;
+  // Kaiser 17 Dec (data fixes item 6): the real entry / exit minute where the script stamped the chart candle (entry-exit-minutes.json),
+  // before anything reads the times, so every clock rule (pause, Fed window, sessions, New York first hour ...) uses the real minute
+  const mIso = (s: number) => new Date(s * 1000).toISOString().replace(".000Z", "+00:00"), mSp = (s: number) => new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+  const mTag = (f?: number[]) => (f ? [f[0] ? "entry" : "", f[1] ? "exit" : ""].filter(Boolean).join(" and ") : "");
+  const script = data.script.map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, exitClosed: f[1] ? false : z.exitClosed, minFix: mTag(f) } : z; });
+  const skipped = data.skipped.map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, minFix: mTag(f) } : z; });
+  const brk = data.brk.map((x) => { const f = MINS.brk[x.key]; return f ? { ...x, t: f[0] ? mIso(f[0]) : x.t, exit: f[1] ? mSp(f[1]) : x.exit, minFix: mTag(f) } : x; });
+  const rrM = (x: RrRow) => { const f = MINS.rr[x.key]; return f ? { ...x, trig: f[0] ? mIso(f[0]) : x.trig, exitT: f[1] ? mSp(f[1]) : x.exitT, minFix: mTag(f) } : x; };
+  const rr = { ...data.rr, rb: data.rr.rb.map(rrM), rc: data.rr.rc.map(rrM) };
   const quiet = data.quiet ?? {};
   const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f, v1 = f.v1 !== false, swOn = f.sw !== false, zlOn = f.zl === true, c1On = f.c1 === true;
   // Kaiser 17 Dec four switches, each its own on / off, on unless false: 1 no Reclaim H1-H4, 2 lot x1.3 on aligned Bounce / Reclaim,
@@ -555,8 +568,13 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   };
   const rrXp = (x: RrRow, i: number, runT: string): ExitPts => {
     const l = num(x.lvl), dir = x.side.toLowerCase() === "buy" ? 1 : -1;
-    const t1 = l == null ? null : x.m5 ? r3(l + dir * 7) : x.d == null ? null : r3(l + dir * (i === 2 ? 0.5 : 1) * x.d);
-    const hit = x.t1x ? true : x.strike != null && t1 != null && l != null ? nearU(x.strike, (t1 - l) * dir * 100) : null;
+    // Kaiser 17 Dec (data fixes item 5): d is sent to 2 decimals; the exact zone size is |level - stop| (3 decimals). The first target
+    // is the one whose Strike matches: the rounded d missed the Strike by a few cents on some rows (first target hit, not marked)
+    const f1 = i === 2 ? 0.5 : 1, sp = num(x.stp), dX = l != null && sp != null && !x.m5 ? Math.abs(l - sp) : null;
+    const tA = l == null ? null : x.m5 ? r3(l + dir * 7) : x.d == null ? null : r3(l + dir * f1 * x.d), tB = l != null && dX != null ? r3(l + dir * f1 * dX) : null;
+    const okA = x.strike != null && tA != null && l != null && nearU(x.strike, (tA - l) * dir * 100), okB = x.strike != null && tB != null && l != null && nearU(x.strike, (tB - l) * dir * 100);
+    const t1 = !okA && okB ? tB : tA;
+    const hit = x.t1x ? true : x.strike != null && t1 != null && l != null ? okA || okB : null;
     const fx = x.t1x ? undefined : EXITS.tp1.rr[x.key];
     const p = ptsOf(l, dir, t1, hit, runT, x.t1x ? isoUtc(x.t1x) : fx != null ? new Date(fx * 1000).toISOString() : "", x.m5 ? x.v[5] : x.v[0], x.strike);
     if (p.strike && hit && fx != null) p.strike.fix = true;
@@ -572,7 +590,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
       exitSub: [`Script: ${z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
-      moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(bxFix ? [EXIT_FIX_NOTE] : []), ...(z.exitClosed ? ["Exit time = the row's closed time (the chart candle it closed in): this script version did not send its exit minute"] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0],
+      moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.minFix ? [minNote(z.minFix)] : []), ...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(bxFix ? [EXIT_FIX_NOTE] : []), ...(z.exitClosed ? ["Exit time = the row's closed time (the chart candle it closed in): this script version did not send its exit minute"] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0],
       rl: rlMake([r1Yes(z) && "Rule 1", fedMark(Date.parse(z.touch) / 1000) && "News rule", mdLive(z) && "Moving day", nyFirst(z.touch) && "New York first hour", lateHours(z.touch) && "Late hours", !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], !(relTagOf(z) && !swOn), !(relTagOf(z) && !swOn), z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) };   // switches off: a zone the script released (B / C) = the gate's skip, as in DEMO V1
   };
   // a zone the gate skipped that a rule concerns: Rule 1 skipped it (live) or the moving day takes it (paper result until it is on)
@@ -603,7 +621,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
     levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], ["Stop entry", x.entry, x.trig], ...(x.m5stop ? [["Stop 100p (M5 close)", stop100(x.entry, x.side), false] as [string, string, boolean]] : []), ["SL (E4)", x.stp, false]],
     exitSub: [...(x.exitPx ? [`Exit ${x.exitPx}`] : []), ...(x.size ? [`Size ${x.size}`] : []), ...(x.speed ? [`Speed15 ${x.speed}`] : [])],
-    moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`, details: [...(x.recalc ? [recalcNote(x.recalc, x.recalcGap)] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), `Session: ${x.sess}`], zid: x.zid,
+    moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`, details: [...(x.minFix ? [minNote(x.minFix)] : []), ...(x.recalc ? [recalcNote(x.recalc, x.recalcGap)] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), `Session: ${x.sess}`], zid: x.zid,
     rl: rlMake(x.paperTrig ? [(x.sw === "1" || x.sw === "2") && "Golden Sweep", !!x.fed && "News rule", nyFirst(x.t) && "New York first hour", lateHours(x.t) && "Late hours",
       (x.ga === "1" || x.ga === "2") && "Break switch A", (x.gb === "1" || x.gb === "2") && "Break switch B"] : [], x.trig, x.trig, x.paperTrig ? x.res : null, x.t, [x.strike, x.split], kOf(x.key, x.side, 1)) });
   // Kaiser 15 Dec Golden Flow V1: a Reclaim Golden Flow marks goes on when it goes WITH the daily trend (the reading of its trading
@@ -627,7 +645,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
       levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
       exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,
-      details: [...(rxFix ? [EXIT_FIX_NOTE] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
+      details: [...(x.minFix ? [minNote(x.minFix)] : []), ...(rxFix ? [EXIT_FIX_NOTE] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
       rl: (() => { const live = x.traded || /^(SKIP|PAUSE): /.test(x.why), h = i === 3 ? oldH(x) : null, rc = i === 3;
         return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rel && "Golden Flow V1 released", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
           rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded || (rel && x.why === "SKIP: GOLDEN FLOW"), live ? x.own : paper, x.trig, [x.strike, x.split], kOf(x.key, x.side, i), x.why.startsWith("PAUSE: LATE")); })() };

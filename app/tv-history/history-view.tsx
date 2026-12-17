@@ -57,7 +57,9 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       setLoading(false);
     }
     // show what is stored at once, then pull the newest TradingView alerts from the bridge (a few seconds) and refresh
-    load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
+    // (read again only when the sync brought new rows)
+    load().then(() => fetch("/api/tv-sync", { method: "POST" })).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => (alive && (j?.trades ?? 1) > 0 ? load() : undefined));
     return () => { alive = false; };
   }, [flux, bounce, sched, noLive, lux, gate]);
 

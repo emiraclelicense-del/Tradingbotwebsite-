@@ -218,12 +218,18 @@ export async function loadTv(supabase: any, source: TvSource): Promise<{ trades:
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase
   const data: Record<string, any>[] = [];
   let loadError: unknown = null;
-  for (let off = 0; off < 20000; off += 1000) {
-    const base = supabase.from("tv_trades").select("*").gte("closed_at", from);
-    const res = await (flux ? base.like("key", "FLUX|%") : bounce ? base.like("key", gate ? "BGXI|%" : sched ? "BSCHED|%" : "BOUNCE|%") : base.not("key", "like", "FLUX|%").not("key", "like", "BG%").not("key", "like", "BOUNCE|%").not("key", "like", "BSCHED|%")).order("closed_at", { ascending: false }).range(off, off + 999);
-    if (res.error) { loadError = res.error; break; }
-    data.push(...(res.data ?? []));
-    if ((res.data ?? []).length < 1000) break;
+  // 17 Dec (speed): count the rows once, then read every 1,000-row page at the same time (was one page after the other);
+  // ordered by closed_at and key, so no row is read twice or missed between pages
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase query builder
+  const sel = (cols: string, opt?: any) => { const base = supabase.from("tv_trades").select(cols, opt).gte("closed_at", from);
+    return flux ? base.like("key", "FLUX|%") : bounce ? base.like("key", gate ? "BGXI|%" : sched ? "BSCHED|%" : "BOUNCE|%") : base.not("key", "like", "FLUX|%").not("key", "like", "BG%").not("key", "like", "BOUNCE|%").not("key", "like", "BSCHED|%"); };
+  const cnt = await sel("key", { count: "exact", head: true });
+  if (cnt.error) loadError = cnt.error;
+  else {
+    const pages = Math.min(20, Math.floor((cnt.count ?? 0) / 1000) + 1);
+    const res = await Promise.all(Array.from({ length: pages }, (_, i) => sel("*").order("closed_at", { ascending: false }).order("key", { ascending: true }).range(i * 1000, i * 1000 + 999)));
+    const seen = new Set<string>();
+    for (const r of res) { if (r.error) { loadError = r.error; break; } for (const row of r.data ?? []) if (!seen.has(String(row.key))) { seen.add(String(row.key)); data.push(row); } }
   }
   const error = loadError ? "Could not load the TradingView history." : "";
   // the live account trades of the same period (MT5 EA -> Trade History), matched by chart + order block

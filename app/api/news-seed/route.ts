@@ -1,8 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 import WEEK_2026_12_06 from "./calendar-2026-12-06.json";
-// 1 Oct - 5 Dec 2026: USD high-impact news from the official schedules (BLS / Census / BEA / Federal Reserve; ISM by its
-// business-day rule): ForexFactory's past weeks cannot be read; times only, no forecast / previous / actual
-import OCT_NOV_2026 from "./calendar-2026-10-01.json";
 
 // One-off calendar imports kept in the repo (ForexFactory calendar exports, public data): fills the actual figures (and the
 // source's notice) of news_events rows, and adds the news the table does not have yet (source "import").
@@ -13,7 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type SeedRow = [string, string, string, string, string, string, string, string];
-const FILES: SeedRow[][] = [OCT_NOV_2026 as SeedRow[], WEEK_2026_12_06 as SeedRow[]];
+const FILES: SeedRow[][] = [WEEK_2026_12_06 as SeedRow[]];
 const NY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 const nyDay = (iso: string) => NY.format(new Date(iso));
 const weekStartOf = (iso: string) => { const d = new Date(`${nyDay(iso)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.toISOString().slice(0, 10); };

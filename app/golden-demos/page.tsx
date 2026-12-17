@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGolden, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
+import { ALL_TFS, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule } from "./engine";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
@@ -34,15 +34,17 @@ export default function GoldenDemosPage() {
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   useEffect(() => {
     let alive = true;
-    async function load() {
-      setLoading(true);
-      const d = await loadGolden(supabase);
+    async function load(fresh = false) {
+      if (!fresh) setLoading(true);
+      const d = await loadGoldenFast(supabase, fresh);
       if (d.error) setError(d.error);
       if (!alive) return;
       setData(d); setLoading(false);
     }
-    // read what is stored, then let the website collect the newest TradingView alerts and read again
-    load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
+    // show what is stored (the server's copy, one request), then let the website collect the newest TradingView alerts and,
+    // when new rows came in, read again
+    load().then(() => fetch("/api/tv-sync", { method: "POST" })).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j: { trades?: number } | null) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
     return () => { alive = false; };
   }, []);
   const { rr, hidden } = data;

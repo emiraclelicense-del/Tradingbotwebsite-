@@ -5,14 +5,29 @@
 
 const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 // New York minus UTC at a moment, in minutes (-300 winter, -240 summer)
+// (Intl is slow and New York's offset only changes on a whole hour: each value is worked out once per UTC hour and kept - same result)
+const OFF_CACHE = new Map<number, number>();
 const nyOff = (ms: number) => {
+  const hk = Math.floor(ms / 3600000), c = OFF_CACHE.get(hk);
+  if (c !== undefined) return c;
   const p = Object.fromEntries(NY.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000);
+  const v = Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000) / 60000);
+  if (Number.isFinite(ms)) OFF_CACHE.set(hk, v);
+  return v;
 };
 // "YYYY-MM-DD" plus n days
 export const addDay = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 // the trading day of a moment
-export const tradingDayOf = (ms: number) => new Date(ms + 7 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+// (the New York date changes only on a whole UTC hour: worked out once per hour and kept - same result, much faster)
+const TD_CACHE = new Map<number, string>();
+export const tradingDayOf = (ms: number) => {
+  if (!Number.isFinite(ms)) return new Date(ms + 7 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const hk = Math.floor(ms / 3600000), c = TD_CACHE.get(hk);
+  if (c !== undefined) return c;
+  const v = new Date(ms + 7 * 3600000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  TD_CACHE.set(hk, v);
+  return v;
+};
 // UTC ms of a New York wall time
 const nyWall = (day: string, h: number) => { const w = Date.parse(`${day}T00:00:00Z`) + h * 3600000; return w - nyOff(w + 5 * 3600000) * 60000; };
 // when the trading day `day` starts (17:00 New York the evening before) / ends

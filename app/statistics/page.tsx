@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, DAY_OPTIONS, EMPTY_GOLDEN, PKT, PLAYS, SESSION_LABELS, TF_GROUPS, computeGolden, loadGolden, pktToday, tfLabel, usd, type DayMode, type GoldenData, type Session } from "../golden-demos/engine";
+import { ALL_TFS, DAY_OPTIONS, EMPTY_GOLDEN, PKT, PLAYS, SESSION_LABELS, TF_GROUPS, computeGolden, loadGoldenFast, pktToday, tfLabel, usd, type DayMode, type GoldenData, type Session } from "../golden-demos/engine";
 import { EXITS, WHICH, basisOf, pairName, statsOf, type Cell, type Exit, type Which } from "./stats";
 // categorical slots 1-3 (validated set, dark steps): the top three keep their colour in the pie and in the bars
 const SLOT = ["#338ced", "#e76624", "#00a888"];
@@ -31,7 +31,7 @@ export default function StatisticsPage() {
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
     let alive = true;
-    loadGolden(supabase).then((d) => { if (alive) { setData(d); setLoading(false); } });
+    loadGoldenFast(supabase).then((d) => { if (alive) { setData(d); setLoading(false); } });
     return () => { alive = false; };
   }, []);
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { computeGolden, loadGolden } from "../golden-demos/engine";
+import { computeGolden, loadGoldenFast } from "../golden-demos/engine";
 import { ACCOUNTS, CAP_USD, COST, PLAY_N, byPeriod, lotsOf, parseDemo, scriptMap, slipOf, statOf, tfMin, timeOf, type AccStat, type DemoTrade, type GuardEvent } from "./demo";
 
 // Kaiser 16 Dec "DEMO ACCOUNTS": 7 MT5 demo accounts that execute the Golden Gate / Golden Signals trades.
@@ -72,7 +72,7 @@ export default function DemoAccountsPage() {
   // the script's results (Golden Gate Updated page, 1 lot): loaded once
   useEffect(() => {
     let alive = true;
-    loadGolden(supabase).then((d) => {
+    loadGoldenFast(supabase).then((d) => {
       if (!alive || d.error) return;
       const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false });
       setScript(scriptMap([0, 1, 2, 3].flatMap((i) => g.scriptRows(i))));

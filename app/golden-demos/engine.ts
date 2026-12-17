@@ -132,13 +132,26 @@ export const RULE_GROUPS: [string, Rule[]][] = [
 export const NEW_SWITCHES = new Set<Rule>(["Release B", "Release C", "Skip D", "Release E", "Held by release"]);
 export const SKIP_RULES = new Set<Rule>(["Rule 1", "Skip D", "Held by release", "Golden Flow", "Golden Pulse", "Golden Sweep", "News rule", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend"]);
 // Kaiser 11 Dec evening: the New York first hour (08:00-09:00) and the late hours (16:00-19:00), New York time (summer time by itself)
-export const nyMinOf = (ms: number) => { const p = Object.fromEntries(NY_FMT.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Number(p.hour) * 60 + Number(p.minute); };
+// New York hour and weekday of a moment, worked out once per UTC hour (New York's offset is a whole number of hours, so the
+// minute is the UTC minute) - the same values as NY_FMT, without calling Intl for every row
+const NY_HW = new Map<number, [number, string]>();
+const nyHourDay = (ms: number): [number, number, string] => {
+  if (!Number.isFinite(ms)) { const p = Object.fromEntries(NY_FMT.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return [Number(p.hour), Number(p.minute), p.weekday]; }
+  const hk = Math.floor(ms / 3600000);
+  let c = NY_HW.get(hk);
+  if (!c) { const p = Object.fromEntries(NY_FMT.formatToParts(new Date(hk * 3600000)).map((x) => [x.type, x.value])); c = [Number(p.hour), p.weekday]; NY_HW.set(hk, c); }
+  return [c[0], new Date(ms).getUTCMinutes(), c[1]];
+};
+export const nyMinOf = (ms: number) => { const [h, m] = nyHourDay(ms); return h * 60 + m; };
 export const nyFirst = (iso: string) => { const ms = Date.parse(iso); if (!Number.isFinite(ms)) return false; const m = nyMinOf(ms); return m >= 480 && m < 540; };
 export const lateHours = (iso: string) => { const ms = Date.parse(iso); if (!Number.isFinite(ms)) return false; const m = nyMinOf(ms); return m >= 960 && m < 1140; };
 // Kaiser 12 Dec Part K, read at the entry from closed candles (scratchpad kread.py on 1-minute candles: OANDA exports + the M1 feed):
 // [M15 EMA50 vs EMA200 with the trade 1/0, H4 Supertrend (10, 3, candles from 22:00 UTC) with the trade 1/0, range position of the
 // last 1,440 1-minute candles, EMA 50 cell 1/0 ('' = not used), clear 15-minute trend 1/0, its direction 1 up / -1 down]
 export const KM = (KMOVE as unknown as { to: number; v: Record<string, (number | string)[]> }).v;
+const KM_BASE = new Set(Object.keys(KM));
+// a stored copy of the data (/api/golden-data): its Part K readings join the ones here (a key already here is kept, as in loadGolden)
+export const addKm = (km?: Record<string, (number | string)[]>) => { for (const [k, v] of Object.entries(km ?? {})) if (!(k in KM)) KM[k] = v; };
 export type KInfo = { t15: boolean; s4: boolean; pos: number; gh: boolean; ms: number; cell: boolean | null; lot: number; clear: boolean; kdir: string; k3: boolean };
 export const kOf = (key: string, side: string, play: number): KInfo | null => {
   const v = KM[key.replace("XAUUSD|", "")]; if (!v) return null;
@@ -165,7 +178,7 @@ export const NEWS_MS: [number, number][] = [["2026-10-28T18:00:00Z", 165], ["202
 export const newsAt = (ms: number) => NEWS_MS.some(([a, b]) => ms >= a && ms < b);
 export const NY_FMT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 // the Bounce session pause: 16:45-18:15 New York, Friday 16:45 to Sunday 19:00
-export const pauseAt = (ms: number) => { const p = Object.fromEntries(NY_FMT.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); const m = Number(p.hour) * 60 + Number(p.minute), wd = p.weekday;
+export const pauseAt = (ms: number) => { const [hh, mm, wd] = nyHourDay(ms); const m = hh * 60 + mm;
   const eve = (wd === "Sun" && m >= 19 * 60) || (["Mon", "Tue", "Wed", "Thu"].includes(wd) && m >= 18 * 60 + 15); const day = !["Sat", "Sun"].includes(wd) && m < 16 * 60 + 45; return !(eve || day); };
 // Kaiser 11 Dec C2 moving day: a Bounce RANGING skip (no other block, Rule 1 applies) is taken when E1 lies 2.0 x H1 ATR(14) or more
 // beyond the day's open in its direction. Golden_Bounce v1.41 logs the distance (gate log field 5); older rows: moving.json
@@ -186,7 +199,9 @@ export type BrRow = { ny?: string; lh?: string; ga?: string; gb?: string; gw?: s
 export type Live = { id: string; date: string; created: string; bot: string; play: Play | null; tf: string; side: string; entry: string; result: string; usd: number | null; pips: number | null; golden: string[]; eaKey: string };
 
 export const tfLabel = (tf: string) => (/^\d+$/.test(tf) ? (Number(tf) % 60 === 0 ? `H${Number(tf) / 60}` : `M${tf}`) : tf);
-export const usd = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// "$1,234.56": toFixed(2) rounds the exact value like Intl's en-US format (same text), without Intl for every row
+const grp = (a: number) => { const s = a.toFixed(2), i = s.length - 3; return s.slice(0, i).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + s.slice(i); };
+export const usd = (v: number) => `${v < 0 ? "-" : ""}$${Number.isFinite(v) && Math.abs(v) < 1e15 ? grp(Math.abs(v)) : Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const num = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : null);
 // 100 pips (gold: $10) from the entry against the side: the M5-close stop (Kaiser 2b, Golden Break from 7 Dec)
 export const stop100 = (entry: string, side: string) => { const e = num(entry); return e == null ? "" : (e - (side.toLowerCase() === "sell" ? -10 : 10)).toFixed(2); };
@@ -226,18 +241,79 @@ export const isSwap = (t: Live) => t.golden[3] === "REOPEN SWAP";
 export const tagOf = (t: Live) => (isSwap(t) ? "reopen swap" : "");
 
 
+// the demo account trades (trade_entries) of the four plays, as the page shows them
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const liveRows = (eaRows: any[]): Live[] => eaRows.map((r: Record<string, unknown>) => ({ id: String(r.id), date: String(r.trade_date ?? ""), created: String(r.created_at ?? ""), bot: String(r.bot_name ?? ""), play: playOf(String(r.bot_name ?? "")),
+      tf: String(r.timeframe ?? ""), side: String(r.side ?? ""), entry: String(r.entry ?? ""), result: String(r.result ?? ""), usd: r.profit_usd == null ? null : Number(r.profit_usd), pips: r.pips == null ? null : Number(r.pips),
+      golden: r.golden_info ? String(r.golden_info).split("|") : [], eaKey: String(r.ea_key ?? "") }));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function loadLive(supabase: any): Promise<{ live: Live[]; error: string }> {
+  const { data, error } = await supabase.from("trade_entries").select("*")
+    .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
+    .order("created_at", { ascending: false }).limit(5000);
+  return { live: liveRows(data ?? []), error: error ? "Could not load the demo account trades." : "" };
+}
+// Speed (Kaiser 17 Dec): the page reads the script rows the server already read from Supabase and keeps for a minute
+// (/api/golden-data, one compressed answer) and the demo account trades with the visitor's own login. fresh = read again now
+// (after new TradingView rows came in). If the stored copy cannot be read, the page reads Supabase itself as before.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function loadGoldenFast(supabase: any, fresh = false): Promise<GoldenData> {
+  try {
+    const [res, lv] = await Promise.all([fetch(fresh ? `/api/golden-data?fresh=${Date.now()}` : "/api/golden-data"), loadLive(supabase)]);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = (await res.json()) as GoldenData;
+    if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
+    addKm(d.km);
+    return { ...d, live: lv.live, error: lv.error };
+  } catch {
+    return loadGolden(supabase);
+  }
+}
+
 // read the four plays from Supabase (the same rows and fixes the page shows); client = any Supabase client with read access
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function loadGolden(supabase: any): Promise<GoldenData> {
+export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): Promise<GoldenData> {
   const errors: string[] = [];
-    const rows: Record<string, unknown>[] = [];
-    for (let from = 0; ; from += 1000) {
-      const res = await supabase.from("tv_trades").select("*")
-        .like("key", "BGXI|%").gte("closed_at", "2026-10-01").order("closed_at", { ascending: true }).range(from, from + 999);
-      if (res.error) { errors.push("Could not load the TradingView history."); break; }
-      rows.push(...(res.data ?? []));
-      if ((res.data ?? []).length < 1000) break;
-    }
+    // Speed (Kaiser 17 Dec): every table is read at the same time, and the pages of 1,000 rows of one table too (the first page
+    // gives the row count). Rows with the same time are put in key order, so every page boundary and every load gives the same
+    // rows in the same order (the figures do not depend on that order: checked 17 Dec).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const readAll = async (mk: (count: boolean) => any): Promise<{ rows: Record<string, unknown>[]; error: boolean }> => {
+      const first = await mk(true).range(0, 999);
+      if (first.error) return { rows: [], error: true };
+      const out: Record<string, unknown>[] = [...(first.data ?? [])];
+      if ((first.data ?? []).length < 1000) return { rows: out, error: false };
+      if (typeof first.count === "number") {
+        const froms: number[] = [];
+        for (let f = 1000; f < first.count; f += 1000) froms.push(f);
+        const parts = await Promise.all(froms.map((f) => mk(false).range(f, f + 999)));
+        for (const r of parts) { if (r.error) return { rows: out, error: true }; out.push(...(r.data ?? [])); }
+        // the last page full (rows added while reading): read on until a short page, as before
+        if (parts.length && (parts[parts.length - 1].data ?? []).length < 1000) return { rows: out, error: false };
+      }
+      for (let from = out.length; ; from += 1000) {
+        const r = await mk(false).range(from, from + 999);
+        if (r.error) return { rows: out, error: true };
+        out.push(...(r.data ?? []));
+        if ((r.data ?? []).length < 1000) break;
+      }
+      return { rows: out, error: false };
+    };
+    const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+    const canFetch = typeof window !== "undefined" || !!host;
+    const [bRes, eaRes, rrRes, brRes, kRes, kApi, dayApi] = await Promise.all([
+      readAll((c) => supabase.from("tv_trades").select("*", c ? { count: "exact" } : undefined).like("key", "BGXI|%").gte("closed_at", "2026-10-01").order("closed_at", { ascending: true }).order("key", { ascending: true })),
+      opt.live === false ? Promise.resolve({ data: [], error: null }) : supabase.from("trade_entries").select("*")
+        .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
+        .order("created_at", { ascending: false }).limit(5000),
+      readAll((c) => supabase.from("tv_trades").select("key, tf, side, closed_at, virtual_info", c ? { count: "exact" } : undefined).or("key.like.GRB|%,key.like.GRC|%").order("closed_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, virtual_info", c ? { count: "exact" } : undefined).like("key", "GBRK|%").order("opened_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => supabase.from("k_readings").select("key, v", c ? { count: "exact" } : undefined).neq("v", "").order("key")).catch(() => ({ rows: [], error: true })),
+      canFetch ? fetch(`${host}/api/k-readings`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+      canFetch ? fetch(`${host}/api/day-ranges`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+    ]);
+    const rows: Record<string, unknown>[] = bRes.rows;
+    if (bRes.error) errors.push("Could not load the TradingView history.");
     const toZone = (r: Record<string, unknown>): ScriptZone => {
       const v = String(r.virtual_info ?? "").split("|");
       return { key: String(r.key), tf: String(r.tf), side: String(r.side), touch: String(r.opened_at ?? r.closed_at), result: String(r.result), entry: String(r.entry ?? "").split(",")[0] ?? "", sl: String(r.stop_loss ?? ""), tp: String(r.take_profit ?? ""),
@@ -266,34 +342,18 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
     const bNo1 = szFix.filter((z) => !(!z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)) && hideB(z)).length;
     const bRec = szFix.filter((z) => z.recalc).length;
     const sz = szFix.filter((z) => (z.recalc || !bounceOld(z.tf, z.touch, z.vres, z.strike)) && !hideB(z));
-    const { data: eaRows, error: eaErr } = await supabase.from("trade_entries").select("*")
-      .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
-      .order("created_at", { ascending: false }).limit(5000);
+    const { data: eaRows, error: eaErr } = eaRes;
     if (eaErr) errors.push("Could not load the demo account trades.");
-    const lv: Live[] = (eaRows ?? []).map((r: Record<string, unknown>) => ({ id: String(r.id), date: String(r.trade_date ?? ""), created: String(r.created_at ?? ""), bot: String(r.bot_name ?? ""), play: playOf(String(r.bot_name ?? "")),
-      tf: String(r.timeframe ?? ""), side: String(r.side ?? ""), entry: String(r.entry ?? ""), result: String(r.result ?? ""), usd: r.profit_usd == null ? null : Number(r.profit_usd), pips: r.pips == null ? null : Number(r.pips),
-      golden: r.golden_info ? String(r.golden_info).split("|") : [], eaKey: String(r.ea_key ?? "") }));
+    const lv: Live[] = liveRows(eaRows ?? []);
     // Golden Rebound / Reclaim script results
-    const rrRows: Record<string, unknown>[] = [];
-    for (let from = 0; ; from += 1000) {
-      const res = await supabase.from("tv_trades").select("key, tf, side, closed_at, virtual_info").or("key.like.GRB|%,key.like.GRC|%").order("closed_at", { ascending: true }).range(from, from + 999);
-      if (res.error) break;
-      rrRows.push(...(res.data ?? []));
-      if ((res.data ?? []).length < 1000) break;
-    }
+    const rrRows: Record<string, unknown>[] = rrRes.rows;
     const toRr = (r: Record<string, unknown>): RrRow => {
       const cur = String(r.virtual_info ?? ""), orig = ORIG_V[String(r.key)];
       const p = (orig ?? cur).split("|");
       return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
         v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), brkU: num(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29] || cur.split("|")[29]), exitU: num(p[29] || cur.split("|")[29]), t1x: unixUtc(p[34]), ...flowPulse(String(r.key), String(r.side), p), fed: fedMark(num(p[0])), nowWhy: orig ? cur.split("|")[10] ?? "" : "" };
     };
-    const brRows: Record<string, unknown>[] = [];
-    for (let from = 0; ; from += 1000) {
-      const res = await supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, virtual_info").like("key", "GBRK|%").order("opened_at", { ascending: true }).range(from, from + 999);
-      if (res.error) break;
-      brRows.push(...(res.data ?? []));
-      if ((res.data ?? []).length < 1000) break;
-    }
+    const brRows: Record<string, unknown>[] = brRes.rows;
     const toBr = (r: Record<string, unknown>): BrRow => {
       const cur = String(r.virtual_info ?? ""), orig = ORIG_V[String(r.key)];
       const p = (orig ?? cur).split("|");
@@ -317,35 +377,22 @@ export async function loadGolden(supabase: any): Promise<GoldenData> {
       kOld + bOld ? `${kOld + bOld} results of old script versions or of a chart the play does not use are left out (Break ${kOld}, Bounce ${bOld}).` : "",
     ].filter(Boolean));
     // Part K readings of the rows after kmove.json, read on the site (k_readings, filled by /api/tv-sync)
-    try {
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await supabase.from("k_readings").select("key, v").neq("v", "").order("key").range(from, from + 999);
-        if (error || !data) break;
-        for (const x of data as { key: string; v: string }[]) if (!(x.key in KM)) { try { KM[x.key] = JSON.parse(x.v); } catch { /* skip a bad row */ } }
-        if (data.length < 1000) break;
-      }
-    } catch { /* no readings table yet */ }
-    // and the readings worked out now by /api/k-readings (no table needed); on the server (MCP) through the site's own address
-    try {
-      const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
-      if (typeof window !== "undefined" || host) {
-        const res = await fetch(`${host}/api/k-readings`);
-        if (res.ok) { const j = await res.json() as { v?: Record<string, (number | string)[]> }; for (const [k, v] of Object.entries(j.v ?? {})) if (!(k in KM)) KM[k] = v; }
-      }
-    } catch { /* readings not available now */ }
+    // (the table's readings first, then the ones /api/k-readings works out now - a key already there is kept, as before)
+    for (const x of kRes.rows as { key: string; v: string }[]) if (!(x.key in KM)) { try { KM[x.key] = JSON.parse(x.v); } catch { /* skip a bad row */ } }
+    for (const [k, v] of Object.entries((kApi as { v?: Record<string, (number | string)[]> } | null)?.v ?? {})) if (!(k in KM)) KM[k] = v;
     // the quiet days of the Selected exit (Bounce M1-M6), from the site's own gold 1-minute candles
-    let quiet: Record<string, DayRange> = {}, h4: Record<string, number> = {}, c1: Record<string, number> = {};   // h4: UTC 4-hour ADX by bar start (unix s), Kaiser DEMO V1; c1: C1 trend-day H1 bars
-    try {
-      const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
-      if (typeof window !== "undefined" || host) { const res = await fetch(`${host}/api/day-ranges`); if (res.ok) { const j = (await res.json()) as { days?: Record<string, DayRange>; h4?: Record<string, number>; c1?: Record<string, number> }; quiet = j.days ?? {}; h4 = j.h4 ?? {}; c1 = j.c1 ?? {}; } }
-    } catch { /* ranges not available now: the Selected exit of Bounce M1-M6 stays empty */ }
+    // h4: UTC 4-hour ADX by bar start (unix s), Kaiser DEMO V1; c1: C1 trend-day H1 bars
+    const dj = dayApi as { days?: Record<string, DayRange>; h4?: Record<string, number>; c1?: Record<string, number> } | null;
+    const quiet: Record<string, DayRange> = dj?.days ?? {}, h4: Record<string, number> = dj?.h4 ?? {}, c1: Record<string, number> = dj?.c1 ?? {};
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
-    return { h4, c1, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
+    // km: the Part K readings read here beyond kmove.json (a stored copy of the data carries them to the page)
+    const km = Object.fromEntries(Object.entries(KM).filter(([k]) => !KM_BASE.has(k)));
+    return { h4, c1, km, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
 }
 
 // gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number };   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
-export type GoldenData = { h4?: Record<string, number>; c1?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export type GoldenData = { km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 export type GoldenFilters = { c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (Kaiser 15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
@@ -653,9 +700,23 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const x = r.rl, add = h.add.filter((m) => !x.marks.includes(m));
     return { ...r, swTag: h.tag, rl: rlMake([...x.marks, ...add], x.raw, true, x.pl, x.t0, [x.sk, x.sp, x.gd], x.k) };
   };
-  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsBy0(i, pf).map(swOf).map(selOf).map(mapOf).map(mxOf).map(zlOf);
+  // Speed (Kaiser 17 Dec): a row's result does not depend on the filters, only on the stored data and the switches. Every row of a
+  // play is built once per load and switch setting and kept; a filter then only picks the rows (same rows, same order, same numbers).
+  type Built = { t: string; tf: string; side: string; row: Row };
+  const built = labCached(data, `rows|${v1}|${swOn}|${c1On}`, () => new Map<number, Built[]>());
+  const fin = (r: Row) => zlOf(mxOf(mapOf(selOf(swOf(r)))));
+  const rowsAll = (i: number): Built[] => {
+    let b = built.get(i);
+    if (!b) {
+      b = i === 0 ? [...script.map((z) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(bounceRow(z)) })), ...skipped.flatMap((z) => bounceSkRow(z).map((r) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(r) })))]
+        : i === 1 ? brk.map((x) => ({ t: x.t, tf: x.tf, side: x.side, row: fin(breakRow(x)) })) : (i === 2 ? rr.rb : rr.rc).map((x) => ({ t: x.trig, tf: x.tf, side: x.side, row: fin(rrRow(x, i)) }));
+      built.set(i, b);
+    }
+    return b;
+  };
   const rowsBy0 = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
+  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsAll(i).filter((e) => pf(e.t, e.tf, e.side)).map((e) => e.row);
   const scriptRows = (i: number): Row[] => rowsBy(i, pass);
   // demo trades: ea_key "<login>_<magic>_<M5>_<zone id>_<setup>" -> strategy, chart and zone (to show them next to the script row)
   const demoInfo = (t: Live) => { const p = t.eaKey.split("_"); const play = MAGIC_PLAY[p[1] ?? ""] ?? (t.play ? PLAYS.indexOf(t.play) : -1); return { play, tf: demoTf(p[2] ?? t.tf), zid: p[3] ?? "" }; };

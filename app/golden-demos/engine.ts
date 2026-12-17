@@ -48,7 +48,7 @@ export const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", los
 export const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 export const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
 export type ExitPt = { t: string; px: number | null; fix?: boolean; late?: boolean };   // fix = time recalculated on 1-minute candles; late = see RUN_LATE_NOTE   // Kaiser 16 Dec "exit point": exit time (ISO UTC) and price
-export type ExitPts = { run?: ExitPt; strike?: ExitPt; guard?: ExitPt };
+export type ExitPts = { run?: ExitPt; strike?: ExitPt; guard?: ExitPt; t1?: { px: number | null; t: string; hit: boolean | null } };   // t1 = the script's first target, its hit time (Kaiser 17 Dec A6b)
 export type MapExit = ExitPt & { used: string };   // the exit point of the Golden Map's exit (Run without a Golden Map choice) and which exit it is
 // Kaiser DEMO V1 addendum (16 Dec) "Reclaim lot by zone size": zone-size lot = ZL_K / stop distance (entry to the row's stop, USD),
 // never above ZL_MAX, rounded down to 0.01. Replaces the lot used of every Reclaim when the switch is on (accounts 4-7 on the demo).
@@ -491,7 +491,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const ptsOf = (e: number | null, dir: number, t1: number | null, hit: boolean | null, runT: string, t1T: string, run: number | null | undefined, strike: number | null | undefined): ExitPts => {
     if (e == null) return {};
     const at = (u: number) => r3(e + (dir * u) / 100), tpU = t1 == null ? null : (t1 - e) * dir * 100;
-    const out: ExitPts = {};
+    const out: ExitPts = { t1: { px: t1, t: hit ? t1T : "", hit } };
     if (run != null) out.run = { t: runT, px: hit == null ? null : hit ? (tpU == null ? null : at(2 * run - tpU)) : at(run) };
     if (strike != null) out.strike = hit ? { t: t1T, px: t1 } : { t: runT, px: at(strike) };
     return out;

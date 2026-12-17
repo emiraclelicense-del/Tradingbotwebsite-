@@ -4,14 +4,14 @@
 //  - Switch 2 (aligned): charts M1 M2 M3 M4 M5 M6 M10 M15 M30 H1 built from M1 on the UTC clock; EMA 50 of the closes (first
 //    close as its start, from 1 Sep 2026); per entry minute: how many of the 10 charts closed above / below their EMA 50.
 //    up / dn = one character a minute from `base` (0-9, A = 10, ? = no reading), m5 = M5 close against its EMA 50 (+, -, 0, ?).
-//  - Switch 3 (pause after a big move has stalled): the trading day starts at 22:00 UTC; open = the first M1 candle at or after
-//    22:00 UTC; hi / lo = every M1 candle that made a new day's high / low: [candle start (unix s), price]; atr = ATR(14, Wilder:
+//  - Switch 3 (pause after a big move has stalled), Kaiser 17 Dec version 2: the day's open = the OPEN of the 1-minute candle at
+//    18:05 New York (23:05 UTC in winter, 22:05 UTC in summer; the first candle at or after it); the day's high / low from that
+//    candle on; the trading day = to 17:00 New York (tradingDayOf); before 18:05 New York there is no day move; hi / lo = every M1 candle that made a new day's high / low: [candle start (unix s), price]; atr = ATR(14, Wilder:
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
-export type FourData = { base: number; up: string; dn: string; m5: string; atr: Record<string, number>; days: Record<string, { o: number; hi: [number, number][]; lo: [number, number][] }> };
+export type FourData = { base: number; up: string; dn: string; m5: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
+import { beforeDayOpen, tradingDayOf } from "../trading-day";
 
 const TFS = [1, 2, 3, 4, 5, 6, 10, 15, 30, 60];
-const DAY0 = 22 * 3600;   // trading day start, seconds after 00:00 UTC
-export const fourDayOf = (sec: number) => Math.floor((sec - DAY0) / 86400) * 86400 + DAY0;
 
 // t = candle start (unix s, ascending), o h l c; from = first minute (unix s) of the per-minute readings; lastT = newest candle
 export function buildFour(t: number[], o: number[], h: number[], l: number[], c: number[], from: number, lastT: number): FourData {
@@ -56,14 +56,14 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       bc = c[i];
     }
     if (bs >= 0 && bs + 3600 <= lastT + 60) close(); }
-  // trading days (22:00 UTC): open and every new day's high / low
+  // trading days (to 17:00 New York): the open at 18:05 New York and every new day's high / low from that candle on
   const days: FourData["days"] = {};
-  { let dk = -1, hi = 0, lo = 0;
+  { let dk = "", hi = 0, lo = 0;
     for (let i = 0; i < t.length; i++) {
-      if (t[i] < base - 86400) continue;
-      const d = fourDayOf(t[i]);
-      if (d !== dk) { dk = d; hi = h[i]; lo = l[i]; days[String(d)] = { o: o[i], hi: [[t[i], h[i]]], lo: [[t[i], l[i]]] }; continue; }
-      const x = days[String(d)];
+      if (t[i] < base - 86400 || beforeDayOpen(t[i] * 1000)) continue;
+      const d = tradingDayOf(t[i] * 1000);
+      if (d !== dk) { dk = d; hi = h[i]; lo = l[i]; days[d] = { o: o[i], s: t[i], hi: [[t[i], h[i]]], lo: [[t[i], l[i]]] }; continue; }
+      const x = days[d];
       if (h[i] > hi) { hi = h[i]; x.hi.push([t[i], hi]); }
       if (l[i] < lo) { lo = l[i]; x.lo.push([t[i], lo]); }
     } }
@@ -93,8 +93,10 @@ export function alignedAt(f: FourData | undefined, entryMs: number, side: string
 export function stallAt(f: FourData | undefined, entryMs: number, side: string): { move: number | null; mins: number | null; stall: boolean } {
   const none = { move: null, mins: null, stall: false };
   if (!f || !Number.isFinite(entryMs)) return none;
-  const m = Math.floor(entryMs / 60000), lim = (m - 1) * 60, d = f.days[String(fourDayOf(m * 60))];
-  if (!d) return none;
+  const m = Math.floor(entryMs / 60000), lim = (m - 1) * 60;
+  if (beforeDayOpen(m * 60000)) return none;   // before 18:05 New York: no day move yet
+  const d = f.days[tradingDayOf(m * 60000)];
+  if (!d || lim < d.s) return none;
   const H = lastAtOrBefore(d.hi, lim), L = lastAtOrBefore(d.lo, lim), atr = atrAt(f, m * 60);
   if (!H || !L || atr == null || !(atr > 0)) return none;
   const upMv = H[1] - d.o, dnMv = d.o - L[1], buy = side.toLowerCase() === "buy";

@@ -12,9 +12,10 @@
 // Kaiser 17 Dec C1 TREND DAY: c1 = the closed H1 bars (UTC hours, from the same 1-minute candles; by bar start, unix seconds) whose
 // close is the lowest (-1) / highest (1) H1 close of its trading day so far, with at least 3 H1 candles of the day closed, and lies at
 // least 1 x ATR(14, Wilder; first ATR = average of 14 true ranges) of that bar beyond the trading day's open (open of the day's first
-// H1 candle) in that direction. Only those bars are listed; a row reads the last closed H1 bar at its entry.
+// H1 candle) in that direction. Kaiser 17 Dec version 2: the day's open = the open of the 1-minute candle at 18:05 New York (the
+// first at or after it), the same open as switch 3. Only those bars are listed; a row reads the last closed H1 bar at its entry.
 import { createClient } from "@supabase/supabase-js";
-import { tradingDayOf } from "../../trading-day";
+import { beforeDayOpen, tradingDayOf } from "../../trading-day";
 import { buildFour } from "../../golden-demos/four";
 
 export const runtime = "nodejs";
@@ -37,6 +38,7 @@ export async function GET() {
     const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
     let lastT = 0;
     const T: number[] = [], O: number[] = [], H: number[] = [], L: number[] = [], C: number[] = [];   // every candle, for the four switches
+    const open18 = new Map<string, number>();   // trading day -> open of the 1-minute candle at 18:05 New York
     for (let i = 0; i < (count ?? 0); i += 10000) {
       const parts = await Promise.all(Array.from({ length: 10 }, (_, k) => i + k * 1000).filter((f) => f < (count ?? 0)).map((f) =>
         db.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
@@ -53,6 +55,7 @@ export async function GET() {
           if (!b1x) b1.set(s1, [Number(c.o), h, l, Number(c.c)]); else { if (h > b1x[1]) b1x[1] = h; if (l < b1x[2]) b1x[2] = l; b1x[3] = Number(c.c); }
           if (ts > lastT) lastT = ts;
           T.push(ts); O.push(Number(c.o)); H.push(h); L.push(l); C.push(Number(c.c));
+          if (!open18.has(d) && !beforeDayOpen(ts * 1000)) open18.set(d, Number(c.o));   // the day's open: 18:05 New York
         }
       }
     }
@@ -109,7 +112,7 @@ export async function GET() {
         if (pc != null) { const t = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); k++; if (k <= 14) { sum += t; if (k === 14) atr = sum / 14; } else atr = (atr! * 13 + t) / 14; }
         pc = c;
         const d = tradingDayOf(s0 * 1000);
-        if (d !== day) { day = d; dOpen = o; lo = c; hi = c; n = 0; }
+        if (d !== day) { day = d; dOpen = open18.get(d) ?? o; lo = c; hi = c; n = 0; }
         n++; lo = Math.min(lo, c); hi = Math.max(hi, c);
         if (n < 3 || atr == null) continue;
         if (c <= lo && dOpen - c >= atr) c1[String(s0)] = -1;

@@ -15,6 +15,12 @@ const nyOff = (ms: number) => {
   if (Number.isFinite(ms)) OFF_CACHE.set(hk, v);
   return v;
 };
+// minute of the New York day (0-1439) of a moment
+export const nyMinuteOfDay = (ms: number) => { const m = Math.floor(ms / 60000) + nyOff(ms); return ((m % 1440) + 1440) % 1440; };
+// Kaiser 17 Dec (switch 3 / C1, version 2): the day's open is the 1-minute candle at 18:05 New York; 17:00-18:04 New York is
+// before the open (the first candles after the daily break come late in the feed, from another source)
+export const DAY_OPEN_NY = 18 * 60 + 5;
+export const beforeDayOpen = (ms: number) => { const m = nyMinuteOfDay(ms); return m >= 17 * 60 && m < DAY_OPEN_NY; };
 // "YYYY-MM-DD" plus n days
 export const addDay = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 // the trading day of a moment

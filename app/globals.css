@@ -217,3 +217,5 @@ body[data-theme="light"] .m1-filters .time-filter-buttons button.active{backgrou
 .tv-hero-value{font-size:44px;line-height:1.05;font-weight:700;letter-spacing:-.03em}
 .tv-hero-sub{font-size:13px;color:#b8c4c0}
 @media(max-width:700px){.tv-hero-value{font-size:32px}}
+/* Golden Signals (17 Dec): the page at the full width of the window (the figures tables have many columns) */
+main.gs-wide{max-width:none;padding:28px 24px 60px}

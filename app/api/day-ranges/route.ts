@@ -15,6 +15,7 @@
 // H1 candle) in that direction. Only those bars are listed; a row reads the last closed H1 bar at its entry.
 import { createClient } from "@supabase/supabase-js";
 import { tradingDayOf } from "../../trading-day";
+import { buildFour } from "../../golden-demos/four";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -35,6 +36,7 @@ export async function GET() {
     const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
     const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
     let lastT = 0;
+    const T: number[] = [], O: number[] = [], H: number[] = [], L: number[] = [], C: number[] = [];   // every candle, for the four switches
     for (let i = 0; i < (count ?? 0); i += 10000) {
       const parts = await Promise.all(Array.from({ length: 10 }, (_, k) => i + k * 1000).filter((f) => f < (count ?? 0)).map((f) =>
         db.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
@@ -50,6 +52,7 @@ export async function GET() {
           const s1 = ts - (ts % 3600), b1x = b1.get(s1);
           if (!b1x) b1.set(s1, [Number(c.o), h, l, Number(c.c)]); else { if (h > b1x[1]) b1x[1] = h; if (l < b1x[2]) b1x[2] = l; b1x[3] = Number(c.c); }
           if (ts > lastT) lastT = ts;
+          T.push(ts); O.push(Number(c.o)); H.push(h); L.push(l); C.push(Number(c.c));
         }
       }
     }
@@ -112,7 +115,9 @@ export async function GET() {
         if (c <= lo && dOpen - c >= atr) c1[String(s0)] = -1;
         else if (c >= hi && c - dOpen >= atr) c1[String(s0)] = 1;
       } }
-    return Response.json({ days, h4, c1 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    // Kaiser 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
+    const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
+    return Response.json({ days, h4, c1, four }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

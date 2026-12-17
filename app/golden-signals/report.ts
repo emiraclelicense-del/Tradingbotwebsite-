@@ -8,7 +8,9 @@ import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
 export const CHECK_TO = Date.parse("2026-12-11T22:00:00Z");
 
-const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false };
+const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false,
+  // Kaiser 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
+  s1: false, s2: false, s3: false, s4: false };
 
 // every row of the four plays (no page filter), from the Golden Gate Updated engine
 export function goldenRows(data: GoldenData): Row[] {

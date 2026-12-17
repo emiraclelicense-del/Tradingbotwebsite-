@@ -1,6 +1,27 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, tfLabel as gTf, EXIT_FIX_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { loadGolden, computeGolden, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+// Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
+// with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
+const ISO_T = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
+const isoAll = (v: unknown): unknown => {
+  if (typeof v === "string") { if (!ISO_T.test(v)) return v; const ms = Date.parse(v.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")); return Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 19)}+00:00` : v; }
+  if (Array.isArray(v)) return v.map(isoAll);
+  if (v && typeof v === "object") { const o: Record<string, unknown> = {}; for (const [k, x] of Object.entries(v)) o[k] = isoAll(x); return o; }
+  return v;
+};
+// Kaiser 17 Dec (A2): one short fixed name for why a row was not taken: the first skip rule in its rules list, else the script's
+// own reason from the exit text without its numbers ("SKIP RANGING ADX 17.9 / GGv2.2 ..." -> "SKIP RANGING", "NEWS 12-10 08:30" -> "NEWS")
+const reasonOf = (r: GRow): string | null => {
+  if (r.rl?.inR) return null;
+  const m = r.rl?.marks.find((x) => SKIP_RULES.has(x)); if (m) return m;
+  const t = String(r.exit ?? "").split(" (paper")[0].split(" / ")[0].replace(/\bADX\s*[\d.]+/g, "").replace(/\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/g, "").replace(/\s+/g, " ").trim();
+  // an open bracket cut by the " / " split: "SESSION PAUSE (02:45-04:15 PKT" -> "SESSION PAUSE"
+  const u = (t.match(/\(/g)?.length ?? 0) > (t.match(/\)/g)?.length ?? 0) ? t.slice(0, t.lastIndexOf("(")).trim() : t;
+  if (u) return u;
+  return r.rl ? r.rl.marks[0] ?? null : r.res === "notraded" ? "not traded" : null;
+};
+const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].replace(/[^\d.-]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && n > 0 ? n : null; };
 // Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
@@ -137,8 +158,15 @@ const TOOLS = [
         golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
         new_switches: { type: "string", description: "Kaiser DEMO V1 (16 Dec) switches B / C / D / E (Release B, Release C, Skip D, Release E, Held by release): on (default) or off" },
         c1_trend_day: { type: "string", description: "Kaiser 17 Dec 'C1 trend day' (Reclaim M1-M6: Golden Map Strike (quiet day) -> Run when the last closed H1 close is the day's extreme and 1 x H1 ATR beyond the day's open): on (default) or off" },
+        switch_reclaim_h1h4: { type: "string", description: "Kaiser 17 Dec switch 1 'no Reclaim on H1-H4' (skip reason Reclaim H1-H4): on (default) or off" },
+        switch_aligned: { type: "string", description: "Kaiser 17 Dec switch 2 'lot x1.3 on aligned trades' (Bounce: 9+ of M1-M6, M10, M15, M30, H1 last closed candle on the trade's side of EMA 50; Reclaim: M5 close on its side of the M5 EMA 50; 0.01 steps rounded down): on (default) or off" },
+        switch_pause: { type: "string", description: "Kaiser 17 Dec switch 3 'pause Bounce / Reclaim after a stalled move' (day from 22:00 UTC, move with the trade 4.5+ x H1 ATR 14, day's extreme 120+ min before entry; skip reason Pause: move stalled): on (default) or off" },
+        switch_rebound_0100: { type: "string", description: "Kaiser 17 Dec switch 4 'no Rebound with entry 01:00-01:59 UTC' (skip reason Rebound 06:00 PKT): on (default) or off" },
         zone_lot: { type: "string", description: "Kaiser DEMO V1 addendum (16 Dec) 'Reclaim lot by zone size' (5.42 / stop distance, max 3, demo accounts 4-7): on (default) or off (Reclaims at the lot used, as in DEMO V1)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
+        fields: { type: "string", description: "Comma list of the row fields wanted, e.g. 'key,strategy,chart,side,entry_utc,golden_map,lot_final' (default: every field). 'key' is always included" },
+        compact: { type: "string", description: "true = rows without the long texts (label, exit, golden_map_exit_note, daily_trend); default false" },
+        changed_since: { type: "string", description: "ISO time (UTC), e.g. 2026-12-17T04:00:00Z: only the rows new or changed since then = entry, exit or Golden Map exit at or after that time, or still open (their figures can still move). The summary figures are not cut" },
       },
     },
   },
@@ -255,7 +283,8 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const dFrom = ymd(a.from), dTo = ymd(a.to);
   const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
-    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on", zl: pick(a.zone_lot, ["on", "off"] as const, "on") === "on", c1: pick(a.c1_trend_day, ["on", "off"] as const, "on") === "on" };
+    res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on", zl: pick(a.zone_lot, ["on", "off"] as const, "on") === "on", c1: pick(a.c1_trend_day, ["on", "off"] as const, "on") === "on",
+    s1: pick(a.switch_reclaim_h1h4, ["on", "off"] as const, "on") === "on", s2: pick(a.switch_aligned, ["on", "off"] as const, "on") === "on", s3: pick(a.switch_pause, ["on", "off"] as const, "on") === "on", s4: pick(a.switch_rebound_0100, ["on", "off"] as const, "on") === "on" };
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
@@ -267,17 +296,33 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   });
   const cell = (c: Record<string, unknown>) => ({ trades: c.closed ?? c.n, wins: c.wins, usd: c.usd, skipped: c.skipped });
   const rowsN = rowsWanted(a.rows);
+  // Kaiser 17 Dec (B5) lighter answers: fields / compact / changed_since (rows only; the summary is the same)
+  const want = typeof a.fields === "string" && a.fields.trim() ? new Set(["key", ...a.fields.split(",").map((x) => x.trim()).filter(Boolean)]) : null;
+  const compact = a.compact === true || String(a.compact ?? "").toLowerCase() === "true";
+  const LONG = ["label", "exit", "golden_map_exit_note", "daily_trend"];
+  const since = typeof a.changed_since === "string" && Number.isFinite(Date.parse(a.changed_since)) ? Date.parse(a.changed_since) : null;
+  const cut = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => (!want || want.has(k)) && !(compact && LONG.includes(k))));
+  const changed = (r: GRow) => { if (since == null) return true; const ex = exitOf(r).exit_utc;
+    if (!ex && r.res === "open") return true;
+    return [r.rl?.t0, r.t, ex, r.mx?.t].some((v) => typeof v === "string" && Date.parse(v) >= since); };
+  const rowsSel = since == null ? g.shown : g.shown.filter(changed);
   return {
-    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off" },
+    page: "Golden Gate Updated (/golden-demos)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off" },
+    calculated_at: new Date().toISOString(),
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
     totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
     by_chart: g.tfTable.rows.map((x) => ({ chart: gTf(x.tf), ...Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(x.cells[k] as unknown as Record<string, unknown>)])) })),
     by_chart_total: Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(g.tfTable.total[k] as unknown as Record<string, unknown>)])),
-    rules: demo ? [] : g.rulesTable.map((r) => ({ rule: r.rule, this_week: { week_of: g.thisWeek, trades: r.wkN, usd: r.wkUsd }, all_time: { trades: r.n, usd: r.usd } })),
+    rules_basis: "usd = the play's own exit (Run), 1 lot; golden_map_usd = the same rows with the Golden Map result (Run where the row has no Golden Map value), 1 lot",
+    rules: demo ? [] : g.rulesTable.map((r) => ({ rule: r.rule, this_week: { week_of: g.thisWeek, trades: r.wkN, usd: r.wkUsd, golden_map_usd: r.wkMap }, all_time: { trades: r.n, usd: r.usd, golden_map_usd: r.map } })),
     // Kaiser DEMO V1 addendum: Reclaims taken, Golden Map after $17 cost, zone-size lot minus lot used
     c1_trend_day: g.c1On && g.c1Stat ? { note: "Reclaims taken whose Golden Map exit C1 changed from Strike to Run; difference = Run minus Strike, 1 lot", this_week: { week_of: g.thisWeek, trades: g.c1Stat.wkN, won: g.c1Stat.wkWon, difference_usd: r2(g.c1Stat.wkDiff) }, all_time: { trades: g.c1Stat.n, won: g.c1Stat.won, difference_usd: r2(g.c1Stat.diff), run_usd: r2(g.c1Stat.run), strike_usd: r2(g.c1Stat.strike) } } : null,
     reclaim_lot_by_zone_size: g.zlOn && g.zlStat ? { this_week: { week_of: g.thisWeek, trades: g.zlStat.wkN, difference_usd: r2(g.zlStat.wkDiff) }, all_time: { trades: g.zlStat.n, difference_usd: r2(g.zlStat.diff), at_zone_size_lot: r2(g.zlStat.zone), at_lot_used: r2(g.zlStat.used) } } : null,
+    // Kaiser 17 Dec four switches by trading week: switches 1 / 3 / 4 = trades skipped and what skipping them made (minus their Golden Map
+    // result after cost at the lot they would have had); switch 2 = aligned trades at x1.3 and what the extra lot made. Off = paper.
+    four_switches: demo ? null : (() => { const t = g.fourTable, f = (o: typeof t.total) => Object.fromEntries(t.lines.map((l, k) => [l, { trades: o[k].n, usd: r2(o[k].usd) }]));
+      return { note: "trades taken with the rules that have a Golden Map result; Golden Map after $17 cost at the lot used; a trade skipped by two switches counts in both lines; an off switch shows its paper figure", on: Object.fromEntries(t.lines.map((l, k) => [l, t.on[k]])), total: f(t.total), by_week: t.weeks.map(([w, o]) => ({ week_of: w, ...f(o) })) }; })(),
     by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     // Kaiser 15 Dec: the Golden Map card (follows every filter, the result filter included)
@@ -287,9 +332,12 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     golden_map: demo ? null : (() => { const m = g.goldenMap, f = (o: typeof m.total) => ({ trades: o.n, run_1_lot: r2(o.run1), map_1_lot: r2(o.map1), run_lot_used: r2(o.runL), map_lot_used: r2(o.mapL) });
       return { total: f(m.total), without_moving_day: f(m.noMd), by_week: m.weeks.map(([w, o]) => ({ week_of: w, ...f(o) })), by_play: m.plays.map(([k, o]) => ({ play: k, ...f(o) })), by_chart: m.charts.map(([k, o]) => ({ chart: k, ...f(o) })), exit_chosen: Object.fromEntries(m.how) }; })(),
     notes: data.hidden,
+    data_read_at: data.readAt ?? null,
     rows_total: g.shown.length,
-    rows: g.shown.slice(0, rowsN).map((r) => ({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
-      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, switch_tag: r.swTag || null, h4_adx: r.rl ? g.h4At(Date.parse(r.rl.t0)) : null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, stop_distance: r.zl?.dist ?? null, zone_size_lot: r.zl?.lot ?? null, lot_replaced: r.zl?.was ?? null, lot: r.rl ? g.lotOf(r) : null, golden_map_exit_used: r.mx?.used ?? null, golden_map_exit_utc: r.mx?.t || null, golden_map_exit_price: r.mx?.px ?? null, golden_map_exit_note: r.mx ? [r.mx.fix ? (r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles") : "", r.mx.late ? RUN_LATE_NOTE : ""].filter(Boolean).join("; ") || null : null, paper: r.rl && !r.rl.inR && r.rl.pl != null ? { run: r.rl.pl, strike: r.rl.sk, split: r.rl.sp, guard: r.play === 0 ? r.rl.gd : null } : null, label: g.labelOf(r), key: r.tk ?? r.key })),
+    ...(since != null ? { changed_since: new Date(since).toISOString(), rows_changed: rowsSel.length } : {}),
+    ...(want || compact ? { row_fields: want ? [...want] : "all", compact } : {}),
+    rows: rowsSel.slice(0, rowsN).map((r) => cut({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike, split: r.split, guard: r.guard ?? null,
+      entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, skip_reason: reasonOf(r), paper_golden_map: r.rl && !r.rl.inR && r.map != null ? r.map : null, really_traded: r.rl?.raw ?? null, result_for_rules: r.rl?.pl ?? null, daily_trend: r.dtr || null, switch_tag: r.swTag || null, h4_adx: r.rl ? g.h4At(Date.parse(r.rl.t0)) : null, golden_flow_v1_released: r.v1 || null, selected_exit: r.sel ?? null, selected_how: r.selHow || null, golden_map: r.map ?? null, golden_map_how: r.mapHow || null, stop_distance: r.zl?.dist ?? (() => { const e = numOf(r.entry), st = numOf(r.stop); return e != null && st != null ? Math.round(Math.abs(e - st) * 100) / 100 : null; })(), zone_size_lot: r.zl?.lot ?? null, lot_replaced: r.zl?.was ?? null, lot: r.rl ? g.lotOf(r) : null, lot_before_x13: r.rl ? g.lotBase(r) : null, lot_final: r.rl ? g.lotOf(r) : null, aligned: r.f4 ? r.f4.aligned : null, aligned_x13: r.f4?.x13 ?? null, aligned_charts_of_10: r.f4?.al ?? null, m5_with_ema50: r.f4?.m5 ?? null, four_switch_skips: r.f4?.hit ?? [], four_switch_would_skip: r.f4?.would ?? [], day_move_atr: r.f4?.move ?? null, minutes_since_day_extreme: r.f4?.mins ?? null, golden_map_exit_used: r.mx?.used ?? null, golden_map_exit_utc: r.mx?.t || null, golden_map_exit_price: r.mx?.px ?? null, golden_map_exit_note: r.mx ? [r.mx.fix ? (r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles") : "", r.mx.late ? RUN_LATE_NOTE : ""].filter(Boolean).join("; ") || null : null, paper: r.rl && !r.rl.inR && r.rl.pl != null ? { run: r.rl.pl, strike: r.rl.sk, split: r.rl.sp, guard: r.play === 0 ? r.rl.gd : null } : null, label: g.labelOf(r), key: r.tk ?? r.key })),
   };
 }
 
@@ -478,7 +526,9 @@ async function handle(db: Db, pub: Db, m: Msg) {
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       try {
         const out = await callTool(db, pub, name, args);
-        return ok({ content: [{ type: "text", text: JSON.stringify(out) }] });
+        // Kaiser 17 Dec (B4): every answer says when it was worked out (UTC)
+        const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });
+        return ok({ content: [{ type: "text", text: JSON.stringify(stamped) }] });
       } catch (e) {
         return ok({ content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true });
       }

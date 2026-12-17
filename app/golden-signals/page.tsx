@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { EMPTY_GOLDEN, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
+import { EMPTY_GOLDEN, isoT, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
 import { figures, LISTS, SECTIONS, SECTION_INFO, TESTS, TEST_LOT, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
@@ -83,10 +83,10 @@ export default function GoldenSignalsPage() {
     const wb = new ExcelJS.Workbook(), r0 = (v: number | null) => (v == null ? "" : Math.round(v * 100) / 100);
     const sum = wb.addWorksheet("Summary");
     sum.columns = [{ width: 44 }, ...Array(14).fill({ width: 14 })];
-    sum.addRow([`Golden Signals · ${PERIODS.find(([v]) => v === mode)?.[1]} · ${secLabel}`, `${utc(new Date(fromMs).toISOString())} to ${Number.isFinite(toMs) ? utc(new Date(toMs).toISOString()) : "now"} UTC`, `${rep.period.tradingDays} trading days`]).font = { bold: true, size: 13 };
+    sum.addRow([`Golden Signals · ${PERIODS.find(([v]) => v === mode)?.[1]} · ${secLabel}`, `${isoT(new Date(fromMs).toISOString())} to ${Number.isFinite(toMs) ? isoT(new Date(toMs).toISOString()) : "now"} UTC`, `${rep.period.tradingDays} trading days`]).font = { bold: true, size: 13 };
     sum.addRow([]);
     sum.addRow(["List", "Signals", "Wins", "Losses", "Win rate", "Total (Run)", "Golden Map total", "Golden Map win rate", "Deepest drop", "Drop from (UTC)", "Drop to (UTC)", "Losing days", "Days with a signal", "Worst day", "Best day", "Losing weeks", "A week / a day / most in a day"]).font = { bold: true };
-    for (const [name, f, m] of summary3) if (f) sum.addRow([name, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), m ? r0(m.total) : "", m?.winRate == null ? "" : `${m.winRate.toFixed(1)}%`, r0(f.drop.amount), utc(f.drop.from), utc(f.drop.to), f.days.losing, f.days.withSignal,
+    for (const [name, f, m] of summary3) if (f) sum.addRow([name, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), m ? r0(m.total) : "", m?.winRate == null ? "" : `${m.winRate.toFixed(1)}%`, r0(f.drop.amount), isoT(f.drop.from), isoT(f.drop.to), f.days.losing, f.days.withSignal,
       f.days.worst ? `${r0(f.days.worst[1])} (${f.days.worst[0]})` : "", f.days.best ? `${r0(f.days.best[1])} (${f.days.best[0]})` : "", `${f.weeks.losing} of ${f.weeks.n}`, `${f.perWeek.toFixed(1)} / ${f.perDay.toFixed(1)} / ${f.days.mostInOneDay}`]);
     sum.addRow([]);
     sum.addRow(["By week (signals / Run / Golden Map)", ...weeks.map((w) => `Week of ${w}`)]).font = { bold: true };
@@ -103,14 +103,14 @@ export default function GoldenSignalsPage() {
     const cw = wb.addWorksheet("Community view", { views: [{ state: "frozen", ySplit: 1 }] });
     cw.columns = [["Time UTC", 17], ["Time PKT", 17], ["Label", 16], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Lot", 6], ["Result at the lot", 13], ["Golden Map at one lot after cost", 13], ["Golden Map exit", 22], ["Golden Map at the lot", 13], ["Exit time UTC", 17], ["Double", 7]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
     cw.getRow(1).font = { bold: true };
-    for (const s of rep.community) cw.addRow([utc(s.t0), pkt(s.t0), s.label, s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), s.lot, r0(s.lotNet), r0(s.mapNet), s.mapHow, r0(s.mapLotNet), utc(s.exitIso), s.double ? "yes" : "no"]);
+    for (const s of rep.community) cw.addRow([isoT(s.t0), pkt(s.t0), s.label, s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), s.lot, r0(s.lotNet), r0(s.mapNet), s.mapHow, r0(s.mapLotNet), isoT(s.exitIso), s.double ? "yes" : "no"]);
     for (const l of LISTS) {
       const ws = wb.addWorksheet(`Golden Signals ${l}`.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
       const wide = l === "Wide";
       ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Section", 10], ["Bot paused (Night, paper result)", 10], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Golden Map at one lot after cost", 13], ["Golden Map exit", 22], ["Exit time UTC", 17], ["Double", 7], ["Tiers", 16], ["Confirmed", 12],
         ...(wide ? [["Tier at signal", 9], ["Tier lot", 7], ["Result at tier lot", 13], ["Golden Map at tier lot", 13]] : [])].map(([header, width]) => ({ header: String(header), width: Number(width) }));
       ws.getRow(1).font = { bold: true };
-      for (const s of [...rep.lists[l].signals, ...rep.lists[l].sec.Night.signals]) ws.addRow([utc(s.t0), pkt(s.t0), s.section ?? "", s.paused ? "yes" : "", s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), r0(s.mapNet), s.mapHow, utc(s.exitIso), s.double ? "yes" : "no",
+      for (const s of [...rep.lists[l].signals, ...rep.lists[l].sec.Night.signals]) ws.addRow([isoT(s.t0), pkt(s.t0), s.section ?? "", s.paused ? "yes" : "", s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), r0(s.mapNet), s.mapHow, isoT(s.exitIso), s.double ? "yes" : "no",
         [s.top && "Top", s.core && "Core", s.wide && "Wide"].filter(Boolean).join(" / "), s.confirmed[l.replace("Confirmed ", "") as "Top" | "Core" | "Wide"] ? "yes" : "no",
         ...(wide ? [s.tier, s.tierLot, r0(s.tierNet), r0(s.mapTierNet)] : [])]);
     }
@@ -127,7 +127,7 @@ export default function GoldenSignalsPage() {
       const ws = wb.addWorksheet(`Test ${t.name}`.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
       ws.columns = [["Time UTC", 17], ["Time PKT", 17], ["Trading day", 11], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Exit time UTC", 17], ["Result at one lot after cost", 13], [`Result at ${TEST_LOT} lot after cost`, 13], ["Golden Map at one lot after cost", 13], ["Golden Map exit", 22], [`Golden Map at ${TEST_LOT} lot`, 13]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
       ws.getRow(1).font = { bold: true };
-      for (const x of t.signals) ws.addRow([utc(x.t0), pkt(x.t0), tradingDayOfIso(x.t0), x.play, tfLabel(String(x.tf)), x.side.toUpperCase(), x.zone, Number(x.entry) || x.entry, utc(x.exitIso), r0(x.net), r0(x.lotNet), r0(x.mapNet), x.mapHow, r0(x.mapLotNet)]);
+      for (const x of t.signals) ws.addRow([isoT(x.t0), pkt(x.t0), tradingDayOfIso(x.t0), x.play, tfLabel(String(x.tf)), x.side.toUpperCase(), x.zone, Number(x.entry) || x.entry, isoT(x.exitIso), r0(x.net), r0(x.lotNet), r0(x.mapNet), x.mapHow, r0(x.mapLotNet)]);
     }
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");

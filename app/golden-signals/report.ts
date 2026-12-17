@@ -12,6 +12,9 @@ const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session:
   // Kaiser 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
   s1: false, s2: false, s3: false, s4: false };
 
+// Golden Harvest lots (demo account 7, Kaiser DEMO V1): every Golden Gate trade 0.05; signals Top 0.5, Core 0.2, Wide 0.1; each test 0.1
+export const HARVEST_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
+
 // every row of the four plays (no page filter), from the Golden Gate Updated engine
 export function goldenRows(data: GoldenData): Row[] {
   const g = computeGolden(data, ALL_FILTERS);
@@ -58,5 +61,16 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
     ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: TEST_LOT })))];
   const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb),
     mapAtLot: figures(comb, (i) => comb[i].mv, period), mapOneLot: figures(comb, (i) => comb[i].mone, period) };
-  return { signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, tests, together, period, lots };
+  // Golden Harvest (demo account 7): every Golden Gate trade at 0.05; a trade that is a signal or a test once, at its Harvest lot
+  // (Top 0.5, Core 0.2, Wide 0.1, test 0.1); a Reclaim x its zone-size lot (as on the demo). One lot values after the $17 cost.
+  type Hv = { min: number; play: string; one: number | null; map: number | null; lot: number };
+  const PN = ["Bounce", "Break", "Rebound", "Reclaim"], zlOf = new Map(rows.map((r) => [r.tk ?? r.key, r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1]));
+  const hv = new Map<string, Hv>();
+  for (const r of rows) if (r.rl && r.rl.inR && Number.isFinite(Date.parse(r.rl.t0))) { const k = r.tk ?? r.key;
+    hv.set(k, { min: Math.floor(Date.parse(r.rl.t0) / 60000), play: PN[r.play], one: r.rl.pl == null ? null : r.rl.pl - COST, map: r.map == null ? null : r.map - COST, lot: HARVEST_LOTS.gate * (zlOf.get(k) ?? 1) }); }
+  for (const s of wide) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: s.tier === "Top" ? HARVEST_LOTS.top : s.tier === "Core" ? HARVEST_LOTS.core : HARVEST_LOTS.wide });
+  for (const t of tests) for (const s of t.signals) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: HARVEST_LOTS.test * (zlOf.get(s.key) ?? 1) });
+  const hx = [...hv.values()].filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
+  const harvest = { run: figures(hx, (i) => (hx[i].one == null ? null : hx[i].one! * hx[i].lot), period), map: figures(hx, (i) => (hx[i].map == null ? null : hx[i].map! * hx[i].lot), period) };
+  return { signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }

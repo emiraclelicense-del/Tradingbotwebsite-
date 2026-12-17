@@ -474,11 +474,13 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
       result_is: "Run (the play's own exit), one lot after the $17 cost; golden_map = the same signals with the Golden Map exit",
-      golden_map: { lists: Object.fromEntries(LISTS.map((l) => [l, mf(rep.lists[l].mapFig)])), wide_tier_lot: mf(rep.wideTierMap), golden_gate: { one_lot: mf(rep.gg.mapOneLot), lot_used: mf(rep.gg.mapLotUsed) },
+      golden_map: { lists: Object.fromEntries(LISTS.map((l) => [l, mf(rep.lists[l].mapFig)])), wide_tier_lot: mf(rep.wideTierMap), golden_gate: { one_lot: mf(rep.gg.mapOneLot), lot_used: mf(rep.gg.mapLotUsed) }, golden_harvest: mf(rep.harvest.map),
         sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, mf(rep.lists[l].sec[k].mapFig)]))])),
         community: { one_lot: mf(rep.communityFig.mapOneLot), tier_lot: mf(rep.communityFig.mapTierLot) }, tests: rep.tests.map((x) => ({ test: x.name, at_test_lot: mf(x.mapTestLot), one_lot: mf(x.mapOneLot) })),
         all_signals_and_tests: { at_lots: mf(rep.together.mapAtLot), one_lot: mf(rep.together.mapOneLot) } },
       golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
+      // Golden Harvest (demo account 7): every Golden Gate trade at 0.05; a signal once at Top 0.5 / Core 0.2 / Wide 0.1, a test at 0.1; Reclaim x zone-size lot
+      golden_harvest: fig(rep.harvest.run),
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
       community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
       // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together

@@ -63,7 +63,7 @@ export default function GoldenSignalsPage() {
     ...LISTS.slice(0, 3).map((l) => [`Golden Signals ${l}`, figOf(l), mapFigOf(l)] as [string, Figures, Figures]),
     [`Golden Signals Wide, tier lot ${lots.top} / ${lots.core} / ${lots.wide}`, wideTierFig, wideTierMapFig],
     ...LISTS.slice(3).map((l) => [l, figOf(l), mapFigOf(l)] as [string, Figures, Figures]),
-    ...(sec === "Total" ? [["Golden Gate itself (one lot)", rep.gg.oneLot, rep.gg.mapOneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed, rep.gg.mapLotUsed]] as [string, Figures, Figures][] : []),
+    ...(sec === "Total" ? [["Golden Gate itself (one lot)", rep.gg.oneLot, rep.gg.mapOneLot], ["Golden Gate itself (lot used)", rep.gg.lotUsed, rep.gg.mapLotUsed], ["Golden Harvest (account 7 lots)", rep.harvest.run, rep.harvest.map]] as [string, Figures, Figures][] : []),
   ] : [];
   const summary: [string, Figures | undefined][] = summary3.map(([n, f]) => [n, f]);
   const mapByName = new Map(summary3.map(([n, , m]) => [n, m]));
@@ -74,7 +74,8 @@ export default function GoldenSignalsPage() {
     : name === "Golden Signals Wide" ? "Bounce M5+ · Rebound M15+"
     : name.startsWith("Golden Signals Wide, tier lot") ? "The Wide signals at the lot of their tier (Top / Core / Wide)"
     : name.startsWith("Confirmed ") ? `${name.slice(10)} signals with a double, no ${name.slice(10)} signal open`
-    : name.startsWith("Golden Gate itself") ? "All four plays (Bounce, Break, Rebound, Reclaim) · every chart" : "";
+    : name.startsWith("Golden Gate itself") ? "All four plays (Bounce, Break, Rebound, Reclaim) · every chart"
+    : name.startsWith("Golden Harvest") ? "Every Golden Gate trade at 0.05; a signal once at Top 0.5 / Core 0.2 / Wide 0.1, a test at 0.1; Reclaim x zone-size lot" : "";
   const weeks = rep ? [...new Set(summary.flatMap(([, f]) => f?.weeks.list.map((w) => w.week) ?? []))].sort() : [];
 
   async function exportExcel() {
@@ -159,8 +160,8 @@ export default function GoldenSignalsPage() {
 
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
-        <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>
-          <td><b>{name}</b>{!name.startsWith("Golden Gate") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}</td>
+        <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>
+          <td><b>{name}</b>{!name.startsWith("Golden Gate") && !name.startsWith("Golden Harvest") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}</td>
           <td><b>{f.n}</b></td><td className="positive">{f.wins}</td><td className="negative">{f.losses}</td><td>{f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`}</td>
           <td className={cls(f.total)}><b>{usd(f.total)}</b></td>
           {(() => { const m = mapByName.get(name); return <td className={cls(m?.total)}><b>{usd(m?.total)}</b>{m && <span className="entry-sub">{m.winRate == null ? "—" : `${m.winRate.toFixed(1)}%`}{f.total !== m.total ? ` · ${usd(m.total - f.total)} vs Run` : ""}</span>}</td>; })()}

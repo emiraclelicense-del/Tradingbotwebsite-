@@ -9,7 +9,7 @@ import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule }
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
 // "16 Dec 2026 06:50" (UTC)
 // Kaiser switches under "Rules and switches": the Golden Map with each switch on / off
-const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const;
+const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1"] as const;
 type SwKey = (typeof SW_KEYS)[number];
 type WhatIf = { map: number; n: number; dd: number };
 const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
@@ -24,7 +24,7 @@ export default function GoldenDemosPage() {
   const [strat, setStrat] = useState<number>(-1);              // -1 = all four, else index in PLAYS
   const [demo, setDemo] = useState(false);
   const [sw, setSw] = useState(true);                          // Kaiser DEMO V1 (16 Dec): the 4 new switches B / C / D / E (on by default)
-  const [c1, setC1] = useState(true);                          // Kaiser 17 Dec: C1 trend day (Reclaim M1-M6 Golden Map Strike -> Run on a trend day)
+  const [c1, setC1] = useState(false);                         // Kaiser 17 Dec: C1 trend day (Reclaim M1-M6 Golden Map Strike -> Run on a trend day); off by default (Kaiser 17 Dec switches note)
   const [s1, setS1] = useState(true);                          // Kaiser 17 Dec four switches: 1 no Reclaim H1-H4, 2 lot x1.3 aligned, 3 pause after a stalled move, 4 no Rebound 01:00 UTC
   const [s2, setS2] = useState(true);
   const [s3, setS3] = useState(true);
@@ -33,6 +33,13 @@ export default function GoldenDemosPage() {
   const [s5b, setS5b] = useState(true);     // 17 Dec (user): every switch on by default
   const [s6a, setS6a] = useState(true);     // Kaiser 17 Dec switch 6 (tide); on by default (user, 17 Dec)
   const [s6b, setS6b] = useState(true);
+  // Kaiser 17 Dec switches note (defaults): 6c 6a only when the day ran 2 ATR against ON, Tide 4 release ON, V1 Shanghai volume OFF,
+  // N1 New York lock OFF, Q1 quiet day holds Strike OFF; every switch stays on the page, on or off
+  const [s6c, setS6c] = useState(true);
+  const [t4r, setT4r] = useState(true);
+  const [v1s, setV1s] = useState(false);
+  const [n1, setN1] = useState(false);
+  const [q1, setQ1] = useState(false);
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
@@ -68,13 +75,13 @@ export default function GoldenDemosPage() {
     return () => { alive = false; };
   }, []);
   const { rr, hidden } = data;
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
+  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
-  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
+  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1]);
   useEffect(() => {
     if (!swOpen || loading || demo) return;
     let alive = true;
-    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b };
+    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1 };
     (async () => {
       const out: Partial<Record<SwKey, WhatIf>> = {};
       for (const k of SW_KEYS) {
@@ -309,10 +316,10 @@ export default function GoldenDemosPage() {
   // raised) and what that saved / cost (lot used, after cost); green saved, red cost; an off switch = what it would have done (paper)
   const swLine = (k: number) => {
     if (demo) return null;
-    const o = fourTable.total[k], on = fourTable.on[k], lot = k === 1 || k === 7, good = o.usd >= 0;
-    const what = lot ? `lot raised on ${o.n.toLocaleString("en-US")} ${o.n === 1 ? "trade" : "trades"}` : `${o.n.toLocaleString("en-US")} ${o.n === 1 ? "trade" : "trades"} ${on ? "skipped" : "would be skipped"}`;
+    const o = fourTable.total[k], on = fourTable.on[k], lot = k === 1 || k === 7 || k === 12, take = k === 8 || k === 9, good = o.usd >= 0, nT = `${o.n.toLocaleString("en-US")} ${o.n === 1 ? "trade" : "trades"}`;
+    const what = k === 12 ? `${nT} ${on ? "kept" : "would keep"} Strike` : lot ? `lot raised on ${nT}` : take ? `${nT} ${on ? "taken" : "would be taken"}${o.n ? ` (${o.won} won / ${o.lost} lost)` : ""}` : `${nT} ${on ? "skipped" : "would be skipped"}`;
     return <small className="gm-swline" title={`${dayLabel}: ${lot ? "the extra lot x its Golden Map result" : "the skipped trades' Golden Map result, sign turned (a loss skipped = saved)"}, lot used, after the $17 cost a lot${on ? "" : "; the switch is off, so this is paper"}`}>
-      {on ? "" : <i>paper · </i>}{dayLabel}: {what}{o.n ? <> · <b className={good ? "positive" : "negative"}>{lot ? (good ? "made " : "cost ") : on ? (good ? "saved " : "cost ") : (good ? "would save " : "would cost ")}{usd0(Math.abs(o.usd))}</b></> : null}</small>;
+      {on ? "" : <i>paper · </i>}{dayLabel}: {what}{o.n ? <> · <b className={good ? "positive" : "negative"}>{lot || take ? (on ? (good ? "made " : "cost ") : (good ? "would make " : "would cost ")) : on ? (good ? "saved " : "cost ") : (good ? "would save " : "would cost ")}{usd0(Math.abs(o.usd))}</b></> : null}</small>;
   };
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const pktDT = (iso: string) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return ""; const d = new Date(t + PKT); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
@@ -383,7 +390,12 @@ export default function GoldenDemosPage() {
           <dl><dt>Win</dt><dd className="positive">{stR.wins.toLocaleString("en-US")}</dd><dt>Loss</dt><dd className="negative">{stR.losses.toLocaleString("en-US")}</dd><dt>Breakeven</dt><dd>{stR.be}</dd></dl></article>
         <article><div className="gm-head"><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></div>
           <div className="gm-bar"><i style={{ width: stR.n ? `${(stR.wins / stR.n) * 100}%` : 0 }} /></div>
-          <dl>{PLAYS.map((p, i) => { const r = ruleStat(scriptRows(i)); return <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{pct(r.wins, r.n)}</dd></Fragment>; })}</dl></article>
+          {/* Kaiser 17 Dec evening (B7): each play's trades, won / lost, and the same by Buy and Sell; the total line the same way */}
+          <dl className="gm-wr">{[["All", [0, 1, 2, 3].filter((i) => strat < 0 || i === strat).flatMap(scriptRows)] as const, ...[3, 0, 2, 1].filter((i) => strat < 0 || i === strat).map((i) => [PLAYS[i].replace("Golden ", ""), scriptRows(i)] as const)].map(([name, rows]) => {
+            const r = ruleStat(rows), b = ruleStat(rows.filter((x) => x.side.toLowerCase() === "buy")), sl = ruleStat(rows.filter((x) => x.side.toLowerCase() === "sell"));
+            const f0 = (v: number) => v.toLocaleString("en-US");
+            return <Fragment key={name}><dt>{name === "All" ? <b>All</b> : name}</dt><dd><b>{pct(r.wins, r.n)}</b></dd>
+              <dd className="gm-wrs"><span>{f0(r.n)} trades</span> <span>· {f0(r.wins)} won / {f0(r.losses)} lost{r.be ? ` · ${r.be} BE` : ""}</span> <span>· Buy {f0(b.n)}: {f0(b.wins)} / {f0(b.losses)}</span> <span>· Sell {f0(sl.n)}: {f0(sl.wins)} / {f0(sl.losses)}</span></dd></Fragment>; })}</dl></article>
         <article><div className="gm-head"><span>Risk</span></div>
           <dl><dt>Worst drawdown</dt>{ddVal(stDD)}</dl>
           {stDD.dd.peak && stDD.dd.usd < 0 && <small className="gm-sub gm-ddt"><span>from {pktDT(stDD.dd.peak)}</span><span>to {pktDT(stDD.dd.bottom)} PKT</span></small>}
@@ -462,7 +474,7 @@ export default function GoldenDemosPage() {
         <button type="button" className={demo ? "active" : ""} aria-pressed={demo} onClick={() => setDemo(true)}>Demo account (EA)</button>
       </div></fieldset>
       {/* the rule switches folded by default (they keep their settings); the summary says how many are on */}
-      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b].filter(Boolean).length} of 12 on · click to change</summary>
+      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6c, s6b, t4r, v1s, n1, q1].filter(Boolean).length} of 17 on · click to change</summary>
         <div className="gm-switch-grid">
         <fieldset className="time-filter"><legend>Golden Flow V1 (Reclaim)</legend><div className="time-filter-buttons">
           <button type="button" className={v1 ? "active" : ""} aria-pressed={v1} onClick={() => setV1(true)} title="Golden Flow stops only the Reclaims AGAINST the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)">{v1 ? "✓ " : ""}On</button>
@@ -480,18 +492,23 @@ export default function GoldenDemosPage() {
           <button type="button" className={c1 ? "active" : ""} aria-pressed={c1} onClick={() => setC1(true)} title="Golden Map: a Reclaim M1-M6 'Strike (quiet day)' is Run when the last closed H1 close at the entry is the trading day's lowest (sell) / highest (buy) H1 close, 3+ H1 candles of the day closed, and it lies 1 x H1 ATR(14) or more beyond the day's open">{c1 ? "✓ " : ""}On</button>
           <button type="button" className={!c1 ? "active" : ""} aria-pressed={!c1} onClick={() => setC1(false)} title="the Golden Map as before">{!c1 ? "✓ " : ""}Off</button>
         </div>{whatIf("c1", c1)}</fieldset>
-        {([["1 · No Reclaim H1-H4", s1, setS1, "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)"],
-          ["2 · Lot x1.3 aligned", s2, setS2, "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50"],
-          ["3 · Pause after a stalled move", s3, setS3, "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)"],
-          ["4 · No Rebound 06:00 PKT", s4, setS4, "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)"],
-          ["5a · Fed day New York", s5a, setS5a, "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)"],
-          ["5b · Day after Fed", s5b, setS5b, "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)"],
-          ["6a · No Reclaim at tide 0", s6a, setS6a, "Switch 6a (tide): no Golden Reclaim when none of the four signs is on its side at the entry: daily trend (EMA 20 / 50), the day's run from the 18:05 New York open of 1 x H1 ATR or more, H1 close vs its EMA 50, M15 close vs its EMA 50 (skip reason Tide 0 Reclaim)"],
-          ["6b · Tide 4 lot x1.13", s6b, setS6b, "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)"]] as const).map(([lg, on, set, tip], k) =>
+        {([["1 · No Reclaim H1-H4", s1, setS1, "s1", 0, "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)"],
+          ["2 · Lot x1.3 aligned", s2, setS2, "s2", 1, "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50"],
+          ["3 · Pause after a stalled move", s3, setS3, "s3", 2, "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)"],
+          ["4 · No Rebound 06:00 PKT", s4, setS4, "s4", 3, "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)"],
+          ["5a · Fed day New York", s5a, setS5a, "s5a", 4, "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)"],
+          ["5b · Day after Fed", s5b, setS5b, "s5b", 5, "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)"],
+          ["6a · No Reclaim at tide 0", s6a, setS6a, "s6a", 6, "Switch 6a (tide): no Golden Reclaim when none of the four signs is on its side at the entry: daily trend (EMA 20 / 50), the day's run from the 18:05 New York open of 1 x H1 ATR or more, H1 close vs its EMA 50, M15 close vs its EMA 50 (skip reason Tide 0 Reclaim)"],
+          ["6c · 6a only when the day ran 2 ATR against", s6c, setS6c, "s6c", 8, "Switch 6c (Kaiser 17 Dec): 6a skips a Reclaim at tide 0 only when the day's run from the 18:05 New York open is 2.0 H1 ATR or more against the trade (day run x side <= -2.0); off = 6a skips every Reclaim at tide 0"],
+          ["6b · Tide 4 lot x1.13", s6b, setS6b, "s6b", 7, "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)"],
+          ["Tide 4 release", t4r, setT4r, "t4r", 9, "Kaiser 17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block is taken by the live rules and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); rule 'Tide 4 release'"],
+          ["V1 Shanghai volume", v1s, setV1s, "v1s", 10, "Kaiser 17 Dec: direction = sign of the sum of sign(close - open) x tick volume of the 1-minute candles 01:00-01:14 UTC; a Bounce M1-M5 entered 01:15-02:14 UTC against it is skipped (Reclaim, Rebound, Break, M6+ not touched)"],
+          ["N1 New York lock", n1, setN1, "n1", 11, "Kaiser 17 Dec: no new entry 08:00-17:00 New York while the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $100,000 or more"],
+          ["Q1 Quiet day holds Strike", q1, setQ1, "q1", 12, "Kaiser 17 Dec: once a taken Reclaim M1-M6 got Strike because the day is quiet (H1 ADX 15-25), every later Reclaim M1-M6 of that trading day keeps Strike instead of Run (H1 ADX ...)"]] as const).map(([lg, on, set, key, li, tip]) =>
           <fieldset key={lg} className="time-filter"><legend>{lg}</legend><div className="time-filter-buttons">
             <button type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => set(true)} title={tip}>{on ? "✓ " : ""}On</button>
-            <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="as before (Kaiser 17 Dec note: test Friday 18 Dec)">{!on ? "✓ " : ""}Off</button>
-          </div>{swLine(k)}{whatIf((["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const)[k], on)}</fieldset>)}
+            <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="off: as before (still shown below as paper)">{!on ? "✓ " : ""}Off</button>
+          </div>{swLine(li)}{whatIf(key, on)}</fieldset>)}
         </div>
       </details>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">

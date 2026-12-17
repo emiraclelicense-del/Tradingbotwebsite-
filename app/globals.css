@@ -280,3 +280,6 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .gm-swline{display:block;margin-top:8px;font-size:11.5px;color:#c4d0cc;line-height:1.35}
 .gm-swline i{color:#e0b85f;font-style:normal}
 .gm-weeks .gm-wd{display:block;font-size:11px;color:#9caaa6;font-weight:400}
+/* Kaiser 17 Dec evening (B7): win rate card, trades and won / lost by play, Buy / Sell under each */
+.gm-summary dl.gm-wr dd.gm-wrs{grid-column:1/-1;text-align:left;white-space:normal;font-size:11.5px;color:#9caaa6;margin:-2px 0 6px;line-height:1.4}
+.gm-summary dl.gm-wr dd.gm-wrs span{display:inline;margin:0;font-size:inherit;color:inherit;white-space:nowrap}

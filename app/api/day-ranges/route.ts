@@ -39,12 +39,13 @@ export async function GET() {
     let lastT = 0;
     const T: number[] = [], O: number[] = [], H: number[] = [], L: number[] = [], C: number[] = [];   // every candle, for the four switches
     const open18 = new Map<string, number>();   // trading day -> open of the 1-minute candle at 18:05 New York
+    const shV = new Map<string, number>();   // UTC date -> 01:00-01:14 UTC signed tick volume
     for (let i = 0; i < (count ?? 0); i += 10000) {
       const parts = await Promise.all(Array.from({ length: 10 }, (_, k) => i + k * 1000).filter((f) => f < (count ?? 0)).map((f) =>
-        db.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
+        db.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", "XAUUSD").gte("t", FROM).order("t").range(f, f + 999)));
       for (const p of parts) {
         if (p.error) throw new Error(p.error.message);
-        for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number }[]) {
+        for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number; v: number | null }[]) {
           const d = tradingDayOf(Date.parse(c.t)), h = Number(c.h), l = Number(c.l);
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
           if (!(hi.get(d)! >= h)) hi.set(d, h);
@@ -55,6 +56,8 @@ export async function GET() {
           if (!b1x) b1.set(s1, [Number(c.o), h, l, Number(c.c)]); else { if (h > b1x[1]) b1x[1] = h; if (l < b1x[2]) b1x[2] = l; b1x[3] = Number(c.c); }
           if (ts > lastT) lastT = ts;
           T.push(ts); O.push(Number(c.o)); H.push(h); L.push(l); C.push(Number(c.c));
+          // Kaiser 17 Dec "V1 Shanghai volume": sum of sign(close - open) x tick volume of the candles 01:00-01:14 UTC, by UTC date
+          const um = ts % 86400; if (um >= 3600 && um < 3600 + 15 * 60) { const k = new Date(ts * 1000).toISOString().slice(0, 10); shV.set(k, (shV.get(k) ?? 0) + Math.sign(Number(c.c) - Number(c.o)) * (Number(c.v) || 0)); }
           if (!open18.has(d) && !beforeDayOpen(ts * 1000)) open18.set(d, Number(c.o));   // the day's open: 18:05 New York
         }
       }
@@ -120,7 +123,8 @@ export async function GET() {
       } }
     // Kaiser 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
     const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
-    return Response.json({ days, h4, c1, four }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    const sh: Record<string, number> = Object.fromEntries([...shV].map(([k, v]) => [k, Math.sign(v)]));
+    return Response.json({ days, h4, c1, four, sh }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

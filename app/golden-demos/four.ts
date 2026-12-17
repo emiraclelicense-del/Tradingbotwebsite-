@@ -8,7 +8,9 @@
 //    18:05 New York (23:05 UTC in winter, 22:05 UTC in summer; the first candle at or after it); the day's high / low from that
 //    candle on; the trading day = to 17:00 New York (tradingDayOf); before 18:05 New York there is no day move; hi / lo = every M1 candle that made a new day's high / low: [candle start (unix s), price]; atr = ATR(14, Wilder:
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
-export type FourData = { base: number; up: string; dn: string; m5: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
+//  - Switch 6 (tide), Kaiser 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
+//    minute like m5 (+, -, 0, ?); the day's run uses the same day open, high / low and H1 ATR as switch 3.
+export type FourData = { base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
 import { beforeDayOpen, tradingDayOf } from "../trading-day";
 
 const TFS = [1, 2, 3, 4, 5, 6, 10, 15, 30, 60];
@@ -29,7 +31,8 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
     }
     if (bs >= 0 && bs + P <= lastT + 60) close();   // the newest bar only once it is complete
   });
-  let up = "", dn = "", m5 = "";
+  let up = "", dn = "", m5 = "", h1 = "", m15 = "";
+  const sgn = (k: number) => (ptr[k] < 0 ? "?" : ev[k][ptr[k]][1] > 0 ? "+" : ev[k][ptr[k]][1] < 0 ? "-" : "0");
   const ptr = TFS.map(() => -1);
   for (let m = base / 60; m <= endMin; m++) {
     let u = 0, d = 0, known = true, s5 = 0;
@@ -44,6 +47,7 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
     up += known ? (u === 10 ? "A" : String(u)) : "?";
     dn += known ? (d === 10 ? "A" : String(d)) : "?";
     m5 += ptr[4] < 0 ? "?" : s5 > 0 ? "+" : s5 < 0 ? "-" : "0";
+    m15 += sgn(7); h1 += sgn(9);
   }
   // H1 ATR (Wilder 14) of the closed H1 candles
   const atr: Record<string, number> = {};
@@ -67,7 +71,7 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       if (h[i] > hi) { hi = h[i]; x.hi.push([t[i], hi]); }
       if (l[i] < lo) { lo = l[i]; x.lo.push([t[i], lo]); }
     } }
-  return { base, up, dn, m5, atr, days };
+  return { base, up, dn, m5, h1, m15, atr, days };
 }
 
 // ---- readings at a row's entry (page side) ----
@@ -104,6 +108,22 @@ export function stallAt(f: FourData | undefined, entryMs: number, side: string):
   if (!withDay) return none;
   const move = (buy ? upMv : dnMv) / atr, mins = (entryMs - (buy ? H[0] : L[0]) * 1000) / 60000;
   return { move, mins, stall: move >= 4.5 && mins >= 120 };
+}
+// switch 6 (tide): the four signs at the entry (true = on the trade's side, false = not, null = no reading) and the day's run in
+// H1 ATRs (the larger of high - open and open - low, + = up, - = down; null before 18:05 New York or with no reading)
+export function tideAt(f: FourData | undefined, entryMs: number, side: string): { h1: boolean | null; m15: boolean | null; run: number | null; dayRun: boolean | null } {
+  const none = { h1: null, m15: null, run: null, dayRun: null };
+  if (!f || !Number.isFinite(entryMs)) return none;
+  const buy = side.toLowerCase() === "buy", m = Math.floor(entryMs / 60000), i = m - f.base / 60;
+  const at = (s?: string) => { const c = s && i >= 0 && i < s.length ? s[i] : "?"; return c === "?" ? null : buy ? c === "+" : c === "-"; };
+  const out = { h1: at(f.h1), m15: at(f.m15), run: null as number | null, dayRun: null as boolean | null };
+  if (beforeDayOpen(m * 60000)) return { ...out, dayRun: false };   // before 18:05 New York: no day run yet (does not count)
+  const d = f.days[tradingDayOf(m * 60000)], lim = (m - 1) * 60;
+  if (!d || lim < d.s) return { ...out, dayRun: false };
+  const H = lastAtOrBefore(d.hi, lim), L = lastAtOrBefore(d.lo, lim), atr = atrAt(f, m * 60);
+  if (!H || !L || atr == null || !(atr > 0)) return out;
+  const upMv = H[1] - d.o, dnMv = d.o - L[1], run = upMv >= dnMv ? upMv / atr : -dnMv / atr;
+  return { ...out, run, dayRun: (buy ? run > 0 : run < 0) && Math.abs(run) >= 1 };
 }
 // lots: 0.01 steps, rounded down
 export const lotDown = (x: number) => Math.floor(x * 100 + 1e-9) / 100;

@@ -10,7 +10,7 @@
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
 //  - Switch 6 (tide), Kaiser 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
 //    minute like m5 (+, -, 0, ?); the day's run uses the same day open, high / low and H1 ATR as switch 3.
-export type FourData = { base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
+export type FourData = { pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
 import { beforeDayOpen, tradingDayOf } from "../trading-day";
 
 const TFS = [1, 2, 3, 4, 5, 6, 10, 15, 30, 60];
@@ -71,7 +71,28 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       if (h[i] > hi) { hi = h[i]; x.hi.push([t[i], hi]); }
       if (l[i] < lo) { lo = l[i]; x.lo.push([t[i], lo]); }
     } }
-  return { base, up, dn, m5, h1, m15, atr, days };
+  // Kaiser 17 Dec (Golden Guard on every trade): the 1-minute candles from 25 Oct, compact: one item per minute from pb (unix
+  // minute), "" = no candle, else high, low, close in cents minus the previous close (cents), separated by ";"
+  const pb = Math.floor(PX_FROM / 60), px: string[] = [];
+  { let prev = 0, m = pb;
+    for (let i = 0; i < t.length; i++) {
+      const tm = Math.floor(t[i] / 60); if (tm < pb) continue;
+      while (m < tm) { px.push(""); m++; }
+      const H = Math.round(h[i] * 100), L = Math.round(l[i] * 100), C = Math.round(c[i] * 100);
+      px.push(`${H - prev},${L - prev},${C - prev}`); prev = C; m = tm + 1;
+    } }
+  return { base, up, dn, m5, h1, m15, atr, days, pb, px: px.join(";") };
+}
+const PX_FROM = Date.parse("2026-10-25T00:00:00Z") / 1000;
+// the decoded 1-minute candles (high, low, close by minute from pb; NaN = no candle), worked out once per FourData
+const pxCache = new WeakMap<FourData, { pb: number; h: Float64Array; l: Float64Array; c: Float64Array }>();
+export function minutePx(f: FourData | null | undefined) {
+  if (!f?.px || f.pb == null) return null;
+  const hit = pxCache.get(f); if (hit) return hit;
+  const it = f.px.split(";"), n = it.length, h = new Float64Array(n).fill(NaN), l = new Float64Array(n).fill(NaN), c = new Float64Array(n).fill(NaN);
+  let prev = 0;
+  for (let i = 0; i < n; i++) { if (!it[i]) continue; const [a, b, d] = it[i].split(",").map(Number); h[i] = (a + prev) / 100; l[i] = (b + prev) / 100; prev += d; c[i] = prev / 100; }
+  const out = { pb: f.pb, h, l, c }; pxCache.set(f, out); return out;
 }
 
 // ---- readings at a row's entry (page side) ----

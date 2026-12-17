@@ -7,7 +7,7 @@ import MOVING from "./moving.json";
 import KMOVE from "./kmove.json";
 import EXIT_FIX from "./exit-times.json";
 import MIN_FIX from "./entry-exit-minutes.json";
-import { alignedAt, lotDown, stallAt, tideAt, type FourData } from "./four";
+import { alignedAt, lotDown, minutePx, stallAt, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 export { recalcNote, low6, no1min, bounceOld, bounceSource };
 
@@ -60,7 +60,7 @@ export const zoneLotOf = (entry: string, stop: string) => {
   const dist = Math.round(Math.abs(e - s) * 1000) / 1000;
   return { dist, lot: Math.floor(Math.min(ZL_MAX, ZL_K / dist) * 100 + 1e-9) / 100 };
 };
-export type Row = { f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { gdx?: { v: number; t: string } | null; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 // the four switches on one row: pre = taken with the rules before the four switches; hit = the skip switches that act on it;
 // al = how many of the 10 charts are on its side (Bounce) / M5 on its side (Reclaim); x13 = aligned, lot x1.3 (switch 2 on)
@@ -814,7 +814,40 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // play is built once per load and switch setting and kept; a filter then only picks the rows (same rows, same order, same numbers).
   type Built = { t: string; tf: string; side: string; row: Row };
   const built = labCached(data, `rows|${v1}|${swOn}|${c1On}|${fourKey}`, () => new Map<number, Built[]>());
-  const fin = (r: Row) => zlOf(mxOf(mapOf(selOf(fourOf(swOf(r))))));
+  // Kaiser 17 Dec (Golden Guard card): the Guard exit worked out on the 1-minute candles for every row that has no Guard from the
+  // script (the script sends it on Bounce M1-M6 only), with the Guard rules of Golden_Bounce v1.39: before the first target a
+  // hard stop $15 against the entry; once $4 in profit (the entry minute on its close, later minutes on the high / low) the stop
+  // moves to $2 against the entry (this minute counts, the stop is checked after the move); 30 % out at the first target (its hit
+  // minute), the rest closes like the Run (the play's own Run exit price); the Run out before the first target = all out with the
+  // Run. 1 lot, USD. Display only: the Golden Map keeps the script's Guard (Bounce M1-M6), so no Golden Map result changes.
+  const PX = minutePx(data.four);
+  const gdOf = (r: Row): Row => {
+    const x = r.rl; if (!x || x.gd != null || x.pl == null || !PX) return r;
+    const e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, run = r.xp?.run, t1 = r.xp?.t1;
+    const s0 = Math.floor(Date.parse(x.t0) / 60000), rEnd = run?.t ? Math.floor(Date.parse(run.t) / 60000) : NaN;
+    if (e == null || !Number.isFinite(s0) || !Number.isFinite(rEnd) || rEnd < s0) return { ...r, gdx: null };
+    const tp = t1?.hit && t1.px != null && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : null;
+    if (t1?.hit && tp == null) return { ...r, gdx: null };   // first target hit, its minute not known
+    // the Run out first: its exit minute counts (the Guard's stop is checked first in a minute, as in the script), except an M5-close
+    // exit, stamped at the M5 close (the minute after, at the close of the minute before)
+    const n = PX.c.length, iE = rEnd - 1 - PX.pb, m5x = rEnd % 5 === 0 && run?.px != null && iE >= 0 && iE < n && Math.abs(PX.c[iE] - run.px) < 0.006;
+    const end = tp != null && tp <= rEnd ? tp : m5x ? rEnd - 1 : rEnd;
+    if (end - PX.pb >= n || s0 < PX.pb) return { ...r, gdx: null };
+    let gl = e - dir * 15;
+    for (let m = s0; m <= end; m++) {
+      const i = m - PX.pb, h = PX.h[i], l = PX.l[i], c = PX.c[i]; if (Number.isNaN(c)) continue;
+      if (m === s0 ? (c - e) * dir >= 4 : (dir === 1 ? h - e : e - l) >= 4) gl = dir === 1 ? Math.max(gl, e - 2) : Math.min(gl, e + 2);
+      if (dir === 1 ? l <= gl : h >= gl) return { ...r, gdx: { v: Math.round((gl - e) * dir * 10000) / 100, t: new Date(m * 60000).toISOString() } };
+    }
+    if (tp != null && tp <= rEnd) {
+      const rest = run?.px != null ? (run.px - e) * dir * 100 : x.pl;
+      return { ...r, gdx: { v: Math.round((0.3 * (t1!.px! - e) * dir * 100 + 0.7 * rest) * 100) / 100, t: run!.t } };
+    }
+    return { ...r, gdx: { v: x.pl, t: run!.t } };
+  };
+  // the Guard of a row for the cards: the script's (Bounce M1-M6) else the one worked out on the 1-minute candles
+  const gdAll = (r: Row) => r.rl?.gd ?? r.gdx?.v ?? null;
+  const fin = (r: Row) => gdOf(zlOf(mxOf(mapOf(selOf(fourOf(swOf(r)))))));
   const rowsAll = (i: number): Built[] => {
     let b = built.get(i);
     if (!b) {
@@ -880,7 +913,12 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       ...(() => { const g = w.filter((r) => r.rl!.gd != null); return { gN: g.length, guard: sum(g.map((r) => r.rl!.gd)), gRun: sum(g.map(pl)) }; })(),
       // the cards' main figure (17 Dec): each exit at the lot used, after the $17 cost a lot (rows that have that exit)
       ...(() => { const at = (f: (r: Row) => number | null | undefined) => sum(w.filter((r) => f(r) != null).map((r) => (f(r)! - COST) * lotOf(r)));
-        return { strikeLotCost: at((r) => r.rl!.sk), splitLotCost: at((r) => r.rl!.sp), guardLotCost: at((r) => r.rl!.gd) }; })() };
+        return { strikeLotCost: at((r) => r.rl!.sk), splitLotCost: at((r) => r.rl!.sp), guardLotCost: at((r) => r.rl!.gd) }; })(),
+      // Kaiser 17 Dec (Golden Guard card): the Guard on every taken trade (the script's on Bounce M1-M6, else worked out on the
+      // 1-minute candles), lot used after cost, 1 lot, as traded; gaMiss = taken trades without a Guard (first target minute or
+      // the Run exit not known)
+      ...(() => { const g = w.filter((r) => gdAll(r) != null), gr = raw.filter((r) => gdAll(r) != null);
+        return { gaN: g.length, gaMiss: w.length - g.length, gaUsd: sum(g.map(gdAll)), gaLotCost: sum(g.map((r) => (gdAll(r)! - COST) * lotOf(r))), gaRun: sum(g.map(pl)), gaRawN: gr.length, gaRaw: sum(gr.map(gdAll)) }; })() };
   };
   // Kaiser 15 Dec (display): the Golden Map card - trades taken with the rules that have a Golden Map result; 1 lot and the lot
   // used, before and after the $17 cost (a lot), with the Run on the same trades
@@ -901,8 +939,16 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const e = Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || ""); if (Number.isFinite(e)) return e;
     return tradingDayStart(tradingDayOf(Date.parse(r.rl!.t0))) + 24 * 3600000 - 15 * 60000;
   };
-  const ddStat = (rows: Row[]): DDStat => {
-    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && r.map != null).map((r) => ({ e: mapExitMs(r), v: (r.map! - COST) * lotOf(r), v1: r.map! - COST, d: tradingDayOf(Date.parse(r.rl!.t0)) })).sort((a, b) => a.e - b.e);
+  // Kaiser 17 Dec (Golden Guard card, item 4): the same for each exit card, each exit at its own exit time (Run: the Run exit;
+  // Strike: the first target minute; Split: its second half = the Run exit; Guard: the Guard's exit), else as the Golden Map
+  type ExitK = "map" | "run" | "strike" | "split" | "guard";
+  const exVal = (r: Row, k: ExitK): number | null | undefined => k === "map" ? r.map : k === "run" ? r.rl?.pl : k === "strike" ? r.rl?.sk : k === "split" ? r.rl?.sp : gdAll(r);
+  const exMs = (r: Row, k: ExitK) => {
+    const t = k === "map" ? "" : k === "strike" ? r.xp?.strike?.t || r.xp?.t1?.t || "" : k === "guard" ? (r.rl?.gd != null ? r.xp?.guard?.t : r.gdx?.t) || "" : r.xp?.run?.t || "";
+    const m = Date.parse(t); return Number.isFinite(m) ? m : mapExitMs(r);
+  };
+  const ddStat = (rows: Row[], k: ExitK = "map"): DDStat => {
+    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && exVal(r, k) != null).map((r) => ({ e: exMs(r, k), v: (exVal(r, k)! - COST) * lotOf(r), v1: exVal(r, k)! - COST, d: tradingDayOf(Date.parse(r.rl!.t0)) })).sort((a, b) => a.e - b.e);
     const fall = (k: "v" | "v1"): DD => {
       let cum = 0, pk = 0, pkT = w.length ? w[0].e : 0, best: DD = { usd: 0, peak: "", bottom: "" };
       for (const x of w) { cum += x[k]; if (cum > pk) { pk = cum; pkT = x.e; } if (cum - pk < best.usd) best = { usd: cum - pk, peak: new Date(pkT).toISOString(), bottom: new Date(x.e).toISOString() }; }
@@ -913,7 +959,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { n: w.length, profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length,
       ratio: dd.usd < 0 ? profit / -dd.usd : null, ratio1: dd1.usd < 0 ? profit1 / -dd1.usd : null };
   };
-  const stDD = ddStat(shown);
+  const stDD = ddStat(shown), exDD = { run: ddStat(shown, "run"), strike: ddStat(shown, "strike"), split: ddStat(shown, "split"), guard: ddStat(shown, "guard") };
   // the same by trading week (the weekly Golden Map table) and for all the rows of that table
   const ddAll = ddStat(all), ddWeeks = (() => {
     const m = new Map<string, Row[]>();
@@ -1083,5 +1129,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
   // Kaiser 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
-  return { calculatedAt: new Date().toISOString(), s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { calculatedAt: new Date().toISOString(), exDD, gdAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

@@ -793,7 +793,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       // Kaiser 12 Dec K1 / K2: the result at the lot used (1, 1.5 or 2; cost $17 a lot)
       lotUsd: sum(w.map((r) => pl(r) * lotOf(r))), lotCost: sum(w.map((r) => (pl(r) - COST) * lotOf(r))),
       strike: sum(w.map((r) => r.rl!.sk)), split: sum(w.map((r) => r.rl!.sp)), hasTargets: w.some((r) => r.rl!.sk != null || r.rl!.sp != null),
-      ...(() => { const g = w.filter((r) => r.rl!.gd != null); return { gN: g.length, guard: sum(g.map((r) => r.rl!.gd)), gRun: sum(g.map(pl)) }; })() };
+      ...(() => { const g = w.filter((r) => r.rl!.gd != null); return { gN: g.length, guard: sum(g.map((r) => r.rl!.gd)), gRun: sum(g.map(pl)) }; })(),
+      // the cards' main figure (17 Dec): each exit at the lot used, after the $17 cost a lot (rows that have that exit)
+      ...(() => { const at = (f: (r: Row) => number | null | undefined) => sum(w.filter((r) => f(r) != null).map((r) => (f(r)! - COST) * lotOf(r)));
+        return { strikeLotCost: at((r) => r.rl!.sk), splitLotCost: at((r) => r.rl!.sp), guardLotCost: at((r) => r.rl!.gd) }; })() };
   };
   // Kaiser 15 Dec (display): the Golden Map card - trades taken with the rules that have a Golden Map result; 1 lot and the lot
   // used, before and after the $17 cost (a lot), with the Run on the same trades

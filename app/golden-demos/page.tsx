@@ -269,6 +269,34 @@ export default function GoldenDemosPage() {
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
       <span className="tv-hero-sub">{stMap.n} trades · before cost {usd(stMap.mapLot)} · 1 lot {usd(stMap.map)} · Run at the lot used after cost {usd(stMap.runLotCost)}</span>
     </section>}
+    {!demo && <section className="stats tv-stats tv-stats-counts" aria-label="Results with the skips on">
+      <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
+      <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>
+      <article><span>Breakeven</span><strong>{stR.be}</strong></article>
+      <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
+      <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
+    </section>}
+    {!demo && <section className="stats tv-stats tv-stats-pl" aria-label="P/L with the skips on">
+      <article><span>Golden Run P/L (skips on, lot used, after cost)</span><strong className={cls(stR.lotCost)}>{stR.n ? usd(stR.lotCost) : "—"}</strong>
+        <small>At the lot used (Move score / EMA 50 cell), before cost: {usd(stR.lotUsd)}</small><small>1 lot: {usd(stR.usd)} · after $17 cost {usd(stR.cost)}</small><small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small></article>
+      <article><span>Golden Strike P/L (all at TP1, lot used, after cost)</span><strong className={cls(stR.strikeLotCost)}>{stR.hasTargets ? usd(stR.strikeLotCost) : "—"}</strong><small>1 lot: {stR.hasTargets ? usd(stR.strike) : "—"}</small><small>As traded: {usd(st.strike)}</small></article>
+      <article><span>Golden Split P/L (half TP1, half TP2, lot used, after cost)</span><strong className={cls(stR.splitLotCost)}>{stR.hasTargets ? usd(stR.splitLotCost) : "—"}</strong><small>1 lot: {stR.hasTargets ? usd(stR.split) : "—"}</small><small>As traded: {usd(st.split)}</small></article>
+      <article><span>Golden Guard P/L (M1-M6, 30% at TP1, lot used, after cost)</span><strong className={cls(stR.guardLotCost)}>{stR.gN ? usd(stR.guardLotCost) : "—"}</strong><small>1 lot: {stR.gN ? usd(stR.guard) : "—"}</small><small>{stR.gN ? `${stR.gN} trades · Run same ${usd(stR.gRun)} (1 lot)` : "from v1.39"}</small></article>
+      <article className="tv-key" title="Kaiser 15 Dec, display only: Bounce M1-M6 Strike after a quiet day, else Guard; Reclaim M10-M15 Strike; Reclaim M1-M6 Strike after a quiet day with H1 ADX 15 to below 25, else Run; the rest Run. Follows every filter, the result filter and the Golden Flow V1 switch included."><span>Golden Map P/L (lot used, after cost)</span><strong className={cls(stMap.mapLotCost)}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
+        <small>At the lot used, before cost: {usd(stMap.mapLot)} ({stMap.n})</small><small>Run at the lot used: {usd(stMap.runLot)} · after cost <b className={cls(stMap.runLotCost)}>{usd(stMap.runLotCost)}</b></small><small>1 lot: {usd(stMap.map)} · after $17 cost {usd(stMap.mapCost)}</small><small>Run on the same trades, 1 lot: {usd(stMap.run)} · after cost {usd(stMap.runCost)}</small></article>
+      <article><span>Skipped (gate / rules)</span><strong>{stR.skipN}</strong>
+        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.skipN > stR.skipPaperN ? ` · ${stR.skipN - stR.skipPaperN} still running or without one` : ""}</small><small>Miss trades (not a skip): {stR.missN}</small></article>
+    </section>}
+
+    {demo && <section className="stats tv-stats" aria-label="Results">
+      <article><span>Trades ({SRC.toLowerCase()})</span><strong>{st.closed}</strong></article>
+      <article><span>Win</span><strong className="positive">{st.wins}</strong></article>
+      <article><span>Breakeven</span><strong>{st.be}</strong></article>
+      <article><span>Loss</span><strong className="negative">{st.losses}</strong></article>
+      <article><span>Not traded</span><strong>{st.skipped}</strong></article>
+      <article><span>Win rate</span><strong>{pct(st.wins, st.closed)}</strong></article>
+      <article><span>Golden Run P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
+    </section>}
 
     <section className="stats golden4" aria-label="The four strategies">
       {PLAYS.map((p, i) => {
@@ -344,34 +372,6 @@ export default function GoldenDemosPage() {
       </div></fieldset>
     </section>
 
-    {!demo && <section className="stats tv-stats tv-stats-counts" aria-label="Results with the skips on">
-      <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
-      <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>
-      <article><span>Breakeven</span><strong>{stR.be}</strong></article>
-      <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
-      <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
-    </section>}
-    {!demo && <section className="stats tv-stats tv-stats-pl" aria-label="P/L with the skips on">
-      <article><span>Golden Run P/L (skips on, lot used, after cost)</span><strong className={cls(stR.lotCost)}>{stR.n ? usd(stR.lotCost) : "—"}</strong>
-        <small>At the lot used (Move score / EMA 50 cell), before cost: {usd(stR.lotUsd)}</small><small>1 lot: {usd(stR.usd)} · after $17 cost {usd(stR.cost)}</small><small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small></article>
-      <article><span>Golden Strike P/L (all at TP1, lot used, after cost)</span><strong className={cls(stR.strikeLotCost)}>{stR.hasTargets ? usd(stR.strikeLotCost) : "—"}</strong><small>1 lot: {stR.hasTargets ? usd(stR.strike) : "—"}</small><small>As traded: {usd(st.strike)}</small></article>
-      <article><span>Golden Split P/L (half TP1, half TP2, lot used, after cost)</span><strong className={cls(stR.splitLotCost)}>{stR.hasTargets ? usd(stR.splitLotCost) : "—"}</strong><small>1 lot: {stR.hasTargets ? usd(stR.split) : "—"}</small><small>As traded: {usd(st.split)}</small></article>
-      <article><span>Golden Guard P/L (M1-M6, 30% at TP1, lot used, after cost)</span><strong className={cls(stR.guardLotCost)}>{stR.gN ? usd(stR.guardLotCost) : "—"}</strong><small>1 lot: {stR.gN ? usd(stR.guard) : "—"}</small><small>{stR.gN ? `${stR.gN} trades · Run same ${usd(stR.gRun)} (1 lot)` : "from v1.39"}</small></article>
-      <article className="tv-key" title="Kaiser 15 Dec, display only: Bounce M1-M6 Strike after a quiet day, else Guard; Reclaim M10-M15 Strike; Reclaim M1-M6 Strike after a quiet day with H1 ADX 15 to below 25, else Run; the rest Run. Follows every filter, the result filter and the Golden Flow V1 switch included."><span>Golden Map P/L (lot used, after cost)</span><strong className={cls(stMap.mapLotCost)}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
-        <small>At the lot used, before cost: {usd(stMap.mapLot)} ({stMap.n})</small><small>Run at the lot used: {usd(stMap.runLot)} · after cost <b className={cls(stMap.runLotCost)}>{usd(stMap.runLotCost)}</b></small><small>1 lot: {usd(stMap.map)} · after $17 cost {usd(stMap.mapCost)}</small><small>Run on the same trades, 1 lot: {usd(stMap.run)} · after cost {usd(stMap.runCost)}</small></article>
-      <article><span>Skipped (gate / rules)</span><strong>{stR.skipN}</strong>
-        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.skipN > stR.skipPaperN ? ` · ${stR.skipN - stR.skipPaperN} still running or without one` : ""}</small><small>Miss trades (not a skip): {stR.missN}</small></article>
-    </section>}
-
-    {demo && <section className="stats tv-stats" aria-label="Results">
-      <article><span>Trades ({SRC.toLowerCase()})</span><strong>{st.closed}</strong></article>
-      <article><span>Win</span><strong className="positive">{st.wins}</strong></article>
-      <article><span>Breakeven</span><strong>{st.be}</strong></article>
-      <article><span>Loss</span><strong className="negative">{st.losses}</strong></article>
-      <article><span>Not traded</span><strong>{st.skipped}</strong></article>
-      <article><span>Win rate</span><strong>{pct(st.wins, st.closed)}</strong></article>
-      <article><span>Golden Run P/L ({SRC.toLowerCase()}, 1 lot)</span><strong className={cls(st.usd)}>{st.closed ? usd(st.usd) : "—"}</strong></article>
-    </section>}
 
     {error && <p className="notice">{error}</p>}
     {hidden.length > 0 && <details style={{ margin: "0 0 14px", color: "#9caaa6", fontSize: 13 }}><summary style={{ cursor: "pointer" }}>Data check: {hidden.length === 1 ? "1 note" : `${hidden.length} notes`} on the script results</summary>{hidden.map((h) => <p key={h} style={{ margin: "6px 0 0" }}>{h}</p>)}</details>}

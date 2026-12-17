@@ -20,6 +20,14 @@ export async function POST() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return Response.json({ ok: false, error: "Supabase is not set on the server" }, { status: 503 });
   const db = createClient(url, key, { auth: { persistSession: false } });
+  // 17 Dec clean-up (safe to run again): an official-schedule file imported on 17 Dec (reverted) added CPI y/y and Core CPI y/y on
+  // 10 Nov (BLS did not publish them that month) and put its source note on rows ForexFactory already had: remove both
+  const del = await db.from("news_events").delete().eq("country", "USD").in("title", ["CPI y/y", "Core CPI y/y"]).eq("at", "2026-11-10T13:30:00+00:00").like("note", "Official schedule%");
+  if (del.error) return Response.json({ ok: false, error: del.error.message }, { status: 500 });
+  for (const pat of ["Official schedule%", "ISM releases%"]) {
+    const up = await db.from("news_events").update({ note: "" }).like("note", pat);
+    if (up.error) return Response.json({ ok: false, error: up.error.message }, { status: 500 });
+  }
   const seed = FILES.flat().map(([at, country, title, impact, forecast, previous, actual, note]) => ({ id: `${at}|${country}|${title}`, at, country, title, impact, forecast, previous, actual, note }));
   const weeks = [...new Set(seed.map((r) => weekStartOf(r.at)))];
   const got = await db.from("news_events").select("id,title,country,impact,at,week_start,forecast,previous,actual,note").in("week_start", weeks).limit(10000);

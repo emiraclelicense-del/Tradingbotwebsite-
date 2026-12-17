@@ -8,6 +8,10 @@ import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule }
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
 // "16 Dec 2026 06:50" (UTC)
+// Kaiser switches under "Rules and switches": the Golden Map with each switch on / off
+const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const;
+type SwKey = (typeof SW_KEYS)[number];
+type WhatIf = { map: number; n: number; dd: number };
 const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
 
 // "2026-12-17 06:50:12" (UTC) from an ISO time
@@ -26,9 +30,13 @@ export default function GoldenDemosPage() {
   const [s3, setS3] = useState(true);
   const [s4, setS4] = useState(true);
   const [s5a, setS5a] = useState(true);    // Kaiser 17 Dec switch 5 (Fed rule): 5a on by default, 5b off
-  const [s5b, setS5b] = useState(true);     // 17 Dec (user): every switch on by default
-  const [s6a, setS6a] = useState(true);     // Kaiser 17 Dec switch 6 (tide); on by default (user, 17 Dec)
-  const [s6b, setS6b] = useState(true);
+  const [s5b, setS5b] = useState(false);
+  const [s6a, setS6a] = useState(false);    // Kaiser 17 Dec switch 6 (tide): both off until the page is checked
+  const [s6b, setS6b] = useState(false);
+  // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
+  // "Rules and switches" is open, one switch at a time so the page stays usable
+  const [swOpen, setSwOpen] = useState(false);
+  const [flip, setFlip] = useState<{ key: string; v: Partial<Record<SwKey, WhatIf>> }>({ key: "", v: {} });
   const [zl, setZl] = useState(true);                          // Kaiser DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
   const [v1, setV1] = useState(true);                          // Kaiser 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);
@@ -62,6 +70,24 @@ export default function GoldenDemosPage() {
   const { rr, hidden } = data;
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
+  useEffect(() => {
+    if (!swOpen || loading || demo) return;
+    let alive = true;
+    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b };
+    (async () => {
+      const out: Partial<Record<SwKey, WhatIf>> = {};
+      for (const k of SW_KEYS) {
+        await new Promise((r) => setTimeout(r, 30));
+        if (!alive) return;
+        const g2 = computeGolden(data, { ...base, [k]: !base[k] });
+        out[k] = { map: g2.stMap.mapLotCost, n: g2.stMap.n, dd: g2.stDD.dd.usd };
+        if (alive) setFlip({ key: fKey, v: { ...out } });
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swOpen, fKey, loading, demo]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   // Kaiser 17 Dec item 8: worst drawdown / worst day / losing days / profit ÷ drawdown (Golden Map after cost, lots used)
   const ddTime = (iso: string) => (iso ? `${iso.slice(8, 10)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(iso.slice(5, 7)) - 1]} ${iso.slice(11, 16)}` : "");
@@ -267,6 +293,15 @@ export default function GoldenDemosPage() {
 
   // mobile cards (Kaiser 17 Dec layout): whole dollars, PKT times, a drawdown card
   const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["year", "This year"], ["lastyear", "Last year"], ["custom", "Range"]];
+  const whatIf = (k: SwKey, on: boolean) => {
+    if (demo) return null;
+    const cur: WhatIf = { map: stMap.mapLotCost, n: stMap.n, dd: stDD.dd.usd }, other = flip.key === fKey ? flip.v[k] : undefined;
+    const line = (lab: string, w: WhatIf | undefined, now: boolean) => <span className={now ? "gm-now" : ""}>{lab}: {w ? <><b className={cls(w.map)}>{usd0(w.map)}</b> · {w.n.toLocaleString("en-US")} trades · drawdown {usd0(w.dd)}</> : swOpen ? "working out…" : "—"}</span>;
+    const onV = on ? cur : other, offV = on ? other : cur;
+    return <small className="gm-whatif" title="Golden Map, lot used, after cost, with this switch on / off; every other switch and filter as chosen now">
+      {line("On", onV, on)}{line("Off", offV, !on)}
+      {onV && offV && <span>Switch on makes <b className={cls(onV.map - offV.map)}>{onV.map - offV.map >= 0 ? "+" : ""}{usd0(onV.map - offV.map)}</b></span>}</small>;
+  };
   const usd0 = (v: number) => `${v < 0 ? "-" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}`;
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const pktDT = (iso: string) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return ""; const d = new Date(t + PKT); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
@@ -401,6 +436,8 @@ export default function GoldenDemosPage() {
 
     {demo && golden4El}
 
+    {/* Kaiser 17 Dec layout: only the period grid stays open; every other filter is folded (the summary says what is chosen) */}
+    <details className="gm-filters"><summary>Filters · {strat < 0 ? "All 4 plays" : PLAYS[strat]} · {demo ? "Demo account" : "Script"} · {tf.length ? tf.map(tfLabel).join(", ") : "all charts"} · {session === "all" ? "all sessions" : SESSION_LABELS[session]} · {side === "all" ? "buy and sell" : side} · {res === "all" ? "all results" : res} · rules and switches {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b].filter(Boolean).length} of 12 on · click to change</summary>
     <section className="history-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Strategy</legend><div className="time-filter-buttons">
         <button type="button" className={strat < 0 ? "active" : ""} aria-pressed={strat < 0} onClick={() => setStrat(-1)}>All 4</button>
@@ -411,24 +448,24 @@ export default function GoldenDemosPage() {
         <button type="button" className={demo ? "active" : ""} aria-pressed={demo} onClick={() => setDemo(true)}>Demo account (EA)</button>
       </div></fieldset>
       {/* the rule switches folded by default (they keep their settings); the summary says how many are on */}
-      <details className="gm-switches"><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b].filter(Boolean).length} of 12 on · click to change</summary>
+      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b].filter(Boolean).length} of 12 on · click to change</summary>
         <div className="gm-switch-grid">
         <fieldset className="time-filter"><legend>Golden Flow V1 (Reclaim)</legend><div className="time-filter-buttons">
           <button type="button" className={v1 ? "active" : ""} aria-pressed={v1} onClick={() => setV1(true)} title="Golden Flow stops only the Reclaims AGAINST the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)">{v1 ? "✓ " : ""}On</button>
           <button type="button" className={!v1 ? "active" : ""} aria-pressed={!v1} onClick={() => setV1(false)} title="Golden Flow as before: stops a Reclaim on either side">{!v1 ? "✓ " : ""}Off (as before)</button>
-        </div></fieldset>
+        </div>{whatIf("v1", v1)}</fieldset>
         <fieldset className="time-filter"><legend>New switches B / C / D / E</legend><div className="time-filter-buttons">
           <button type="button" className={sw ? "active" : ""} aria-pressed={sw} onClick={() => setSw(true)} title="Release B (TOP inside), Release C (M20 / M30 with H4 ADX under 20), Skip D (Break against the daily reading in a full range), Release E (Golden Pulse exception)">{sw ? "✓ " : ""}On</button>
           <button type="button" className={!sw ? "active" : ""} aria-pressed={!sw} onClick={() => setSw(false)} title="the Golden Gate without the 4 new switches">{!sw ? "✓ " : ""}Off</button>
-        </div></fieldset>
+        </div>{whatIf("sw", sw)}</fieldset>
         <fieldset className="time-filter"><legend>Reclaim lot by zone size</legend><div className="time-filter-buttons">
           <button type="button" className={zl ? "active" : ""} aria-pressed={zl} onClick={() => setZl(true)} title={`Every Reclaim at the zone-size lot: ${ZL_K} / stop distance (entry to stop, USD), never above ${ZL_MAX}, rounded down to 0.01 (accounts 4-7 on the demo)`}>{zl ? "✓ " : ""}On</button>
           <button type="button" className={!zl ? "active" : ""} aria-pressed={!zl} onClick={() => setZl(false)} title="the Reclaims at the lot used (Move score / EMA 50 cell), as in DEMO V1">{!zl ? "✓ " : ""}Off (lot used)</button>
-        </div></fieldset>
+        </div>{whatIf("zl", zl)}</fieldset>
         <fieldset className="time-filter"><legend>C1 trend day (Reclaim M1-M6)</legend><div className="time-filter-buttons">
           <button type="button" className={c1 ? "active" : ""} aria-pressed={c1} onClick={() => setC1(true)} title="Golden Map: a Reclaim M1-M6 'Strike (quiet day)' is Run when the last closed H1 close at the entry is the trading day's lowest (sell) / highest (buy) H1 close, 3+ H1 candles of the day closed, and it lies 1 x H1 ATR(14) or more beyond the day's open">{c1 ? "✓ " : ""}On</button>
           <button type="button" className={!c1 ? "active" : ""} aria-pressed={!c1} onClick={() => setC1(false)} title="the Golden Map as before">{!c1 ? "✓ " : ""}Off</button>
-        </div></fieldset>
+        </div>{whatIf("c1", c1)}</fieldset>
         {([["1 · No Reclaim H1-H4", s1, setS1, "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)"],
           ["2 · Lot x1.3 aligned", s2, setS2, "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50"],
           ["3 · Pause after a stalled move", s3, setS3, "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)"],
@@ -436,11 +473,11 @@ export default function GoldenDemosPage() {
           ["5a · Fed day New York", s5a, setS5a, "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)"],
           ["5b · Day after Fed", s5b, setS5b, "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)"],
           ["6a · No Reclaim at tide 0", s6a, setS6a, "Switch 6a (tide): no Golden Reclaim when none of the four signs is on its side at the entry: daily trend (EMA 20 / 50), the day's run from the 18:05 New York open of 1 x H1 ATR or more, H1 close vs its EMA 50, M15 close vs its EMA 50 (skip reason Tide 0 Reclaim)"],
-          ["6b · Tide 4 lot x1.13", s6b, setS6b, "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)"]] as const).map(([lg, on, set, tip]) =>
+          ["6b · Tide 4 lot x1.13", s6b, setS6b, "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)"]] as const).map(([lg, on, set, tip], k) =>
           <fieldset key={lg} className="time-filter"><legend>{lg}</legend><div className="time-filter-buttons">
             <button type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => set(true)} title={tip}>{on ? "✓ " : ""}On</button>
             <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="as before (Kaiser 17 Dec note: test Friday 18 Dec)">{!on ? "✓ " : ""}Off</button>
-          </div></fieldset>)}
+          </div>{whatIf((["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const)[k], on)}</fieldset>)}
         </div>
       </details>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
@@ -457,6 +494,7 @@ export default function GoldenDemosPage() {
         {([["all", "All"], ["win", "Win"], ["be", "Breakeven"], ["loss", "Loss"], ["notraded", "Miss trade"], ["open", "Open"], ["skip", "Skip"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
       </div></fieldset>
     </section>
+    </details>
 
 
     {error && <p className="notice">{error}</p>}

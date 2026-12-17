@@ -168,9 +168,9 @@ const TOOLS = [
         switch_pause: { type: "string", description: "Kaiser 17 Dec switch 3 'pause Bounce / Reclaim after a stalled move' (day from 22:00 UTC, move with the trade 4.5+ x H1 ATR 14, day's extreme 120+ min before entry; skip reason Pause: move stalled): on (default) or off" },
         switch_rebound_0100: { type: "string", description: "Kaiser 17 Dec switch 4 'no Rebound with entry 01:00-01:59 UTC' (skip reason Rebound 06:00 PKT): on (default) or off" },
         switch_fed_day: { type: "string", description: "Kaiser 17 Dec switch 5a 'Fed day New York' (FOMC decision day: no new entry, all four plays, 08:00-17:00 New York; skip reason Fed day New York): on (default) or off" },
-        switch_tide0_reclaim: { type: "string", description: "Kaiser 17 Dec switch 6a 'no Reclaim at tide 0' (tide = how many of daily trend, day run >= 1 H1 ATR from the 18:05 New York open, H1 close vs EMA 50, M15 close vs EMA 50 are on the trade's side; skip reason Tide 0 Reclaim): on (default) or off" },
-        switch_tide4_lot: { type: "string", description: "Kaiser 17 Dec switch 6b 'tide 4 lot x1.13' (on the lot after switch 2, rounded down to 0.01, cap 3.9): on (default) or off" },
-        switch_day_after_fed: { type: "string", description: "Kaiser 17 Dec switch 5b 'Day after Fed' (the day after an FOMC decision: no new entry, all four plays, from 17:00 New York on the Fed day to 08:00 New York; skip reason Day after Fed): on (default) or off" },
+        switch_tide0_reclaim: { type: "string", description: "Kaiser 17 Dec switch 6a 'no Reclaim at tide 0' (tide = how many of daily trend, day run >= 1 H1 ATR from the 18:05 New York open, H1 close vs EMA 50, M15 close vs EMA 50 are on the trade's side; skip reason Tide 0 Reclaim): on or off (default)" },
+        switch_tide4_lot: { type: "string", description: "Kaiser 17 Dec switch 6b 'tide 4 lot x1.13' (on the lot after switch 2, rounded down to 0.01, cap 3.9): on or off (default)" },
+        switch_day_after_fed: { type: "string", description: "Kaiser 17 Dec switch 5b 'Day after Fed' (the day after an FOMC decision: no new entry, all four plays, from 17:00 New York on the Fed day to 08:00 New York; skip reason Day after Fed): on or off (default)" },
         zone_lot: { type: "string", description: "Kaiser DEMO V1 addendum (16 Dec) 'Reclaim lot by zone size' (5.42 / stop distance, max 3, demo accounts 4-7): on (default) or off (Reclaims at the lot used, as in DEMO V1)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
         fields: { type: "string", description: "Comma list of the row fields wanted, e.g. 'key,strategy,chart,side,entry_utc,golden_map,lot_final' (default: every field). 'key' is always included" },
@@ -311,8 +311,8 @@ function goldenFilter(a: Record<string, unknown>) {
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
     res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on", zl: pick(a.zone_lot, ["on", "off"] as const, "on") === "on", c1: pick(a.c1_trend_day, ["on", "off"] as const, "on") === "on",
     s1: pick(a.switch_reclaim_h1h4, ["on", "off"] as const, "on") === "on", s2: pick(a.switch_aligned, ["on", "off"] as const, "on") === "on", s3: pick(a.switch_pause, ["on", "off"] as const, "on") === "on", s4: pick(a.switch_rebound_0100, ["on", "off"] as const, "on") === "on",
-    s5a: pick(a.switch_fed_day, ["on", "off"] as const, "on") === "on", s5b: pick(a.switch_day_after_fed, ["on", "off"] as const, "on") === "on",
-    s6a: pick(a.switch_tide0_reclaim, ["on", "off"] as const, "on") === "on", s6b: pick(a.switch_tide4_lot, ["on", "off"] as const, "on") === "on" };
+    s5a: pick(a.switch_fed_day, ["on", "off"] as const, "on") === "on", s5b: pick(a.switch_day_after_fed, ["on", "off"] as const, "off") === "on",
+    s6a: pick(a.switch_tide0_reclaim, ["on", "off"] as const, "off") === "on", s6b: pick(a.switch_tide4_lot, ["on", "off"] as const, "off") === "on" };
   return { f, strat, demo };
 }
 

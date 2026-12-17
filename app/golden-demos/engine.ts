@@ -570,9 +570,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       rl: rlMake([r1Yes(z) && "Rule 1", fedMark(Date.parse(z.touch) / 1000) && "News rule", mdLive(z) && "Moving day", nyFirst(z.touch) && "New York first hour", lateHours(z.touch) && "Late hours", !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], !(relTagOf(z) && !swOn), !(relTagOf(z) && !swOn), z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) };   // switches off: a zone the script released (B / C) = the gate's skip, as in DEMO V1
   };
   // a zone the gate skipped that a rule concerns: Rule 1 skipped it (live) or the moving day takes it (paper result until it is on)
-  // a MISS (user 15 Dec): the zone was there and the trade was to be taken, but it was not (the limits were with another
-  // order block / another trade was running; a Break whose stop entry never filled) - not a gate / rule skip
-  const MISS_RE = /^ANOTHER (OB HAD THE LIMITS|TRADE RUNNING)/;
+  // a MISS (Kaiser 17 Dec, data fixes item 4): only NOT TRIGGERED and NOT PLACED (a Break whose stop entry never filled). The
+  // Bounces "ANOTHER OB HAD THE LIMITS" / "ANOTHER TRADE RUNNING" (a miss from 15 Dec) are rule skips with a paper result.
+  const MISS_RE = /^$^/;
   const bounceSkRow = (z: ScriptZone): Row[] => {
     const md = mdOf(z), r1 = z.reason.includes("MONDAY START"), pz = z.reason.startsWith("PAUSE:");
     const b = bounceRow(z);
@@ -828,6 +828,16 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       usd: sum(w.map(pl)), cost: sum(w.map(pl)) - COST * w.length, notTaken: rows.filter((r) => r.rl && !r.rl.inR).length, missN: rows.filter((r) => r.ms).length,
       // the skips (gate / rules; a miss is not a skip) and their paper results at 1 lot (a skip still running has none yet)
       ...(() => { const k = rows.filter((r) => r.rl && !r.rl.inR && !r.ms), s = k.filter((r) => r.rl!.pl != null); return { skipN: k.length, skipPaperN: s.length, skipPaper: sum(s.map(pl)) }; })(),
+      // Kaiser 17 Dec (data fixes item 4): the skips on the Golden Map paper result, 1 lot, after the $17 cost: would have won /
+      // lost and the difference; no result yet = paper trade still open (today's trading day: the script sends the paper result
+      // when it closes) or no result with its reason
+      ...(() => {
+        const k = rows.filter((r) => r.rl && !r.rl.inR && !r.ms), v = (r: Row) => r.map! - COST;
+        const m = k.filter((r) => r.map != null), won = m.filter((r) => v(r) > 0), lost = m.filter((r) => v(r) <= 0), none = k.filter((r) => r.map == null);
+        const open = none.filter((r) => tradingDayOf(Date.parse(r.rl!.t0 || r.t)) >= tdNow), why = new Map<string, number>();
+        for (const r of none) if (!open.includes(r)) { const w = String(r.exit || "no reason").replace(/ \(paper.*$/, "").replace(/ ADX.*$/, "").replace(/[0-9]{1,2}-[0-9]{2} [0-9:]{5}/, "").trim() || "no reason"; why.set(w, (why.get(w) ?? 0) + 1); }
+        return { skMapN: m.length, skWonN: won.length, skWon: sum(won.map(v)), skLostN: lost.length, skLost: sum(lost.map(v)), skOpenN: open.length, skNoRes: [...why.entries()].sort((a, b) => b[1] - a[1]) };
+      })(),
       rawN: raw.length, rawUsd: sum(raw.map(pl)), rawCost: sum(raw.map(pl)) - COST * raw.length,
       // Kaiser 12 Dec K1 / K2: the result at the lot used (1, 1.5 or 2; cost $17 a lot)
       lotUsd: sum(w.map((r) => pl(r) * lotOf(r))), lotCost: sum(w.map((r) => (pl(r) - COST) * lotOf(r))),
@@ -845,6 +855,36 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       mapLot: sum(w.map((r) => r.map! * lot(r))), runLot: sum(w.map((r) => r.rl!.pl! * lot(r))), mapLotCost: sum(w.map((r) => (r.map! - COST) * lot(r))), runLotCost: sum(w.map((r) => (r.rl!.pl! - COST) * lot(r))) };
   };
   const stMap = mapStat(shown);
+  // Kaiser 17 Dec (data fixes item 8): worst drawdown, worst day, losing days and profit / worst drawdown, on the Golden Map after
+  // the $17 cost, at the lots used and at 1 lot. The trades are added in the order they CLOSED on the Golden Map (its exit time;
+  // else the script's exit time; a trade with no exit time at its day's 16:45 New York close). Worst day = the trading day (by
+  // entry, to 17:00 New York) with the largest loss.
+  type DD = { usd: number; peak: string; bottom: string };
+  type DDStat = { n: number; profit: number; profit1: number; dd: DD; dd1: DD; worstDay: { day: string; usd: number } | null; losingDays: number; days: number; ratio: number | null; ratio1: number | null };
+  const mapExitMs = (r: Row) => {
+    const m = Date.parse(r.mx?.t || ""); if (Number.isFinite(m)) return m;
+    const e = Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || ""); if (Number.isFinite(e)) return e;
+    return tradingDayStart(tradingDayOf(Date.parse(r.rl!.t0))) + 24 * 3600000 - 15 * 60000;
+  };
+  const ddStat = (rows: Row[]): DDStat => {
+    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && r.map != null).map((r) => ({ e: mapExitMs(r), v: (r.map! - COST) * lotOf(r), v1: r.map! - COST, d: tradingDayOf(Date.parse(r.rl!.t0)) })).sort((a, b) => a.e - b.e);
+    const fall = (k: "v" | "v1"): DD => {
+      let cum = 0, pk = 0, pkT = w.length ? w[0].e : 0, best: DD = { usd: 0, peak: "", bottom: "" };
+      for (const x of w) { cum += x[k]; if (cum > pk) { pk = cum; pkT = x.e; } if (cum - pk < best.usd) best = { usd: cum - pk, peak: new Date(pkT).toISOString(), bottom: new Date(x.e).toISOString() }; }
+      return best;
+    };
+    const day = new Map<string, number>(); for (const x of w) day.set(x.d, (day.get(x.d) ?? 0) + x.v);
+    const ds = [...day.entries()].sort((a, b) => a[1] - b[1]), profit = sum(w.map((x) => x.v)), profit1 = sum(w.map((x) => x.v1)), dd = fall("v"), dd1 = fall("v1");
+    return { n: w.length, profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length,
+      ratio: dd.usd < 0 ? profit / -dd.usd : null, ratio1: dd1.usd < 0 ? profit1 / -dd1.usd : null };
+  };
+  const stDD = ddStat(shown);
+  // the same by trading week (the weekly Golden Map table) and for all the rows of that table
+  const ddAll = ddStat(all), ddWeeks = (() => {
+    const m = new Map<string, Row[]>();
+    for (const r of all) { if (!(r.rl?.inR && r.rl.pl != null && r.map != null)) continue; const w = tradingWeekOf(tradingDayOf(Date.parse(r.rl.t0))); m.set(w, [...(m.get(w) ?? []), r]); }
+    return new Map([...m].map(([w, rs]) => [w, ddStat(rs)] as [string, DDStat]));
+  })();
   // a chart cell / total: the script WITH the rules (the skips on), the demo account as traded
   const cellOf = (rows: Row[]) => { if (demo) return statOf(rows); const r = ruleStat(rows); return { ...r, closed: r.n, skipped: r.notTaken }; };
   const stR = ruleStat(all);
@@ -1008,5 +1048,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
   // Kaiser 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
-  return { calculatedAt: new Date().toISOString(), s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { calculatedAt: new Date().toISOString(), s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

@@ -61,8 +61,11 @@ export default function GoldenDemosPage() {
   }, []);
   const { rr, hidden } = data;
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
-  const { calculatedAt, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const { calculatedAt, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  // Kaiser 17 Dec item 8: worst drawdown / worst day / losing days / profit ÷ drawdown (Golden Map after cost, lots used)
+  const ddTime = (iso: string) => (iso ? `${iso.slice(8, 10)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(iso.slice(5, 7)) - 1]} ${iso.slice(11, 16)}` : "");
+  const ddLine = (s: ReturnType<typeof ddStat>, full = true) => s.n ? `Worst drawdown ${usd(s.dd.usd)}${full && s.dd.peak ? ` (peak ${ddTime(s.dd.peak)} → bottom ${ddTime(s.dd.bottom)} UTC)` : ""} · worst day ${s.worstDay ? `${usd(s.worstDay.usd)} (${s.worstDay.day})` : "none"} · losing days ${s.losingDays} of ${s.days}${s.ratio != null ? ` · profit ÷ drawdown ${s.ratio.toFixed(1)}` : ""}` : "";
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
   useEffect(() => { setPage(0); }, [strat, demo, tf, days, dFrom, dTo, session, side, res]);
 
@@ -271,6 +274,7 @@ export default function GoldenDemosPage() {
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
       <span className="tv-hero-sub">{stMap.n} trades · before cost {usd(stMap.mapLot)} · 1 lot {usd(stMap.map)} · Run at the lot used after cost {usd(stMap.runLotCost)}</span>
+      {stDD.n > 0 && <span className="tv-hero-sub" title="Golden Map after cost, lots used; trades in the order they closed on the Golden Map; worst day = trading day by entry (to 17:00 New York)">{ddLine(stDD)} · at 1 lot: drawdown {usd(stDD.dd1.usd)}{stDD.ratio1 != null ? `, ratio ${stDD.ratio1.toFixed(1)}` : ""}</span>}
     </section>}
     {!demo && <section className="stats tv-stats tv-stats-counts" aria-label="Results with the skips on">
       <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
@@ -299,9 +303,13 @@ export default function GoldenDemosPage() {
       <article><span>Golden Split P/L (half TP1, half TP2, lot used, after cost)</span><strong className={cls(stR.splitLotCost)}>{stR.hasTargets ? usd(stR.splitLotCost) : "—"}</strong><small>1 lot: {stR.hasTargets ? usd(stR.split) : "—"}</small><small>As traded: {usd(st.split)}</small></article>
       <article><span>Golden Guard P/L (M1-M6, 30% at TP1, lot used, after cost)</span><strong className={cls(stR.guardLotCost)}>{stR.gN ? usd(stR.guardLotCost) : "—"}</strong><small>1 lot: {stR.gN ? usd(stR.guard) : "—"}</small><small>{stR.gN ? `${stR.gN} trades · Run same ${usd(stR.gRun)} (1 lot)` : "from v1.39"}</small></article>
       <article className="tv-key" title="Kaiser 15 Dec, display only: Bounce M1-M6 Strike after a quiet day, else Guard; Reclaim M10-M15 Strike; Reclaim M1-M6 Strike after a quiet day with H1 ADX 15 to below 25, else Run; the rest Run. Follows every filter, the result filter and the Golden Flow V1 switch included."><span>Golden Map P/L (lot used, after cost)</span><strong className={cls(stMap.mapLotCost)}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
-        <small>At the lot used, before cost: {usd(stMap.mapLot)} ({stMap.n})</small><small>Run at the lot used: {usd(stMap.runLot)} · after cost <b className={cls(stMap.runLotCost)}>{usd(stMap.runLotCost)}</b></small><small>1 lot: {usd(stMap.map)} · after $17 cost {usd(stMap.mapCost)}</small><small>Run on the same trades, 1 lot: {usd(stMap.run)} · after cost {usd(stMap.runCost)}</small></article>
-      <article><span>Skipped (gate / rules)</span><strong>{stR.skipN}</strong>
-        <small>Paper result of the skips (1 lot): {stR.skipPaperN ? <b className={cls(stR.skipPaper)}>{usd(stR.skipPaper)}</b> : "—"}</small><small>{stR.skipPaperN} with a result{stR.skipN > stR.skipPaperN ? ` · ${stR.skipN - stR.skipPaperN} still running or without one` : ""}</small><small>Miss trades (not a skip): {stR.missN}</small></article>
+        <small>At the lot used, before cost: {usd(stMap.mapLot)} ({stMap.n})</small><small>Run at the lot used: {usd(stMap.runLot)} · after cost <b className={cls(stMap.runLotCost)}>{usd(stMap.runLotCost)}</b></small><small>1 lot: {usd(stMap.map)} · after $17 cost {usd(stMap.mapCost)}</small><small>Run on the same trades, 1 lot: {usd(stMap.run)} · after cost {usd(stMap.runCost)}</small>{stDD.n > 0 && <small>{ddLine(stDD, false)}</small>}</article>
+      <article title="Kaiser 17 Dec: the trades the gate / rules / switches skipped, on their Golden Map paper result, 1 lot, after the $17 cost; follows the filters and the switches"><span>Skipped by the rules (Golden Map paper, 1 lot, after cost)</span><strong>{stR.skipN}</strong>
+        <small>Would have won: {stR.skWonN} · <b className="positive">{usd(stR.skWon)}</b></small>
+        <small>Would have lost: {stR.skLostN} · <b className="negative">{usd(stR.skLost)}</b></small>
+        <small>Difference: <b className={cls(stR.skWon + stR.skLost)}>{usd(stR.skWon + stR.skLost)}</b>{stR.skMapN ? (stR.skWon + stR.skLost <= 0 ? ` (the skips saved ${usd(-(stR.skWon + stR.skLost))})` : ` (the skips cost ${usd(stR.skWon + stR.skLost)})`) : ""}</small>
+        <small>No result yet: {stR.skipN - stR.skMapN}{stR.skipN > stR.skMapN ? ` · paper trade still open (today) ${stR.skOpenN}${stR.skNoRes.length ? ` · no result: ${stR.skNoRes.map(([w, n]) => `${w} ${n}`).join(", ")}` : ""}` : ""}</small>
+        <small>Missed (not a skip: not triggered / not placed): {stR.missN}</small></article>
     </section>}
 
     {demo && <section className="stats tv-stats" aria-label="Results">
@@ -316,11 +324,12 @@ export default function GoldenDemosPage() {
 
     <section className="stats golden4" aria-label="The four strategies">
       {PLAYS.map((p, i) => {
-        const r = ruleStat(scriptRows(i)), d = statOf(demoRows(i)), mp = mapStat(scriptRows(i));
+        const r = ruleStat(scriptRows(i)), d = statOf(demoRows(i)), mp = mapStat(scriptRows(i)), pd = ddStat(scriptRows(i));
         return <article key={p} className={strat === i ? "active" : ""} onClick={() => setStrat(strat === i ? -1 : i)}>
           <span>{p} · {mp.n > 0 ? "Golden Map · lot used, after cost" : "script with the skips on"}</span>
           <strong className={cls(mp.n > 0 ? mp.mapLotCost : r.usd)}>{mp.n > 0 ? usd(mp.mapLotCost) : r.n || r.rawN ? usd(r.usd) : loading ? "…" : "no data yet"}</strong>
           {mp.n > 0 && <span>Run (script with the skips on, 1 lot): <b className={cls(r.usd)}>{usd(r.usd)}</b></span>}
+          {pd.n > 0 && <span title="Golden Map after cost, lots used, in the order the trades closed on the Golden Map">{ddLine(pd, false)}</span>}
           <span>{r.n} trades{r.n ? `, ${pct(r.wins, r.n)} wins` : ""}{r.notTaken ? `, ${r.notTaken} not taken` : ""}</span>
           {r.hasTargets && <span>Strike <b className={cls(r.strike)}>{usd(r.strike)}</b> · Split <b className={cls(r.split)}>{usd(r.split)}</b>{r.gN > 0 ? <> · Guard <b className={cls(r.guard)}>{usd(r.guard)}</b> ({r.gN})</> : null}</span>}
           {mp.n > 0 && <span title="Kaiser 15 Dec, display only: the Golden Map exit of each trade taken with the rules (1 lot); Run on the same trades beside it">Golden Map 1 lot <b className={cls(mp.map)}>{usd(mp.map)}</b> · after cost {usd(mp.mapCost)} · Run same {usd(mp.run)} · lot used before cost {usd(mp.mapLot)}</span>}
@@ -490,8 +499,8 @@ export default function GoldenDemosPage() {
       <div className="table-title"><h2>Golden Map against Run</h2><span className="tv-title-right">{strat < 0 ? "all four plays" : PLAYS[strat]} · display only · trades taken with the rules · after the $17 cost · trading weeks</span></div>
       <p className="news-source">Golden Map (Kaiser 15 Dec, display only: the bots keep their exits). {MAP_RULE} Quiet day: yesterday&apos;s trading-day range below 0.9 × the average of the 20 closed trading days up to yesterday. Lot used = the Move-score lot (1, 1.5 or 2); $17 cost a lot.</p>
       {([["Week of", [...goldenMap.weeks, ["Total", goldenMap.total], ["Total without the moving-day trades", goldenMap.noMd]]], ["Play", goldenMap.plays], ["Chart", goldenMap.charts]] as [string, [string, typeof goldenMap.total][]][]).map(([h, list]) =>
-        <div key={h} className="table-wrap"><table className="entries-table"><thead><tr><th>{h}</th><th>Trades</th><th>Run, 1 lot</th><th>Golden Map, 1 lot</th><th>Difference</th><th>Run, lot used</th><th>Golden Map, lot used</th><th>Difference</th></tr></thead>
-          <tbody>{list.map(([k, o]) => <tr key={k}><td>{k.startsWith("Total") ? <b>{k}</b> : k}</td><td>{o.n}</td><td className={cls(o.run1)}>{usd(o.run1)}</td><td className={cls(o.map1)}><b>{usd(o.map1)}</b></td><td className={cls(o.map1 - o.run1)}>{usd(o.map1 - o.run1)}</td><td className={cls(o.runL)}>{usd(o.runL)}</td><td className={cls(o.mapL)}><b>{usd(o.mapL)}</b></td><td className={cls(o.mapL - o.runL)}>{usd(o.mapL - o.runL)}</td></tr>)}</tbody></table></div>)}
+        <div key={h} className="table-wrap"><table className="entries-table"><thead><tr><th>{h}</th><th>Trades</th><th>Run, 1 lot</th><th>Golden Map, 1 lot</th><th>Difference</th><th>Run, lot used</th><th>Golden Map, lot used</th><th>Difference</th>{h === "Week of" && <><th>Worst drawdown</th><th>Worst day</th></>}</tr></thead>
+          <tbody>{list.map(([k, o]) => <tr key={k}><td>{k.startsWith("Total") ? <b>{k}</b> : k}</td><td>{o.n}</td><td className={cls(o.run1)}>{usd(o.run1)}</td><td className={cls(o.map1)}><b>{usd(o.map1)}</b></td><td className={cls(o.map1 - o.run1)}>{usd(o.map1 - o.run1)}</td><td className={cls(o.runL)}>{usd(o.runL)}</td><td className={cls(o.mapL)}><b>{usd(o.mapL)}</b></td><td className={cls(o.mapL - o.runL)}>{usd(o.mapL - o.runL)}</td>{h === "Week of" && (() => { const x = k === "Total" ? ddAll : k.startsWith("Total") ? null : ddWeeks.get(k); return x && x.n ? <><td className={cls(x.dd.usd)} title={x.dd.peak ? `peak ${ddTime(x.dd.peak)} → bottom ${ddTime(x.dd.bottom)} UTC` : ""}>{usd(x.dd.usd)}</td><td className={x.worstDay ? "negative" : ""}>{x.worstDay ? `${usd(x.worstDay.usd)} (${x.worstDay.day})` : "none"}</td></> : <><td>—</td><td>—</td></>; })()}</tr>)}</tbody></table></div>)}
       <p className="news-source">Exit the map chose: {goldenMap.how.map(([k, n]) => `${k} ${n}`).join(" · ")}</p>
     </section>}
   </main>;

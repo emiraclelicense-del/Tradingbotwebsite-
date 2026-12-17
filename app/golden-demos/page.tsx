@@ -30,9 +30,9 @@ export default function GoldenDemosPage() {
   const [s3, setS3] = useState(true);
   const [s4, setS4] = useState(true);
   const [s5a, setS5a] = useState(true);    // Kaiser 17 Dec switch 5 (Fed rule): 5a on by default, 5b off
-  const [s5b, setS5b] = useState(false);
-  const [s6a, setS6a] = useState(false);    // Kaiser 17 Dec switch 6 (tide): both off until the page is checked
-  const [s6b, setS6b] = useState(false);
+  const [s5b, setS5b] = useState(true);     // 17 Dec (user): every switch on by default
+  const [s6a, setS6a] = useState(true);     // Kaiser 17 Dec switch 6 (tide); on by default (user, 17 Dec)
+  const [s6b, setS6b] = useState(true);
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
@@ -399,10 +399,10 @@ export default function GoldenDemosPage() {
         {[3, 0, 2, 1].map((i) => [i, ddStat(scriptRows(i))] as const).map(([i, d]) => <Fragment key={i}>{ddCard(PLAYS[i].replace("Golden ", ""), d.n, d, () => setStrat(strat === i ? -1 : i), strat === i)}</Fragment>)}
       </section>
       </div></div>
-      {ddWeeks.size > 0 && <><h3 className="gm-title">Weeks · Golden Map · lot used · after cost</h3>
+      {ddWeeks.size > 0 && <details className="gm-weeks-fold"><summary className="gm-title">Weeks · Golden Map · lot used · after cost ({ddWeeks.size} weeks · click to open)</summary>
         <section className="table-card gm-weeks"><div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Trades</th><th>Profit</th><th>Drawdown</th><th>Ratio</th></tr></thead>
           <tbody>{[...ddWeeks].sort((a, b) => b[0].localeCompare(a[0])).map(([w, d]) => <tr key={w}><td>{dayName(w).slice(4)}</td><td>{d.n}</td><td className={cls(d.profit)}>{usd0(d.profit)}</td><td className="negative">{usd0(d.dd.usd)}</td><td>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</td></tr>)}</tbody></table></div>
-          </section></>}
+          </section></details>}
     </div>}
     {!demo && <details className="gm-more"><summary>More figures: 1 lot, as traded, before cost, without the rules, demo account, each play</summary>
     <section className="stats tv-stats tv-stats-pl" aria-label="P/L with the skips on">
@@ -436,8 +436,6 @@ export default function GoldenDemosPage() {
 
     {demo && golden4El}
 
-    {/* Kaiser 17 Dec layout: only the period grid stays open; every other filter is folded (the summary says what is chosen) */}
-    <details className="gm-filters"><summary>Filters · {strat < 0 ? "All 4 plays" : PLAYS[strat]} · {demo ? "Demo account" : "Script"} · {tf.length ? tf.map(tfLabel).join(", ") : "all charts"} · {session === "all" ? "all sessions" : SESSION_LABELS[session]} · {side === "all" ? "buy and sell" : side} · {res === "all" ? "all results" : res} · rules and switches {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b].filter(Boolean).length} of 12 on · click to change</summary>
     <section className="history-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Strategy</legend><div className="time-filter-buttons">
         <button type="button" className={strat < 0 ? "active" : ""} aria-pressed={strat < 0} onClick={() => setStrat(-1)}>All 4</button>
@@ -494,7 +492,6 @@ export default function GoldenDemosPage() {
         {([["all", "All"], ["win", "Win"], ["be", "Breakeven"], ["loss", "Loss"], ["notraded", "Miss trade"], ["open", "Open"], ["skip", "Skip"]] as const).map(([v, label]) => <button key={v} type="button" className={res === v ? "active" : ""} aria-pressed={res === v} onClick={() => setRes(v)}>{label}</button>)}
       </div></fieldset>
     </section>
-    </details>
 
 
     {error && <p className="notice">{error}</p>}

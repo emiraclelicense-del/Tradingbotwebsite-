@@ -26,9 +26,9 @@ export default function GoldenDemosPage() {
   const [s3, setS3] = useState(true);
   const [s4, setS4] = useState(true);
   const [s5a, setS5a] = useState(true);    // Kaiser 17 Dec switch 5 (Fed rule): 5a on by default, 5b off
-  const [s5b, setS5b] = useState(false);
-  const [s6a, setS6a] = useState(false);    // Kaiser 17 Dec switch 6 (tide): both off until the page is checked
-  const [s6b, setS6b] = useState(false);
+  const [s5b, setS5b] = useState(true);     // 17 Dec (user): every switch on by default
+  const [s6a, setS6a] = useState(true);     // Kaiser 17 Dec switch 6 (tide); on by default (user, 17 Dec)
+  const [s6b, setS6b] = useState(true);
   const [zl, setZl] = useState(true);                          // Kaiser DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
   const [v1, setV1] = useState(true);                          // Kaiser 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);

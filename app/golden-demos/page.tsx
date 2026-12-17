@@ -264,6 +264,12 @@ export default function GoldenDemosPage() {
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · 4 STRATEGIES</p><h1>Golden Gate <span>Updated</span></h1>
       <p className="subhead">The four Golden Gate strategies: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
 
+    {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
+      <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
+      <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
+      <span className="tv-hero-sub">{stMap.n} trades · before cost {usd(stMap.mapLot)} · 1 lot {usd(stMap.map)} · Run at the lot used after cost {usd(stMap.runLotCost)}</span>
+    </section>}
+
     <section className="stats golden4" aria-label="The four strategies">
       {PLAYS.map((p, i) => {
         const r = ruleStat(scriptRows(i)), d = statOf(demoRows(i)), mp = mapStat(scriptRows(i));
@@ -338,11 +344,6 @@ export default function GoldenDemosPage() {
       </div></fieldset>
     </section>
 
-    {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
-      <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
-      <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
-      <span className="tv-hero-sub">{stMap.n} trades · before cost {usd(stMap.mapLot)} · 1 lot {usd(stMap.map)} · Run at the lot used after cost {usd(stMap.runLotCost)}</span>
-    </section>}
     {!demo && <section className="stats tv-stats tv-stats-counts" aria-label="Results with the skips on">
       <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
       <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>

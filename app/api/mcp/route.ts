@@ -32,6 +32,7 @@ const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Clos
 import { basisOf, pairName, statsOf, type Cell as StatCell, type Exit as StatExit, type Which as StatWhich } from "../../statistics/stats";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { LISTS, type Signal } from "../../golden-signals/signals";
+import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 
 // MCP connector (Model Context Protocol, Streamable HTTP, stateless JSON): lets Claude read this site's data.
@@ -248,6 +249,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "zones",
+    description: "Kaiser 17 Dec item 1 'Missed zones': every LuxAlgo internal order block the Golden scripts saw (TradingView 'Golden Zones Log' script -> zone_log), traded or not, joined with the Golden rows of the four plays. Per zone: key (XAUUSD|chart|zone id ms = the OB candle's open time, the zone id of the Golden rows), chart, side, top / bottom, zone SL, marked (close of the candle that made it), first touch of E1 while in the live list of 5, when it ended (mitigated, or left the live list) or still active. Per play: status TRADED / SKIPPED (the rule named, e.g. ANOTHER OB HAD THE LIMITS, ANOTHER TRADE RUNNING, gate skips, switches) / MISSED (fixed reason: not triggered, not placed, market closed) / NEVER REACHED (E1 never touched while in the list) / ACTIVE (in the list now, not touched) / WAITING (window still open) / NO SCRIPT DATA (the play's script sent no rows on that chart then); the entry and stop the play would use; the closest approach to that entry ($, and when); the best move in the 4 hours after ($, and when) from the 1-minute candles. Times UTC.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tf: { type: "string", description: "Charts in minutes, comma list, e.g. '1,5,15' (default all)" },
+        from: { type: "string", description: "Zones marked from this UTC date / time (YYYY-MM-DD or ISO)" },
+        to: { type: "string", description: "Zones marked before this UTC date / time (not included)" },
+        play: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
+        status: { type: "string", description: "Rows with this status for one of the chosen plays: all (default), traded, skipped, missed, never_reached, active, waiting, no_script_data" },
+        active: { type: "string", description: "true = only the zones in the live list now (not ended); default false" },
+        rows: { type: "number", description: "How many zone rows, newest first (default 100, max 2000); the counts always cover every zone of the filters" },
+      },
+    },
+  },
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -285,7 +302,8 @@ const tfList = (v: unknown) => (typeof v === "string" && v.trim() && v.trim().to
 const rowsWanted = (v: unknown) => lim(v ?? 0, 0, 3000);
 const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux", "Touch & Go History (/tv-history)"], golden_gate: ["bgate", "Golden Gate History (/gate-history)"], bounce_back: ["bounce", "Bounce Back History (/bounce-history)"], bounce_schedule: ["bsched", "Bounce Schedule History (/schedule-history)"], flux: ["flux", "Flux OB History"] };
 
-async function goldenTool(pub: Db, a: Record<string, unknown>) {
+// the page's filters from the tool arguments (defaults = the page's defaults); also used by the zones tool
+function goldenFilter(a: Record<string, unknown>) {
   const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
   const demo = pick(a.source, ["script", "demo"] as const, "script") === "demo";
   const dFrom = ymd(a.from), dTo = ymd(a.to);
@@ -295,6 +313,11 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     s1: pick(a.switch_reclaim_h1h4, ["on", "off"] as const, "on") === "on", s2: pick(a.switch_aligned, ["on", "off"] as const, "on") === "on", s3: pick(a.switch_pause, ["on", "off"] as const, "on") === "on", s4: pick(a.switch_rebound_0100, ["on", "off"] as const, "on") === "on",
     s5a: pick(a.switch_fed_day, ["on", "off"] as const, "on") === "on", s5b: pick(a.switch_day_after_fed, ["on", "off"] as const, "off") === "on",
     s6a: pick(a.switch_tide0_reclaim, ["on", "off"] as const, "off") === "on", s6b: pick(a.switch_tide4_lot, ["on", "off"] as const, "off") === "on" };
+  return { f, strat, demo };
+}
+
+async function goldenTool(pub: Db, a: Record<string, unknown>) {
+  const { f, strat, demo } = goldenFilter(a);
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
@@ -379,6 +402,49 @@ async function historyTool(pub: Db, a: Record<string, unknown>) {
 }
 
 // pub = the publishable (anon) key: trade_results / research_strategies are public tables whose grants cover anon, not the service role
+// Kaiser 17 Dec item 1: the zone log joined with the Golden rows (rules / switches = the page defaults)
+async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
+  const tfs = tfList(a.tf), f = iso(a.from), t = iso(a.to);
+  const pl = pick(a.play, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all");
+  const plays = pl === "all" ? [0, 1, 2, 3] : [["bounce", "break", "rebound", "reclaim"].indexOf(pl)];
+  const stW = pick(a.status, ["all", "traded", "skipped", "missed", "never_reached", "active", "waiting", "no_script_data"] as const, "all");
+  const stName = stW === "all" ? null : stW.toUpperCase().replace(/_/g, " ");
+  const onlyActive = a.active === true || String(a.active ?? "").toLowerCase() === "true";
+  const build = () => {
+    let q = db.from("zone_log").select("key,symbol,tf,zid,dir,top,bottom,sl,marked_at,touched_at,out_at,mitigated_at,updated_at").eq("symbol", "XAUUSD");
+    if (tfs.length) q = q.in("tf", tfs);
+    if (f) q = q.gte("marked_at", f);
+    if (t) q = q.lt("marked_at", t);
+    return q.order("zid", { ascending: false });
+  };
+  const { rows: zr, more } = await paged(build, 60000);
+  const zones = (zr as ZoneRow[]).map((z) => ({ ...z, zid: Number(z.zid), dir: Number(z.dir), top: Number(z.top), bottom: Number(z.bottom), sl: z.sl == null ? null : Number(z.sl) }));
+  const data = await loadGolden(pub);
+  if (data.error) throw new Error(data.error);
+  const g = computeGolden(data, goldenFilter({}).f);
+  const rep = zonesReport(zones, g.all, data.four, reasonOf, { plays });
+  const sel = rep.items.filter((x) => (!onlyActive || (!x.z.out_at && !x.z.mitigated_at)) && (!stName || x.ps.some(([, o]) => o.status === stName)));
+  const n = lim(a.rows, 100, 2000);
+  const chart = (tf: string) => gTf(tf);
+  return r2({
+    tool: "zones (Kaiser 17 Dec item 1: missed zones)",
+    basis: "zones from the TradingView 'Golden Zones Log' script (the same LuxAlgo internal OB engine, live list of 5, zone SL as the Golden scripts); Golden rows with the rules and switches at the page defaults; entry / stop: the row's when the play has a row, else the script levels (Bounce E1 / zone SL; Break stop entry 8 pips beyond the zone SL, stop 100 pips; Rebound level 125% / stop 225% of d from the zone SL; Reclaim 75% / -25%); closest approach and 4-hour move from the site's 1-minute candles",
+    filters: { charts: tfs.length ? tfs.map(chart) : "all", marked_from: f, marked_before: t, play: pl, status: stW, active_only: onlyActive },
+    zones_logged: zones.length, ...(more ? { more: true, note: "more than 60000 zones: narrow the dates or charts" } : {}),
+    zones_by_chart: Object.fromEntries([...new Set(zones.map((z) => z.tf))].sort((x, y) => Number(x) - Number(y)).map((tf) => [chart(tf), zones.filter((z) => z.tf === tf).length])),
+    first_zone_marked_utc: zones.length ? zones[zones.length - 1].marked_at : null, last_zone_marked_utc: zones.length ? zones[0].marked_at : null,
+    status_by_play: rep.counts,
+    status_by_chart: Object.fromEntries([...rep.byChart].sort((x, y) => Number(x[0]) - Number(y[0])).map(([tf, c]) => [chart(tf), c])),
+    active_now: rep.items.filter((x) => !x.z.out_at && !x.z.mitigated_at).length,
+    prices_to_utc: rep.pricesTo,
+    rows_total: sel.length,
+    rows: sel.slice(0, n).map(({ z }) => ({ key: z.key, chart: chart(z.tf), side: z.dir === 1 ? "buy zone" : "sell zone", zone_top: z.top, zone_bottom: z.bottom, e1: z.dir === 1 ? z.top : z.bottom, zone_sl: z.sl,
+      ob_candle_utc: new Date(z.zid).toISOString(), marked_utc: z.marked_at, first_touch_utc: z.touched_at, left_list_utc: z.out_at, mitigated_utc: z.mitigated_at, ...zoneEnd(z), active: !z.out_at && !z.mitigated_at,
+      plays: Object.fromEntries(rep.full(z).map(([p, o]) => [ZONE_PLAYS[p], o])) })),
+    statuses: ZONE_STATUS,
+  });
+}
+
 async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown>) {
   const f = iso(a.from), t = iso(a.to);
   if (name === "demo_accounts") {
@@ -517,6 +583,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       strategies: GOLDEN_PLAYS.map((p, i) => ({ strategy: p, best_3: st.top3[i].map(out), charts: st.cells[i].map(out), total: st.cells[i].reduce((s2, c) => s2 + c.total, 0), trades: st.cells[i].reduce((s2, c) => s2 + c.n, 0) })) });
   }
   if (name === "history_page") return r2(await historyTool(pub, a));
+  if (name === "zones") return zonesTool(db, pub, a);
   throw new Error(`unknown tool: ${name}`);
 }
 

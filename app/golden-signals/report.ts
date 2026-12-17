@@ -11,7 +11,7 @@ export const CHECK_TO = Date.parse("2026-12-11T22:00:00Z");
 
 const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false,
   // Kaiser 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
-  s1: false, s2: false, s3: false, s4: false };
+  s1: false, s2: false, s3: false, s4: false, s5a: false, s5b: false };
 
 // Golden Harvest lots (demo account 7, Kaiser DEMO V1): every Golden Gate trade 0.05; signals Top 0.5, Core 0.2, Wide 0.1; each test 0.1
 export const HARVEST_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };

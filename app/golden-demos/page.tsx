@@ -24,6 +24,8 @@ export default function GoldenDemosPage() {
   const [s2, setS2] = useState(true);
   const [s3, setS3] = useState(true);
   const [s4, setS4] = useState(true);
+  const [s5a, setS5a] = useState(true);    // Kaiser 17 Dec switch 5 (Fed rule): 5a on by default, 5b off
+  const [s5b, setS5b] = useState(false);
   const [zl, setZl] = useState(true);                          // Kaiser DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
   const [v1, setV1] = useState(true);                          // Kaiser 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);
@@ -55,7 +57,7 @@ export default function GoldenDemosPage() {
     return () => { alive = false; };
   }, []);
   const { rr, hidden } = data;
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4]);
+  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b]);
   const { calculatedAt, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
@@ -306,7 +308,9 @@ export default function GoldenDemosPage() {
       {([["1 · No Reclaim H1-H4", s1, setS1, "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)"],
         ["2 · Lot x1.3 aligned", s2, setS2, "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50"],
         ["3 · Pause after a stalled move", s3, setS3, "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)"],
-        ["4 · No Rebound 06:00 PKT", s4, setS4, "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)"]] as const).map(([lg, on, set, tip]) =>
+        ["4 · No Rebound 06:00 PKT", s4, setS4, "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)"],
+        ["5a · Fed day New York", s5a, setS5a, "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)"],
+        ["5b · Day after Fed", s5b, setS5b, "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)"]] as const).map(([lg, on, set, tip]) =>
         <fieldset key={lg} className="time-filter"><legend>{lg}</legend><div className="time-filter-buttons">
           <button type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => set(true)} title={tip}>{on ? "✓ " : ""}On</button>
           <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="as before (Kaiser 17 Dec note: test Friday 18 Dec)">{!on ? "✓ " : ""}Off</button>
@@ -384,6 +388,8 @@ export default function GoldenDemosPage() {
           {!demo && <><td>{r.mapHow ? <><b>{r.mapHow.split(" (")[0]}</b>{r.mapHow.includes(" (") && <span className="entry-sub">{r.mapHow.slice(r.mapHow.indexOf(" (") + 2, -1)}</span>}</> : r.mx ? <b>{r.mx.used}</b> : "—"}
             {r.mx && <span className="entry-sub" title="Kaiser 16 Dec: the exit point of the exit the Golden Map chose (Run without a Golden Map choice)">Exit point ({r.mx.used.split(" (")[0]}): {pktText(r.mx.t)}{r.mx.px != null ? ` · ${r.mx.px}` : " · price not in the script data"}{r.mx.fix ? ` · ${r.mx.used.startsWith("Strike") ? TP1_FIX_NOTE : "time recalculated on 1-minute candles"}` : ""}{r.mx.late ? ` · ${RUN_LATE_NOTE}` : ""}</span>}
             {r.f4 && (r.f4.x13 || r.f4.hit.length > 0) && <span className={`entry-sub tv-gate ${r.f4.hit.length ? "negative" : "positive"}`} title="Kaiser 17 Dec four switches"><b>{r.f4.hit.length ? `SKIP: ${r.f4.hit.join(" + ")}` : "aligned x1.3"}</b>{r.f4.hit.includes("Pause: move stalled") && r.f4.move != null ? ` · move ${r.f4.move.toFixed(2)} ATR · ${r.f4.mins != null ? r.f4.mins.toFixed(1) : "—"} min since the day's ${r.side.toLowerCase() === "buy" ? "high" : "low"}` : ""}{r.f4.x13 && !r.f4.hit.length ? ` · lot ${lotOf(r).toFixed(2)} (was ${lotBase(r).toFixed(2)})` : ""}</span>}
+            {r.f4 && r.f4.pre && r.rl?.inR && r.f4.would.length > 0 && <span className="entry-sub" title="a switch that is off: this trade is still taken; its paper figure is in the switches table">Would skip (switch off): {r.f4.would.join(" + ")}</span>}
+            {r.f4?.fedClose != null && <span className="entry-sub negative" title="switch 5a safety close">closed before Fed: {isoT(new Date(r.f4.fedClose - 10 * 60000).toISOString()).slice(0, 16).replace("T", " ")} UTC (10 minutes before the decision)</span>}
             {zlOn && r.zl && <span className="entry-sub" title="Kaiser 16 Dec addendum: Reclaim lot by zone size">Stop {r.zl.dist.toFixed(2)} USD · zone-size lot {r.zl.lot.toFixed(2)} · replaces lot used {r.zl.was}</span>}
             {r.rl && !r.rl.inR && r.rl.pl != null && <span className="entry-sub" title="Not taken: its paper results, 1 lot">Paper: Run {money(r.rl.pl)} · Strike {money(r.rl.sk)} · Split {money(r.rl.sp)}{r.play === 0 ? ` · Guard ${money(r.rl.gd)}` : ""}</span>}</td>
             <td>{r.rl?.inR && r.map != null ? <><b className={cls(r.map)}>{money(r.map)}</b><span className="entry-sub">after cost {money(r.map - COST)}</span></> : r.map != null ? <span className="entry-sub">not taken · paper {money(r.map)}</span> : "—"}</td></>}
@@ -452,11 +458,11 @@ export default function GoldenDemosPage() {
     </section>}
 
     {!demo && fourTable.weeks.length > 0 && <section className="table-card">
-      <div className="table-title"><h2>Four switches by week (Kaiser 17 Dec)</h2><span className="tv-title-right">{strat < 0 ? "all four plays" : PLAYS[strat]} · trades with the rules · Golden Map after $17 cost, at the lot used</span></div>
+      <div className="table-title"><h2>Switches 1-5 by week (Kaiser 17 Dec)</h2><span className="tv-title-right">{strat < 0 ? "all four plays" : PLAYS[strat]} · trades with the rules · Golden Map after $17 cost, at the lot used</span></div>
       <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th>{fourTable.lines.map((l, k) => <th key={l}>{l} {fourTable.on[k] ? "(on)" : "(off: paper)"}</th>)}</tr></thead>
         <tbody>{[...fourTable.weeks, ["Total", fourTable.total] as const].map(([w, o]) => <tr key={w}><td>{w === "Total" ? <b>Total</b> : w}</td>
           {o.map((a, k) => <td key={k}><b className={cls(a.usd)}>{a.n ? usd(a.usd) : "—"}</b><span className="entry-sub">{a.n} {k === 1 ? "trades at x1.3" : "skipped"}</span></td>)}</tr>)}</tbody></table></div>
-      <p className="news-source">Switches 1, 3, 4: the trades they skip and what skipping them made (minus their Golden Map result after cost, at the lot they would have had). Switch 2: the aligned trades raised to x1.3 and what the extra lot made. A trade skipped by two switches is counted in both lines. A switch that is off shows its paper figure.</p>
+      <p className="news-source">Switches 1, 3, 4: the trades they skip and what skipping them made (minus their Golden Map result after cost, at the lot they would have had). Switch 2: the aligned trades raised to x1.3 and what the extra lot made. Switch 5 (Fed rule): the trades it skips on top of switches 1-4. A trade skipped by two of switches 1-4 is counted in both lines. A switch that is off shows its paper figure.</p>
     </section>}
 
     {!demo && goldenMap.total.n > 0 && <section className="table-card">

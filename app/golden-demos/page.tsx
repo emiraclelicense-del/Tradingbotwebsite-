@@ -252,7 +252,7 @@ export default function GoldenDemosPage() {
       const xs = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(scriptRows).filter((r) => r.rl && r.rl.pl != null).sort((a, b) => Date.parse(a.rl!.t0) - Date.parse(b.rl!.t0));
       for (const r of xs) {
         const x = r.rl!, d = nyDayOf(Date.parse(x.t0)), q = quiet[d], m1 = r.play === 0 && Number(r.tf) <= 6;
-        se.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), isoT(x.t0), d, x.inR ? "yes" : "no", m1 ? (q?.q == null ? "not known" : q.q ? "yes" : "no") : "", m1 ? q?.y ?? "" : "", m1 ? q?.a != null ? r2(q.a) : "" : "", r.selHow ?? "", x.pl, x.sk ?? "", x.sp ?? "", x.gd ?? "", r.sel ?? ""]);
+        se.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), isoT(x.t0), d, x.inR ? "yes" : "no", m1 ? (q?.q == null ? "not known" : q.q ? "yes" : "no") : "", m1 ? q?.y ?? "" : "", m1 ? q?.a != null ? r2(q.a) : "" : "", r.selHow ?? "", x.pl, x.sk ?? "", g.spAll(r) ?? "", x.gd ?? "", r.sel ?? ""]);
       }
       se.columns.forEach((c, i) => { c.width = i === 0 ? 12 : i === 3 ? 30 : i === 10 ? 18 : 14; });
     }
@@ -277,7 +277,7 @@ export default function GoldenDemosPage() {
       gm.addRow(["Play", "Chart", "Side", "Zone ID", "Entry / touch UTC", "Trading day", "Quiet day", "H1 ADX (Reclaim)", "Why not taken", "Golden Map uses", "Run (USD)", "Strike (USD)", "Split (USD)", "Guard (USD)", "Golden Map (USD)", "Exit used", "Exit point time UTC", "Exit point price", "Exit point note"]).font = { bold: true };
       const ns = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(scriptRows).filter((r) => r.rl && !r.rl.inR && r.rl.pl != null).sort((a, b) => Date.parse(a.rl!.t0) - Date.parse(b.rl!.t0));
       for (const r of ns) { const x = r.rl!, d = nyDayOf(Date.parse(x.t0)), q = quiet[d]?.q;
-        gm.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), isoT(x.t0), d, q == null ? "not known" : q ? "yes" : "no", r.play === 3 ? r.hadx ?? "" : "", r.exit, r.mapHow ?? "", x.pl, x.sk ?? "", x.sp ?? "", r.play === 0 ? x.gd ?? "" : "", r.map ?? "", ...mxCells(r)]); }
+        gm.addRow([PLAYS[r.play], tfLabel(r.tf), r.side.toUpperCase(), r.key.replace(/^(BGXI|GRB|GRC|GBRK)\|/, "").replace(/\|/g, "-"), isoT(x.t0), d, q == null ? "not known" : q ? "yes" : "no", r.play === 3 ? r.hadx ?? "" : "", r.exit, r.mapHow ?? "", x.pl, x.sk ?? "", g.spAll(r) ?? "", r.play === 0 ? x.gd ?? "" : "", r.map ?? "", ...mxCells(r)]); }
       gm.columns.forEach((c, i) => { c.width = i === 0 ? 30 : i === 3 ? 30 : i === 8 || i === 9 ? 34 : 14; });
     }
     const buf = await wb.xlsx.writeBuffer();
@@ -303,13 +303,27 @@ export default function GoldenDemosPage() {
       {onV && offV && <span>Switch on makes <b className={cls(onV.map - offV.map)}>{onV.map - offV.map >= 0 ? "+" : ""}{usd0(onV.map - offV.map)}</b></span>}</small>;
   };
   const usd0 = (v: number) => `${v < 0 ? "-" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}`;
+  // Kaiser 17 Dec evening, item 5: a period chosen = the weeks table shows only that part of the week
+  const periodOnly = days === "all" ? "" : ` (${dayLabel.toLowerCase()} only)`;
+  // Kaiser 17 Dec evening, item 7: under switches 1-6b, the chosen period from the four_switches block: trades skipped (or the lot
+  // raised) and what that saved / cost (lot used, after cost); green saved, red cost; an off switch = what it would have done (paper)
+  const swLine = (k: number) => {
+    if (demo) return null;
+    const o = fourTable.total[k], on = fourTable.on[k], lot = k === 1 || k === 7, good = o.usd >= 0;
+    const what = lot ? `lot raised on ${o.n.toLocaleString("en-US")} ${o.n === 1 ? "trade" : "trades"}` : `${o.n.toLocaleString("en-US")} ${o.n === 1 ? "trade" : "trades"} ${on ? "skipped" : "would be skipped"}`;
+    return <small className="gm-swline" title={`${dayLabel}: ${lot ? "the extra lot x its Golden Map result" : "the skipped trades' Golden Map result, sign turned (a loss skipped = saved)"}, lot used, after the $17 cost a lot${on ? "" : "; the switch is off, so this is paper"}`}>
+      {on ? "" : <i>paper · </i>}{dayLabel}: {what}{o.n ? <> · <b className={good ? "positive" : "negative"}>{lot ? (good ? "made " : "cost ") : on ? (good ? "saved " : "cost ") : (good ? "would save " : "would cost ")}{usd0(Math.abs(o.usd))}</b></> : null}</small>;
+  };
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const pktDT = (iso: string) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return ""; const d = new Date(t + PKT); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
   const dayName = (ymd: string) => { const d = new Date(`${ymd}T12:00:00Z`); return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
-  const ddCard = (title: string, count: number | null, d: ReturnType<typeof ddStat>, onClick?: () => void, active = false) => <article className={active ? "active" : ""} onClick={onClick} style={onClick ? { cursor: "pointer" } : undefined}>
+  // Kaiser 17 Dec evening, item 3: no drawdown in the period = "none" (not a red $0), its ratio "—"
+  const ddVal = (d: ReturnType<typeof ddStat>) => !d.n ? <dd>—</dd> : d.dd.usd < 0 ? <dd className="negative">{usd0(d.dd.usd)}</dd> : <dd>none</dd>;
+  const ddCard = (title: string, count: number | null, d: ReturnType<typeof ddStat>, onClick?: () => void, active = false, vsMap = false) => <article className={active ? "active" : ""} onClick={onClick} style={onClick ? { cursor: "pointer" } : undefined}>
     <div className="gm-head"><span>{title}{count != null ? ` · ${count.toLocaleString("en-US")}` : ""}</span><strong className={cls(d.profit)}>{d.n ? usd0(d.profit) : "—"}</strong></div>
-    <dl><dt>Worst drawdown</dt><dd className="negative">{d.n ? usd0(d.dd.usd) : "—"}</dd><dt>Worst day</dt><dd className={d.worstDay ? "negative" : ""}>{d.worstDay ? usd0(d.worstDay.usd) : "none"}</dd>
-      <dt>Losing days</dt><dd>{d.losingDays} of {d.days}</dd><dt>Profit ÷ drawdown</dt><dd>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</dd></dl></article>;
+    <dl><dt>Worst drawdown</dt>{ddVal(d)}<dt>Worst day</dt><dd className={d.worstDay ? "negative" : ""}>{d.worstDay ? usd0(d.worstDay.usd) : "none"}</dd>
+      <dt>Losing days</dt><dd>{d.losingDays} of {d.days}</dd><dt>Profit ÷ drawdown</dt><dd>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</dd>
+      {vsMap && d.n > 0 && <><dt>vs Golden Map</dt><dd className={cls(d.profit - stDD.profit)}>{d.profit - stDD.profit >= 0 ? "+" : ""}{usd0(d.profit - stDD.profit)}</dd></>}</dl></article>;
   // the list of the open trades (Open card): one for the desktop cards, one inside the mobile cards
   const openListEl = (cls2: string) => {
       const op = all.filter((r) => r.rl?.inR && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
@@ -371,8 +385,8 @@ export default function GoldenDemosPage() {
           <div className="gm-bar"><i style={{ width: stR.n ? `${(stR.wins / stR.n) * 100}%` : 0 }} /></div>
           <dl>{PLAYS.map((p, i) => { const r = ruleStat(scriptRows(i)); return <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{pct(r.wins, r.n)}</dd></Fragment>; })}</dl></article>
         <article><div className="gm-head"><span>Risk</span></div>
-          <dl><dt>Worst drawdown</dt><dd className="negative">{stDD.n ? usd0(stDD.dd.usd) : "—"}</dd></dl>
-          {stDD.dd.peak && <small className="gm-sub">{pktDT(stDD.dd.peak)} → {pktDT(stDD.dd.bottom)} PKT</small>}
+          <dl><dt>Worst drawdown</dt>{ddVal(stDD)}</dl>
+          {stDD.dd.peak && stDD.dd.usd < 0 && <small className="gm-sub gm-ddt"><span>from {pktDT(stDD.dd.peak)}</span><span>to {pktDT(stDD.dd.bottom)} PKT</span></small>}
           <dl><dt>Worst day</dt><dd className={stDD.worstDay ? "negative" : ""}>{stDD.worstDay ? usd0(stDD.worstDay.usd) : "none"}</dd></dl>
           {stDD.worstDay && <small className="gm-sub">{dayName(stDD.worstDay.day)}</small>}
           <dl><dt>Losing days</dt><dd>{stDD.losingDays} of {stDD.days}</dd><dt>Profit ÷ drawdown</dt><dd>{stDD.ratio == null ? "—" : stDD.ratio.toFixed(1)}</dd></dl></article>
@@ -391,7 +405,7 @@ export default function GoldenDemosPage() {
       <div className="gm-pair"><div>
       <h3 className="gm-title">Exits · lot used · after cost</h3>
       <section className="stats gm-grid gm-2" aria-label="Exits">
-        {([["Run", exDD.run], ["Strike", exDD.strike], ["Split", exDD.split], ["Guard", exDD.guard]] as const).map(([k, d]) => <Fragment key={k}>{ddCard(k, null, d)}</Fragment>)}
+        {([["Run", exDD.run], ["Strike", exDD.strike], ["Split", exDD.split], ["Guard", exDD.guard]] as const).map(([k, d]) => <Fragment key={k}>{ddCard(k, null, d, undefined, false, true)}</Fragment>)}
       </section>
       </div><div>
       <h3 className="gm-title">Plays · Golden Map · lot used · after cost</h3>
@@ -399,9 +413,11 @@ export default function GoldenDemosPage() {
         {[3, 0, 2, 1].map((i) => [i, ddStat(scriptRows(i))] as const).map(([i, d]) => <Fragment key={i}>{ddCard(PLAYS[i].replace("Golden ", ""), d.n, d, () => setStrat(strat === i ? -1 : i), strat === i)}</Fragment>)}
       </section>
       </div></div>
-      {ddWeeks.size > 0 && <details className="gm-weeks-fold"><summary className="gm-title">Weeks · Golden Map · lot used · after cost ({ddWeeks.size} weeks · click to open)</summary>
-        <section className="table-card gm-weeks"><div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Trades</th><th>Profit</th><th>Drawdown</th><th>Ratio</th></tr></thead>
-          <tbody>{[...ddWeeks].sort((a, b) => b[0].localeCompare(a[0])).map(([w, d]) => <tr key={w}><td>{dayName(w).slice(4)}</td><td>{d.n}</td><td className={cls(d.profit)}>{usd0(d.profit)}</td><td className="negative">{usd0(d.dd.usd)}</td><td>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</td></tr>)}</tbody></table></div>
+      {ddWeeks.size > 0 && <details className="gm-weeks-fold"><summary className="gm-title">Weeks · Golden Map · lot used · after cost{periodOnly} ({ddWeeks.size} {ddWeeks.size === 1 ? "week" : "weeks"} · click to open)</summary>
+        <section className="table-card gm-weeks"><div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>Trades</th><th>Profit</th><th>Drawdown</th><th>Ratio</th><th>Worst day</th></tr></thead>
+          <tbody>{[...[...ddWeeks].sort((a, b) => b[0].localeCompare(a[0])).map(([w, d]) => [`${dayName(w).slice(4)}${periodOnly}`, d, false] as const), ...(ddWeeks.size > 1 || periodOnly ? [[`TOTAL${periodOnly}`, ddAll, true] as const] : [])].map(([w, d, tot]) =>
+            <tr key={w} className={tot ? "gm-total" : ""}><td>{tot ? <b>{w}</b> : w}</td><td>{d.n}</td><td className={cls(d.profit)}>{usd0(d.profit)}</td><td className={d.dd.usd < 0 ? "negative" : ""}>{d.dd.usd < 0 ? usd0(d.dd.usd) : "none"}</td><td>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</td>
+              <td className={d.worstDay ? "negative" : ""}>{d.worstDay ? <>{usd0(d.worstDay.usd)}<small className="gm-wd">{dayName(d.worstDay.day)}</small></> : "none"}</td></tr>)}</tbody></table></div>
           </section></details>}
     </div>}
     {!demo && <details className="gm-more"><summary>More figures: 1 lot, as traded, before cost, without the rules, demo account, each play</summary>
@@ -475,7 +491,7 @@ export default function GoldenDemosPage() {
           <fieldset key={lg} className="time-filter"><legend>{lg}</legend><div className="time-filter-buttons">
             <button type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => set(true)} title={tip}>{on ? "✓ " : ""}On</button>
             <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="as before (Kaiser 17 Dec note: test Friday 18 Dec)">{!on ? "✓ " : ""}Off</button>
-          </div>{whatIf((["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const)[k], on)}</fieldset>)}
+          </div>{swLine(k)}{whatIf((["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b"] as const)[k], on)}</fieldset>)}
         </div>
       </details>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
@@ -514,7 +530,7 @@ export default function GoldenDemosPage() {
             {r.f4 && r.f4.pre && r.rl?.inR && r.f4.would.length > 0 && <span className="entry-sub" title="a switch that is off: this trade is still taken; its paper figure is in the switches table">Would skip (switch off): {r.f4.would.join(" + ")}</span>}
             {r.f4?.fedClose != null && <span className="entry-sub negative" title="switch 5a safety close">closed before Fed: {isoT(new Date(r.f4.fedClose - 10 * 60000).toISOString()).slice(0, 16).replace("T", " ")} UTC (10 minutes before the decision)</span>}
             {zlOn && r.zl && <span className="entry-sub" title="Kaiser 16 Dec addendum: Reclaim lot by zone size">Stop {r.zl.dist.toFixed(2)} USD · zone-size lot {r.zl.lot.toFixed(2)} · replaces lot used {r.zl.was}</span>}
-            {r.rl && !r.rl.inR && r.rl.pl != null && <span className="entry-sub" title="Not taken: its paper results, 1 lot">Paper: Run {money(r.rl.pl)} · Strike {money(r.rl.sk)} · Split {money(r.rl.sp)}{r.play === 0 ? ` · Guard ${money(r.rl.gd)}` : ""}</span>}</td>
+            {r.rl && !r.rl.inR && r.rl.pl != null && <span className="entry-sub" title="Not taken: its paper results, 1 lot">Paper: Run {money(r.rl.pl)} · Strike {money(r.rl.sk)} · Split {money(g.spAll(r))}{r.play === 0 ? ` · Guard ${money(r.rl.gd)}` : ""}</span>}</td>
             <td>{r.rl?.inR && r.map != null ? <><b className={cls(r.map)}>{money(r.map)}</b><span className="entry-sub">after cost {money(r.map - COST)}</span></> : r.map != null ? <span className="entry-sub">not taken · paper {money(r.map)}</span> : "—"}</td></>}
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
           <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>

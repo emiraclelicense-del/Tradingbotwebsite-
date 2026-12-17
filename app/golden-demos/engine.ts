@@ -20,8 +20,8 @@ export type Play = "Golden Bounce" | "Golden Break" | "Golden Rebound" | "Golden
 export const PLAYS: Play[] = ["Golden Bounce", "Golden Break", "Golden Rebound", "Golden Reclaim"];
 
 // time filter (Pakistan days, like the Golden Gate History page)
-export type DayMode = "today" | "yesterday" | "week" | "lastweek" | "7" | "14" | "month" | "lastmonth" | "since" | "all" | "custom";
-export const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "all", label: "All time" }, { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "week", label: "This week" }, { value: "lastweek", label: "Last week" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "since", label: "Since 2 Nov" }, { value: "custom", label: "Date range" }];
+export type DayMode = "today" | "yesterday" | "week" | "lastweek" | "7" | "14" | "month" | "lastmonth" | "year" | "lastyear" | "since" | "all" | "custom";
+export const DAY_OPTIONS: { value: DayMode; label: string }[] = [{ value: "all", label: "All time" }, { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "week", label: "This week" }, { value: "lastweek", label: "Last week" }, { value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "year", label: "This year" }, { value: "lastyear", label: "Last year" }, { value: "since", label: "Since 2 Nov" }, { value: "custom", label: "Date range" }];
 export const PKT = 5 * 3600000;
 export const pktMidnight = (ms: number) => Math.floor((ms + PKT) / 86400000) * 86400000 - PKT;
 export const pktMonthStart = (back: number) => { const d = new Date(Date.now() + PKT); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1) - PKT; };
@@ -464,11 +464,14 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // Kaiser 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
   const monthStart = (back: number) => { const d = new Date(`${tdNow}T12:00:00Z`); return tradingDayStart(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)); };
+  // Kaiser 17 Dec page layout: This year / Last year (from the trading day of 1 January)
+  const yearStart = (back: number) => tradingDayStart(`${Number(tdNow.slice(0, 4)) - back}-01-01`);
   // trading week: from Sunday 17:00 New York, named by its Monday
   const wk = tradingWeekOf(tdNow);
   const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [tradingDayStart(addDay(tdNow, -1)), today]
     : days === "week" ? [tradingDayStart(wk), Infinity] : days === "lastweek" ? [tradingDayStart(addDay(wk, -7)), tradingDayStart(wk)]
     : days === "all" ? [0, Infinity] : days === "since" ? [tradingDayStart("2026-11-02"), Infinity] : days === "month" ? [monthStart(0), Infinity] : days === "lastmonth" ? [monthStart(1), monthStart(0)]
+    : days === "year" ? [yearStart(0), Infinity] : days === "lastyear" ? [yearStart(1), yearStart(0)]
     : days === "custom" ? [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity] : [tradingDayStart(addDay(tdNow, -(Number(days) - 1))), Infinity];
   const dayLabel = days === "custom" ? `${dFrom || "…"} to ${dTo || "…"}` : DAY_OPTIONS.find((d) => d.value === days)?.label ?? days;
   const pass = (iso: string, rowTf: string, rowSide: string) => {

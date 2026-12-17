@@ -153,7 +153,7 @@ const TOOLS = [
       properties: {
         strategy: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
         source: { type: "string", description: "script (default: the TradingView script, with the rules) or demo (the MT5 demo account EA)" },
-        days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or since (2 Nov); or give from / to" },
+        days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth, year, lastyear or since (2 Nov); or give from / to" },
         from: { type: "string", description: "First Pakistan date YYYY-MM-DD (date range)" },
         to: { type: "string", description: "Last Pakistan date YYYY-MM-DD (date range)" },
         tf: { type: "string", description: "Charts in minutes, comma list, e.g. '5,10,15' (default all)" },
@@ -221,7 +221,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or since (2 Nov); or give from / to" },
+        days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth, year, lastyear or since (2 Nov); or give from / to" },
         from: { type: "string", description: "First trading day YYYY-MM-DD (date range)" },
         to: { type: "string", description: "Last trading day YYYY-MM-DD (date range)" },
         tf: { type: "string", description: "Charts, comma list, e.g. '1,3,M5,H1' (default all)" },
@@ -307,7 +307,7 @@ function goldenFilter(a: Record<string, unknown>) {
   const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
   const demo = pick(a.source, ["script", "demo"] as const, "script") === "demo";
   const dFrom = ymd(a.from), dTo = ymd(a.to);
-  const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
+  const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "year", "lastyear", "since"] as const, "all");
   const f = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
     res: pick(a.result, ["all", "win", "be", "loss", "notraded", "open", "skip"] as const, "all"), strat, demo, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on", sw: pick(a.new_switches, ["on", "off"] as const, "on") === "on", zl: pick(a.zone_lot, ["on", "off"] as const, "on") === "on", c1: pick(a.c1_trend_day, ["on", "off"] as const, "on") === "on",
     s1: pick(a.switch_reclaim_h1h4, ["on", "off"] as const, "on") === "on", s2: pick(a.switch_aligned, ["on", "off"] as const, "on") === "on", s3: pick(a.switch_pause, ["on", "off"] as const, "on") === "on", s4: pick(a.switch_rebound_0100, ["on", "off"] as const, "on") === "on",
@@ -570,7 +570,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "statistics") {
     const dFrom = ymd(a.from), dTo = ymd(a.to);
-    const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "since"] as const, "all");
+    const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "year", "lastyear", "since"] as const, "all");
     const ff = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"), res: "all" as const, strat: -1, demo: false, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on" };
     const which = pick(a.trades, ["rules", "traded", "paper"] as const, "rules") as StatWhich, exit = pick(a.exit, ["run", "strike", "split", "guard", "sel"] as const, "run") as StatExit;
     const cost = a.cost === undefined ? true : a.cost === true || a.cost === "true";

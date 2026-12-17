@@ -302,11 +302,12 @@ export default function GoldenDemosPage() {
       {PLAYS.map((p, i) => {
         const r = ruleStat(scriptRows(i)), d = statOf(demoRows(i)), mp = mapStat(scriptRows(i));
         return <article key={p} className={strat === i ? "active" : ""} onClick={() => setStrat(strat === i ? -1 : i)}>
-          <span>{p} · script with the skips on</span>
-          <strong className={cls(r.usd)}>{r.n || r.rawN ? usd(r.usd) : loading ? "…" : "no data yet"}</strong>
+          <span>{p} · {mp.n > 0 ? "Golden Map · lot used, after cost" : "script with the skips on"}</span>
+          <strong className={cls(mp.n > 0 ? mp.mapLotCost : r.usd)}>{mp.n > 0 ? usd(mp.mapLotCost) : r.n || r.rawN ? usd(r.usd) : loading ? "…" : "no data yet"}</strong>
+          {mp.n > 0 && <span>Run (script with the skips on, 1 lot): <b className={cls(r.usd)}>{usd(r.usd)}</b></span>}
           <span>{r.n} trades{r.n ? `, ${pct(r.wins, r.n)} wins` : ""}{r.notTaken ? `, ${r.notTaken} not taken` : ""}</span>
           {r.hasTargets && <span>Strike <b className={cls(r.strike)}>{usd(r.strike)}</b> · Split <b className={cls(r.split)}>{usd(r.split)}</b>{r.gN > 0 ? <> · Guard <b className={cls(r.guard)}>{usd(r.guard)}</b> ({r.gN})</> : null}</span>}
-          {mp.n > 0 && <span title="Kaiser 15 Dec, display only: the Golden Map exit of each trade taken with the rules (1 lot); Run on the same trades beside it">Golden Map <b className={cls(mp.map)}>{usd(mp.map)}</b> · Run same {usd(mp.run)} · after cost {usd(mp.mapCost)}</span>}
+          {mp.n > 0 && <span title="Kaiser 15 Dec, display only: the Golden Map exit of each trade taken with the rules (1 lot); Run on the same trades beside it">Golden Map 1 lot <b className={cls(mp.map)}>{usd(mp.map)}</b> · after cost {usd(mp.mapCost)} · Run same {usd(mp.run)} · lot used before cost {usd(mp.mapLot)}</span>}
           {r.rawN > 0 && <span>Without the rules: <b className={cls(r.rawUsd)}>{usd(r.rawUsd)}</b> ({r.rawN} trades)</span>}
           {(r.n > 0 || r.rawN > 0) && <span>After cost ($17 a trade): {usd(r.cost)} with / {usd(r.rawCost)} without</span>}
           <span>Demo: {d.closed ? `${usd(d.usd)} (${d.closed} trades${d.open ? `, ${d.open} open` : ""})` : d.open ? `${d.open} open` : "no trades yet"}</span>

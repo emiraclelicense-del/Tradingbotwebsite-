@@ -595,7 +595,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const rxFix = x.exitT ? undefined : EXITS.rr[x.key];
     // Kaiser 16 Dec: the zones with no result before (Reclaim GATE TRADE, Rebound DEPTH FLOOR, BLOCKED TIME) get their paper result
     // like the other skipped zones: the script's own exit at 1 lot (the 100-pip M5 close stop when that stop is used, else own runner)
-    const nores = !x.traded && /^(GATE TRADE|DEPTH FLOOR|BLOCKED TIME)/.test(x.why);
+    // Kaiser 17 Dec (the 277 skips without a result): the zones the script's own News block stopped get their paper result the same
+    // way, whatever the gate said (it is in the stored data; it was used only when the gate said SKIP)
+    const nores = !x.traded && /^(GATE TRADE|DEPTH FLOOR|BLOCKED TIME|NEWS)/.test(x.why);
     const paper = !x.traded && ((x.gate === "SKIP" && i === 2) || nores) ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null;
     const rel = v1 && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
     return { ...BLANK, xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${money((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),

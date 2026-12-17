@@ -207,6 +207,7 @@ body[data-theme="light"] .m1-filters .time-filter-buttons button.active{backgrou
 .tv-stats.tv-stats-counts{margin-bottom:8px}
 .tv-stats.tv-stats-counts article,.tv-stats.tv-stats-pl article{min-width:0}
 .tv-stats.tv-stats-counts small{display:block;font-size:11px;margin-top:4px;color:#9caaa6}
+.table-card.tv-open-list{order:0;margin-bottom:10px}.tv-stats .tv-open-card{cursor:pointer}.tv-stats .tv-open-card:hover,.tv-stats .tv-open-card.active{border-color:rgba(52,211,153,.45)}
 .tv-stats.tv-stats-pl small{display:block;font-size:11px;line-height:1.35;margin-top:5px}
 .tv-stats.tv-stats-pl article.tv-key{border-color:rgba(52,211,153,.45);box-shadow:inset 0 0 0 1px rgba(52,211,153,.12)}
 @media(min-width:1051px){.tv-stats.tv-stats-counts{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.tv-stats.tv-stats-counts article{padding:12px 14px}

@@ -16,6 +16,7 @@ const stampUtc = (iso?: string) => (iso && Number.isFinite(Date.parse(iso)) ? ne
 export default function GoldenDemosPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [openList, setOpenList] = useState(false);    // the Open (running now) card: click for the list of the open trades
   const [strat, setStrat] = useState<number>(-1);              // -1 = all four, else index in PLAYS
   const [demo, setDemo] = useState(false);
   const [sw, setSw] = useState(true);                          // Kaiser DEMO V1 (16 Dec): the 4 new switches B / C / D / E (on by default)
@@ -275,9 +276,20 @@ export default function GoldenDemosPage() {
       <article><span>Breakeven</span><strong>{stR.be}</strong></article>
       <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
       <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
-      <article title="trades taken with the skips on that are open now (no result yet); they join Trades / Win / Loss when they close"><span>Open (running now)</span><strong className={stR.openN ? "positive" : ""}>{stR.openN}</strong>
-        {stR.openN > 0 && <small>{PLAYS.map((p, i) => (stR.openBy[i] ? `${p.replace("Golden ", "")} ${stR.openBy[i]}` : "")).filter(Boolean).join(" · ")}</small>}</article>
+      <article className={`tv-open-card${openList ? " active" : ""}`} role="button" tabIndex={0} aria-expanded={openList} onClick={() => setOpenList(!openList)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenList(!openList); } }}
+        title="trades taken with the skips on that are open now (no result yet); they join Trades / Win / Loss when they close. Click for the list"><span>Open (running now)</span><strong className={stR.openN ? "positive" : ""}>{stR.openN}</strong>
+        {stR.openN > 0 && <small>{PLAYS.map((p, i) => (stR.openBy[i] ? `${p.replace("Golden ", "")} ${stR.openBy[i]}` : "")).filter(Boolean).join(" · ")}</small>}
+        <small>{openList ? "▲ hide the list" : "▼ click for the list"}</small></article>
     </section>}
+    {!demo && openList && (() => {
+      const op = all.filter((r) => r.rl?.inR && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
+      return <section className="table-card tv-open-list">
+        <div className="table-title"><h2>Open trades now ({op.length})</h2><span className="tv-title-right">taken with the skips on, no result yet · follows the time / chart / session / side filters</span></div>
+        <div className="table-wrap"><table className="entries-table"><thead><tr><th>Strategy</th><th>Chart</th><th>Side</th><th>Opened (UTC)</th><th>Opened (PKT)</th><th>Entry</th><th>Stop</th><th>Lot</th><th>Stop type / status</th></tr></thead>
+          <tbody>{op.length === 0 ? <tr><td className="empty" colSpan={9}>No open trade right now.</td></tr> : op.map((r) => <tr key={`${r.play}|${r.tk ?? r.key}|${r.tf}`}>
+            <td><b>{PLAYS[r.play]}</b></td><td>{tfLabel(r.tf)}</td><td className={r.side.toLowerCase() === "buy" ? "positive" : "negative"}>{r.side.toUpperCase()}</td>
+            <td>{utc(r.rl!.t0)}</td><td>{pktText(r.rl!.t0)}</td><td>{r.entry || "—"}</td><td>{r.stop || "—"}</td><td>{lotOf(r).toFixed(2)}</td><td>{r.exit || "open"}</td></tr>)}</tbody></table></div>
+      </section>; })()}
     {!demo && <section className="stats tv-stats tv-stats-pl" aria-label="P/L with the skips on">
       <article><span>Golden Run P/L (skips on, lot used, after cost)</span><strong className={cls(stR.lotCost)}>{stR.n ? usd(stR.lotCost) : "—"}</strong>
         <small>At the lot used (Move score / EMA 50 cell), before cost: {usd(stR.lotUsd)}</small><small>1 lot: {usd(stR.usd)} · after $17 cost {usd(stR.cost)}</small><small>As traded: {usd(stR.rawUsd)} ({stR.rawN})</small></article>

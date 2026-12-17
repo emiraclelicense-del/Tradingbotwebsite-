@@ -334,6 +334,11 @@ export default function GoldenDemosPage() {
       </div></fieldset>
     </section>
 
+    {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
+      <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
+      <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd(stMap.mapLotCost) : "—"}</strong>
+      <span className="tv-hero-sub">{stMap.n} trades · before cost {usd(stMap.mapLot)} · 1 lot {usd(stMap.map)} · Run at the lot used after cost {usd(stMap.runLotCost)}</span>
+    </section>}
     {!demo && <section className="stats tv-stats tv-stats-counts" aria-label="Results with the skips on">
       <article><span>Trades (script with the skips on)</span><strong>{stR.n}</strong></article>
       <article><span>Win</span><strong className="positive">{stR.wins}</strong></article>

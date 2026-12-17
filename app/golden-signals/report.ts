@@ -2,6 +2,7 @@
 // Kaiser's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, type GoldenData, type Row } from "../golden-demos/engine";
+import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS, SECTIONS, TESTS, TEST_LOT, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal } from "./signals";
 
 // Kaiser's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
@@ -30,7 +31,10 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const { signals } = buildSignals(br, lots);
   const inP = (s: { min: number }) => s.min * 60000 >= fromMs && s.min * 60000 < toMs;
   const shown = signals.filter(inP);
-  const period = periodOf(fromMs, Math.min(toMs, Date.now()));
+  // the trading days counted from the first row (an "all time" period starts at 0: counting from 1970 took about 20 s and gave
+  // thousands of empty weekdays)
+  const firstMs = rows.reduce((m, r) => { const t = Date.parse(r.rl?.t0 ?? r.t); return Number.isFinite(t) && t < m ? t : m; }, Infinity);
+  const period = periodOf(Math.max(fromMs, Number.isFinite(firstMs) ? tradingDayStart(tradingDayOf(firstMs)) : fromMs), Math.min(toMs, Date.now()));
   // the lists (Early + Community = the signal hours, as before) and each time section on its own; the Night is data only
   const night = buildSignals(br, lots, true).signals.filter((s) => s.section === "Night" && inP(s));
   const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { EMPTY_GOLDEN, isoT, loadGolden, tfLabel, type GoldenData } from "../golden-demos/engine";
+import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
 import { figures, LISTS, SECTIONS, SECTION_INFO, TESTS, TEST_LOT, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
@@ -38,13 +38,16 @@ export default function GoldenSignalsPage() {
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
     let alive = true;
-    async function load() {
-      const d = await loadGolden(supabase);
+    // the one compressed server snapshot (/api/golden-data) as on Golden Gate Updated; after the TradingView sync, read again
+    // (fresh) only when it brought new rows
+    async function load(fresh = false) {
+      const d = await loadGoldenFast(supabase, fresh);
       if (!alive) return;
       if (d.error) setError(d.error);
       setData(d); setLoading(false);
     }
-    load().then(() => fetch("/api/tv-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
+    load().then(() => fetch("/api/tv-sync", { method: "POST" })).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
     return () => { alive = false; };
   }, []);
 

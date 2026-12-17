@@ -808,6 +808,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const ruleStat = (rows: Row[]) => {
     const pl = (r: Row) => r.rl?.pl ?? 0, w = rows.filter((r) => r.rl?.inR && r.rl.pl != null), raw = rows.filter((r) => r.rl?.raw && r.rl.pl != null);
     return { n: w.length, wins: w.filter((r) => pl(r) > 0.5).length, be: w.filter((r) => Math.abs(pl(r)) <= 0.5).length, losses: w.filter((r) => pl(r) < -0.5).length,
+      // trades taken with the rules that are still open (opened, no result yet), by play
+      ...(() => { const o = rows.filter((r) => r.rl?.inR && r.rl.pl == null); return { openN: o.length, openBy: [0, 1, 2, 3].map((i) => o.filter((r) => r.play === i).length) }; })(),
       usd: sum(w.map(pl)), cost: sum(w.map(pl)) - COST * w.length, notTaken: rows.filter((r) => r.rl && !r.rl.inR).length, missN: rows.filter((r) => r.ms).length,
       // the skips (gate / rules; a miss is not a skip) and their paper results at 1 lot (a skip still running has none yet)
       ...(() => { const k = rows.filter((r) => r.rl && !r.rl.inR && !r.ms), s = k.filter((r) => r.rl!.pl != null); return { skipN: k.length, skipPaperN: s.length, skipPaper: sum(s.map(pl)) }; })(),

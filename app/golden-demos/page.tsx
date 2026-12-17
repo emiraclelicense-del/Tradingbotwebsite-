@@ -275,6 +275,8 @@ export default function GoldenDemosPage() {
       <article><span>Breakeven</span><strong>{stR.be}</strong></article>
       <article><span>Loss</span><strong className="negative">{stR.losses}</strong></article>
       <article><span>Win rate</span><strong>{pct(stR.wins, stR.n)}</strong></article>
+      <article title="trades taken with the skips on that are open now (no result yet); they join Trades / Win / Loss when they close"><span>Open (running now)</span><strong className={stR.openN ? "positive" : ""}>{stR.openN}</strong>
+        {stR.openN > 0 && <small>{PLAYS.map((p, i) => (stR.openBy[i] ? `${p.replace("Golden ", "")} ${stR.openBy[i]}` : "")).filter(Boolean).join(" · ")}</small>}</article>
     </section>}
     {!demo && <section className="stats tv-stats tv-stats-pl" aria-label="P/L with the skips on">
       <article><span>Golden Run P/L (skips on, lot used, after cost)</span><strong className={cls(stR.lotCost)}>{stR.n ? usd(stR.lotCost) : "—"}</strong>

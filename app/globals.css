@@ -206,9 +206,10 @@ body[data-theme="light"] .m1-filters .time-filter-buttons button.active{backgrou
 /* Golden Gate Updated (17 Dec): the summary in two rows - five counts, then the six P/L cards (no lone card on its own line) */
 .tv-stats.tv-stats-counts{margin-bottom:8px}
 .tv-stats.tv-stats-counts article,.tv-stats.tv-stats-pl article{min-width:0}
+.tv-stats.tv-stats-counts small{display:block;font-size:11px;margin-top:4px;color:#9caaa6}
 .tv-stats.tv-stats-pl small{display:block;font-size:11px;line-height:1.35;margin-top:5px}
 .tv-stats.tv-stats-pl article.tv-key{border-color:rgba(52,211,153,.45);box-shadow:inset 0 0 0 1px rgba(52,211,153,.12)}
-@media(min-width:1051px){.tv-stats.tv-stats-counts{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.tv-stats.tv-stats-counts article{padding:12px 14px}
+@media(min-width:1051px){.tv-stats.tv-stats-counts{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.tv-stats.tv-stats-counts article{padding:12px 14px}
 .tv-stats.tv-stats-pl{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.tv-stats.tv-stats-pl article{padding:12px 12px}.tv-stats.tv-stats-pl span{font-size:11.5px;line-height:1.3}.tv-stats.tv-stats-pl strong{font-size:17px;letter-spacing:-.02em}}
 @media(max-width:1050px){.tv-stats.tv-stats-pl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Golden Gate Updated (17 Dec): the main figure (Golden Map at the lot used, after cost) as a big heading above the cards */

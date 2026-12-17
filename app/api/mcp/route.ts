@@ -314,7 +314,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     calculated_at: new Date().toISOString(),
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
-    totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
+    totals: demo ? g.st : { trades: g.stR.n, wins: g.stR.wins, be: g.stR.be, losses: g.stR.losses, open_now: { trades: g.stR.openN, by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, g.stR.openBy[i]])) }, not_traded: g.stR.notTaken, usd: g.stR.usd, after_cost: g.stR.cost, without_rules: { trades: g.stR.rawN, usd: g.stR.rawUsd, after_cost: g.stR.rawCost } },
     by_chart: g.tfTable.rows.map((x) => ({ chart: gTf(x.tf), ...Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(x.cells[k] as unknown as Record<string, unknown>)])) })),
     by_chart_total: Object.fromEntries(g.tfTable.ps.map((p, k) => [GOLDEN_PLAYS[p], cell(g.tfTable.total[k] as unknown as Record<string, unknown>)])),
     rules_basis: "usd = the play's own exit (Run), 1 lot; golden_map_usd = the same rows with the Golden Map result (Run where the row has no Golden Map value), 1 lot",

@@ -141,6 +141,9 @@ const NEW_LIVE_MS = Date.parse(NEW_LIVE), NEW_LIVE_DAY0 = tradingDayStart(tradin
 // A row of that trading day that fired before it is paper only for that switch ("fired before the switch went live")
 export const SWITCH_LIVE: Record<string, string> = { dtp: NEW_LIVE, bba: NEW_LIVE, nyr: NEW_LIVE, a1s: NEW_LIVE, b24: NEW_LIVE };
 export const PRE_LIVE_NOTE = "paper (fired before the switch went live, 18 Dec 07:15 UTC = 12:15 PKT)";
+// the Golden Grid page's switch defaults (the Golden Dashboard uses the same, so its totals add up to the Golden Grid page)
+export const GRID_SW = { v1: true, sw: true, zl: true, c1: false, s1: true, s2: true, s3: true, s4: true, s5a: true, s5b: true, s6a: true, s6b: true, s6c: true, t4r: true,
+  v1s: false, n1: false, q1: false, dtp: true, dtN: 8, gbl: false, dtm: "clear" as const, bba: true, nyr: true, a1s: true, b24: true, d2: false };
 export const preLive = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); return t >= NEW_LIVE_DAY0 && t < NEW_LIVE_MS; };
 export const RULES = ["Rule 1", "Golden Flow", "Golden Flow V1 released", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake", "Release B", "Release C", "Skip D", "Release E", "Held by release", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Tide 4 release", "Double turn pause", "Give-back lock", "Bull→Bear Asia only", "NY first hour release"] as const;
 export type Rule = (typeof RULES)[number];
@@ -1357,7 +1360,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // live = 1-minute candles newer than the stored ones (the page reads them every minute).
   const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
   const closeMin = (r: Row) => { const c = r.times.find(([k]) => k.startsWith("Closed"))?.[1]; const m = Date.parse(c || r.xp?.run?.t || ""); return Number.isFinite(m) ? Math.floor(m / 60000) : Infinity; };
-  const book = (rows: Row[], live: LiveBar[] = []): OpenBook => {
+  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR): OpenBook => {
     const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
     let pm = -1, px: number | null = null;
     if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
@@ -1366,9 +1369,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
     const lots = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
     let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
-    const op = rows.filter((r) => r.rl?.inR && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
+    const op = rows.filter((r) => r.rl && taken(r) && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
     const out = op.map((r): BookRow => {
-      const lot = lotOf(r), e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
+      const lot = lotFn(r), e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
       const m5 = /M5 close/.test(r.stop) || r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)");
       const stopMin = (r.play === 2 || r.play === 3) && m5 && e != null ? e - dir * 10 : stop;
       const t1 = r.xp?.t1?.px ?? null, s0 = Math.floor(Date.parse(r.rl!.t0) / 60000);
@@ -1388,7 +1391,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     if (pm > 0) {
       const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
       const lvAt = new Map(lv.map((b) => [b.m, b.c]));
-      const cs = rows.filter((r) => r.rl?.inR && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotOf(r) }))
+      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r) }))
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
@@ -1590,5 +1593,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
   // Kaiser 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
-  return { calculatedAt: new Date().toISOString(), book, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  // Golden Dashboard: the dot of every H1 candle that closed in (from, to] (e = its close time, ms)
+  const h1Dots = (from: number, to: number) => h1Turns(dtN).st.filter((x) => x.e > from && x.e <= to).map((x) => ({ e: x.e, dot: x.dot }));
+  return { calculatedAt: new Date().toISOString(), book, h1Dots, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

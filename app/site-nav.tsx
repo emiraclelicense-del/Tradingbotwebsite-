@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/", label: "Dashboard" },
+  { href: "/", label: "Golden Dashboard" },
+  { href: "/trade-results", label: "Trade Results" },
   { href: "/trade-history", label: "Trade History" },
   { href: "/tv-history", label: "Touch & Go (All OBs)" },
   // Bounce Back (/bounce-history) and Bounce Schedule (/schedule-history) are hidden from the menu; the pages still work by URL
@@ -12,7 +13,6 @@ const LINKS = [
   { href: "/golden-demos", label: "Golden Grid" },
   { href: "/golden-signals", label: "Golden Signals" },
   { href: "/golden-harvest", label: "Golden Harvest" },
-  { href: "/statistics", label: "Statistics" },
   { href: "/m1-data", label: "M1 Data" },
   { href: "/demo-accounts", label: "Demo Accounts" },
   { href: "/research", label: "Alexior Research" },

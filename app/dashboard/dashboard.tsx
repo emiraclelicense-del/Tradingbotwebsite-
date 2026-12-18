@@ -1,0 +1,155 @@
+"use client";
+// Golden Dashboard (Kaiser 18 Dec design, "Golden Dashboard (today's Statistics page)"): the website's opening page. Every statistic
+// of Golden Grid, Golden Signals and Golden Harvest, one product at a time at its own lots and exit, with the same trades and the
+// same numbers as their own pages. Built one section at a time in the order of the design: A Today first.
+import "./dashboard.css";
+import { useEffect, useMemo, useState } from "react";
+import SiteNav from "../site-nav";
+import { supabase } from "../supabase";
+import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, gridOf, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
+import type { Candle } from "./gold-chart";
+import Today from "./today";
+import { hmP, hmU, tfName } from "./ui";
+
+type Sec = { k: string; label: string; ready: boolean };
+const SECTIONS: Sec[] = [["today", "Today"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
+  .map(([k, label]) => ({ k, label, ready: k === "today" }));
+// the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
+const PHONE: [string, string, string[]][] = [["today", "Today", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
+const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
+const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
+const CANDLE_DAYS = 3;
+
+export default function GoldenDashboard() {
+  // light / dark: the device's own setting first; the sun button switches the whole page and is remembered
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  useEffect(() => { const s = localStorage.getItem("gd-theme"); setTheme(s === "light" || s === "dark" ? s : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); }, []);
+  useEffect(() => { document.body.dataset.theme = theme; }, [theme]);
+  const flipTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-theme", n); return n; });
+  const [present, setPresent] = useState(false);
+  const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
+  useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
+
+  // the Golden data (the server's copy; the newest TradingView rows every 5 minutes)
+  const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    const load = async (fresh: boolean) => { const d = await loadGoldenFast(supabase, fresh); if (alive && !d.error) { setData(d); setLoading(false); } else if (alive) setLoading(false); };
+    const sync = () => fetch("/api/tv-sync", { method: "POST" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j: { trades?: number } | null) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
+    load(false).then(sync);
+    const id = setInterval(() => { if (document.visibilityState === "visible") sync(); }, 5 * 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [readAt, setReadAt] = useState(0);
+  useEffect(() => {
+    let alive = true, last = "";
+    const read = async () => {
+      const from = last || new Date(Date.now() - CANDLE_DAYS * 86400000).toISOString(), out: Candle[] = [];
+      for (let k = 0; k < 8; k++) {
+        const { data: rows, error } = await supabase.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
+        if (error || !rows) return;
+        for (const x of rows as { t: string; o: number; h: number; l: number; c: number }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c) });
+        if (rows.length < 1000) break;
+      }
+      if (!alive) return;
+      if (out.length) last = new Date(out[out.length - 1].m * 60000).toISOString();
+      setCandles((cur) => { if (!cur.length) return out; const m0 = out[0]?.m ?? Infinity; return [...cur.filter((c) => c.m < m0), ...out].filter((c) => c.m >= Math.floor((Date.now() - CANDLE_DAYS * 86400000) / 60000)); });
+      setReadAt(Date.now());
+    };
+    read(); const id = setInterval(() => { if (document.visibilityState === "visible") read(); }, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
+  const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [days, setDays] = useState<DayMode>("today");
+  const [more, setMore] = useState(false);
+  const [dFrom, setDFrom] = useState("2026-10-26");
+  const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [utc, setUtc] = useState(false);
+  const [sec, setSec] = useState("today");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [isPhone, setIsPhone] = useState(false);
+  useEffect(() => { const q = window.matchMedia("(max-width: 640px)"), h = () => setIsPhone(q.matches); h(); q.addEventListener("change", h); return () => q.removeEventListener("change", h); }, []);
+
+  // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
+  const grid = useMemo(() => gridOf(data, loading), [data, loading]);
+  const [extra, setExtra] = useState<Partial<Record<Product, Prod>>>({});
+  useEffect(() => {
+    if (loading) return;
+    const id = setTimeout(() => setExtra({ signals: productOf("signals", data, grid, false), harvest: productOf("harvest", data, grid, false) }), 30);
+    return () => clearTimeout(id);
+  }, [data, grid, loading]);
+  const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
+  const d0 = todayStart(readAt || Date.now());
+  const live: LiveBar[] = useMemo(() => candles.filter((c) => c.m * 60000 >= d0).map((c) => ({ m: c.m, h: c.h, l: c.l, c: c.c })), [candles, d0]);
+  const dots = useMemo(() => (loading ? [] : grid.h1Dots(d0 - CANDLE_DAYS * 86400000, Date.now() + 3600000)), [grid, d0, loading]);
+
+  const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
+  const productName = PRODUCTS.find((p) => p[0] === f.product)![1];
+  const phoneOf = PHONE.find((p) => p[2].includes(sec))?.[0] ?? "today";
+  const toggleTf = (v: string) => set("tf", f.tf.includes(v) ? f.tf.filter((x) => x !== v) : [...f.tf, v]);
+  const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
+
+  const box = (label: string, value: string, body: React.ReactNode) => <details className="gd-box"><summary><span className="gd-box-l">{label}</span><span className="gd-box-v">{value}</span><i aria-hidden>▾</i></summary><div className="gd-box-body">{body}</div></details>;
+  const opt = <T,>(cur: T, v: T, label: string, on: (v: T) => void) => <button key={label} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => on(v)}>{label}</button>;
+
+  return <main className={`gd ${theme === "light" ? "light-theme" : "dark-theme"} ${present ? "gd-present" : ""}`} data-gd={theme}>
+    {!present && <SiteNav />}
+    <section className="gd-top">
+      <div className="gd-title-row">
+        <h1>Golden Dashboard</h1>
+        <div className="gd-actions">
+          <button type="button" className="gd-icon" onClick={flipTheme} aria-label={theme === "dark" ? "Light view" : "Dark view"} title={theme === "dark" ? "Light view" : "Dark view"}>{theme === "dark" ? "☀" : "☾"}</button>
+          <button type="button" className="gd-icon gd-pres-btn" onClick={togglePresent} aria-pressed={present} aria-label={present ? "Exit presentation" : "Presentation view"} title={present ? "Exit presentation" : "Presentation view"}><span className="gd-long">{present ? "Exit presentation" : "Presentation"}</span><span className="gd-short" aria-hidden>⛶</span></button>
+        </div>
+      </div>
+      <p className="gd-tags">
+        <span>{f.oneLot ? "1 lot" : "lot used"}</span><span>{EXITS.find((e) => e[0] === f.exit)![1]}</span><span>{f.cost ? "after cost" : "before cost"}</span>
+        <button type="button" className="gd-tag-btn" onClick={() => setUtc(!utc)} aria-pressed={utc} title="Times in PKT (UTC + 5); click to show UTC beside them">{utc ? "PKT + UTC" : "PKT"}</button>
+        <span>{readAt ? `updated ${hmP(readAt)} PKT${utc ? ` · ${hmU(readAt)} UTC` : ""}` : "loading…"}</span>
+      </p>
+      {!present && <>
+        <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
+        <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.slice(0, 4).some((p) => p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { setDays(v); setMore(false); } }}>{l}</button>)}</div>
+        {more && <div className="gd-period-more">{PERIOD_MORE.map(([v, l]) => opt(days, v, l, setDays))}
+          {days === "custom" && <span className="gd-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}</div>}
+        <button type="button" className="gd-filters-btn" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>Filters{nSet ? ` · ${nSet} set` : ""} {filtersOpen ? "▴" : "▾"}</button>
+        <div className={`gd-boxes ${filtersOpen ? "open" : ""}`}>
+          {box("Play", f.play < 0 ? "All" : SHORT[f.play], <>{opt(f.play, -1, "All", (v) => set("play", v))}{SHORT.map((s, i) => opt(f.play, i, s, (v) => set("play", v)))}</>)}
+          {box("Charts", f.tf.length ? f.tf.map(tfName).join(", ") : "All", <><button type="button" className={f.tf.length === 0 ? "on" : ""} onClick={() => set("tf", [])}>All</button>{ALL_TFS.map((v) => <button key={v} type="button" className={f.tf.includes(v) ? "on" : ""} aria-pressed={f.tf.includes(v)} onClick={() => toggleTf(v)}>{tfName(v)}</button>)}</>)}
+          {box("Side", f.side === "all" ? "All" : f.side === "buy" ? "Buy" : "Sell", <>{(["all", "buy", "sell"] as const).map((v) => opt<Filters["side"]>(f.side, v, v === "all" ? "All" : v === "buy" ? "Buy" : "Sell", (x) => set("side", x)))}</>)}
+          {box("Session", sessionName, <>{opt<Filters["session"]>(f.session, "all", "All", (v) => set("session", v))}{(["asian", "london", "newyork"] as const).map((s) => opt<Filters["session"]>(f.session, s, SESSION_LABELS[s], (v) => set("session", v)))}
+            <small className="gd-box-note">Parts of the day (PKT)</small>{PARTS.map(([k, l, a, b]) => opt<Filters["session"]>(f.session, k, `${l} ${String(a).padStart(2, "0")}:00-${String(b - 1).padStart(2, "0")}:59`, (v) => set("session", v)))}</>)}
+          {box("Dot", f.dot || "Any", <>{opt(f.dot, "", "Any", (v) => set("dot", v))}{DOTS.map((d) => opt(f.dot, d, d, (v) => set("dot", v)))}</>)}
+          {box("Exit", EXITS.find((e) => e[0] === f.exit)![1], <>{EXITS.map(([k, l]) => opt(f.exit, k, l, (v) => set("exit", v)))}</>)}
+          {box("Trades", WHICH.find((w) => w[0] === f.which)![1], <>{WHICH.map(([k, l]) => opt(f.which, k, l, (v) => set("which", v)))}</>)}
+          {box("Lot · cost", `${f.oneLot ? "1 lot" : "Lot used"} · cost ${f.cost ? "on" : "off"}`, <>{opt(f.oneLot, false, "Lot used", (v) => set("oneLot", v))}{opt(f.oneLot, true, "1 lot", (v) => set("oneLot", v))}<small className="gd-box-note">Cost ($17 a lot)</small>{opt(f.cost, true, "On", (v) => set("cost", v))}{opt(f.cost, false, "Off", (v) => set("cost", v))}</>)}
+        </div>
+      </>}
+    </section>
+    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => setSec(s.k)}>{s.label}{s.ready ? "" : <small> soon</small>}</button>)}</nav>}
+
+    <div className="gd-body">
+      {(() => { const list = SECTIONS.filter((s) => (isPhone ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));
+        return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
+          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : null}</h2>
+          {s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
+            : <p className="gd-empty gd-soon">This section comes next, in the order of Kaiser&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
+        </section>); })()}
+      {!present && <details className="gd-glossary"><summary>How to read this page</summary><dl>
+        <dt>Lot used</dt><dd>The lot each trade had on its product (Golden Grid: its own lot with the lot switches; Golden Signals: the tier lot; Golden Harvest: 0.05 x its factor, a signal at its signal lot). &quot;1 lot&quot; shows every trade at one lot.</dd>
+        <dt>Golden Map</dt><dd>The exit the Golden Map chose for each trade (Run, Strike, Split or Guard); the default exit of every figure.</dd>
+        <dt>After cost</dt><dd>Spread and fees, $17 a lot round trip, taken off every trade.</dd>
+        <dt>Dot</dt><dd>The market condition of the last H1 candle closed before the entry: Bull, Bear or Range (ADX under 20), or an arrow (X→Y) when it changed in the 6 candles before.</dd>
+        <dt>Profit factor</dt><dd>Dollars won ÷ dollars lost.</dd>
+        <dt>Luck test</dt><dd>Used only in Combinations: how far a group earns above the other trades of the same days, counted by day, against a bar that rises with the number of groups scored.</dd>
+      </dl></details>}
+    </div>
+    {!present && <nav className="gd-bottom" aria-label="Pages">{PHONE.map(([k, l, ks]) => <button key={k} type="button" className={phoneOf === k ? "on" : ""} onClick={() => { setSec(ks[0]); window.scrollTo({ top: 0 }); }}>{l}</button>)}</nav>}
+  </main>;
+}

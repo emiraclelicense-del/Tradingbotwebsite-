@@ -186,6 +186,8 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-table .news-high .news-title{font-weight:800;color:#ffffff}
 .news-table .news-note{display:block;margin-top:5px;color:#a9bab5;font-size:12.5px;line-height:1.4;font-weight:400}
 .news-table .news-actual b{color:#ffffff;font-size:15px;font-weight:800}
+.news-table .news-pending{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(242,166,59,.16);color:#f2a63b;font-size:12px;font-weight:700;letter-spacing:.02em}
+.news-table .news-checking{color:#9aa4b2;font-size:12px;font-style:italic}
 .news-table td:nth-child(7),.news-table td:nth-child(8){color:#d4e0dc;font-weight:600}
 .news-table .news-past td{background:transparent}
 .news-table .news-when{white-space:nowrap;font-size:12.5px}

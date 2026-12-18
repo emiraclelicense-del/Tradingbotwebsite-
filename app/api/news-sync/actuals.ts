@@ -1,20 +1,31 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { BACKUP_AFTER_MS, RETRY_MS, pairOf, wantsFigure } from "../../news/status";
 
 // The actual figure of the News rows (ForexFactory's weekly feed has none): read from the FXStreet economic calendar and
-// written into the rows of the last 3 weeks whose actual is still empty. A row is filled only when the match is sure:
+// written into the rows whose actual is still empty. A row is filled only when the match is sure:
 // - same currency (for EUR also the same country: "German ..." = Germany, no country word = the euro area), released
 //   within 10 minutes of each other;
-// - the previous figure and / or the forecast is the same number on both sides (to the row's own decimals; FXStreet's
-//   revised previous counts too), so another scale (M / B) is never taken; a candidate with both ahead of one with one;
+// - a title in the pair table (app/news/status.ts, Kaiser 18 Dec: "Revised UoM Consumer Sentiment" = FXStreet's "Michigan
+//   Consumer Sentiment Index") takes the one release of the paired name (one value, else left empty);
+// - any other title: the previous figure and / or the forecast is the same number on both sides (to the row's own decimals;
+//   the revised previous counts too), so another scale (M / B) is never taken; a candidate with both ahead of one with one;
 // - a "Core" row only takes a "core" / "ex ..." release and a plain row never does ("Core PPI m/m" next to "PPI m/m");
 // - the closest name, with no other candidate as close, and no near-named candidate that agrees on a figure the chosen
 //   one does not (one agrees on the previous, another on the forecast: left empty).
 // Rate votes ("5-0-4") are put together from the three vote counts, in the order the row's previous / forecast give.
+// Backup (Kaiser 18 Dec): a row still empty 10 minutes after its release is looked up the same way in the FXEmpire calendar.
+// When: every minute for 30 minutes after each release (actualsTick: called by the M1 feed, which posts every minute, and by
+// the News page), and the last 3 weeks after each read of the weekly feed (fillActuals). Still empty after 30 minutes =
+// "pending" on the page and in the connector (app/news/status.ts).
 // An actual already there (filled by hand, by an import or by an earlier run) is never changed. Speeches, statements
-// and rows without a previous or forecast figure are left for the admin.
+// and rows without a figure are left for the admin.
 
 const API = "https://calendar-api.fxstreet.com/en/api/v1/eventDates";
-const BACK_MS = 21 * 86400000, NEAR_S = 10 * 60, MIN_SCORE = 0.4;
+const BACK_MS = 21 * 86400000, BACKUP_BACK_MS = 7 * 86400000, NEAR_S = 10 * 60, MIN_SCORE = 0.4;
+// FXEmpire names its releases its own way ("Inflation Rate YoY" for CPI): its names must be closer, and a price index only
+// takes the same kind of index (CPI never takes a PPI release)
+const MIN_SCORE_FXE = 0.6;
+const kind = (s: string) => (/\bppi\b|producer|output|input/i.test(s) ? "ppi" : /\bcpi\b|consumer price|inflation rate|\bhicp\b/i.test(s) ? "cpi" : "");
 export type Fx = { dateUtc: string; currencyCode: string; countryCode?: string; name: string; actual: number | null; previous: number | null;
   revised: number | null; consensus: number | null; unit: string | null };
 export type NewsRow = { id: string; title: string; country: string; at: string; forecast: string | null; previous: string | null };
@@ -53,27 +64,78 @@ function styled(v: number, like: string) {
   return `${m[1]}${v.toFixed(m[2]?.length ?? 0)}${m[3]}`;
 }
 
-export async function fillActuals(db: SupabaseClient, nowMs = Date.now()) {
-  const fromIso = new Date(nowMs - BACK_MS).toISOString(), nowIso = new Date(nowMs).toISOString();
+const UA = "Mozilla/5.0 (news calendar)";
+async function fxStreet(fromMs: number, toMs: number): Promise<Fx[]> {
+  const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+  const res = await fetch(`${API}/${iso(fromMs)}/${iso(toMs)}`, {
+    headers: { "user-agent": UA, accept: "application/json", origin: "https://www.fxstreet.com", referer: "https://www.fxstreet.com/" }, cache: "no-store" });
+  if (!res.ok) throw new Error(`FXStreet answered ${res.status}`);
+  const fx = (await res.json()) as Fx[];
+  if (!Array.isArray(fx)) throw new Error("FXStreet: not a list");
+  return fx;
+}
+
+// the backup: FXEmpire's calendar (country names; EUR rows: the euro area and its four big countries)
+const FXE = "https://www.fxempire.com/api/v1/en/economic-calendar";
+const FXE_LAND: Record<string, [string, string][]> = { USD: [["united-states", ""]], GBP: [["united-kingdom", ""]], JPY: [["japan", ""]], CAD: [["canada", ""]],
+  AUD: [["australia", ""]], NZD: [["new-zealand", ""]], CNY: [["china", ""]], CHF: [["switzerland", ""]],
+  EUR: [["euro-area", "EMU"], ["germany", "DE"], ["france", "FR"], ["italy", "IT"], ["spain", "ES"]] };
+type FxeEvent = { date?: string; name?: string; country?: string; actual?: string | null; forecast?: string | null; previous?: string | null; revised?: string | null };
+const fxeNum = (s: string | null | undefined) => { const m = /-?\d+(?:\.\d+)?/.exec(String(s ?? "").replace(/[,\s]/g, "")); return m ? Number(m[0]) : null; };
+async function fxEmpire(fromMs: number, toMs: number, curs: string[]): Promise<Fx[]> {
+  const land = new Map<string, [string, string]>();
+  for (const c of curs) for (const [name, code] of FXE_LAND[c] ?? []) land.set(name, [c, code]);
+  if (!land.size) return [];
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10), out: Fx[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const q = new URLSearchParams({ dateFrom: day(fromMs), dateTo: day(toMs), timezone: "UTC", country: [...land.keys()].join(","), page: String(page) });
+    const res = await fetch(`${FXE}?${q}`, { headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36", accept: "application/json" }, cache: "no-store" });
+    if (!res.ok) throw new Error(`FXEmpire answered ${res.status}`);
+    const j = (await res.json()) as { calendar?: { events?: FxeEvent[] }[]; last?: boolean };
+    if (!Array.isArray(j.calendar)) throw new Error("FXEmpire: no calendar");
+    for (const d of j.calendar) for (const e of d.events ?? []) {
+      const l = land.get(String(e.country)), t = Date.parse(String(e.date));
+      if (!l || !e.name || !Number.isFinite(t)) continue;
+      out.push({ dateUtc: new Date(t).toISOString(), currencyCode: l[0], countryCode: l[1] || undefined, name: e.name, actual: fxeNum(e.actual),
+        previous: fxeNum(e.previous), revised: fxeNum(e.revised), consensus: fxeNum(e.forecast), unit: null });
+    }
+    if (j.last !== false) break;
+  }
+  return out;
+}
+
+type Need = NewsRow & { actual: string | null; impact: string | null };
+// fill the empty rows released between nowMs - backMs and nowMs: FXStreet first, then FXEmpire for the rows still empty
+// 10 minutes after their release (only those of the last backupMs)
+export async function fillActuals(db: SupabaseClient, nowMs = Date.now(), backMs = BACK_MS, backupMs = BACKUP_BACK_MS) {
+  const fromIso = new Date(nowMs - backMs).toISOString(), nowIso = new Date(nowMs).toISOString();
   const got = await db.from("news_events").select("id,title,country,at,forecast,previous,actual,impact")
     .gte("at", fromIso).lte("at", nowIso).neq("impact", "Holiday").limit(5000);
   if (got.error) return { ok: false, error: got.error.message };
-  const need = ((got.data ?? []) as (NewsRow & { actual: string | null })[]).filter((r) => !r.actual && (num(r.previous) || num(r.forecast)));
+  const need = ((got.data ?? []) as Need[]).filter((r) => !String(r.actual ?? "").trim() && wantsFigure(r));
   if (!need.length) return { ok: true, filled: 0, open: 0 };
-  const a = need.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity) - 86400000;
-  const res = await fetch(`${API}/${new Date(a).toISOString().slice(0, 19)}Z/${nowIso.slice(0, 19)}Z`, {
-    headers: { "user-agent": "Mozilla/5.0 (news calendar)", accept: "application/json", origin: "https://www.fxstreet.com", referer: "https://www.fxstreet.com/" }, cache: "no-store" });
-  if (!res.ok) return { ok: false, error: `actual figures source answered ${res.status}` };
-  const fx = (await res.json()) as Fx[];
-  if (!Array.isArray(fx)) return { ok: false, error: "actual figures source: not a list" };
-  let filled = 0;
-  for (const f of matchActuals(need, fx)) {
-    const up = await db.from("news_events").update({ actual: f.actual }).eq("id", f.id).or("actual.is.null,actual.eq.");
-    if (up.error) return { ok: false, error: up.error.message, filled };
-    filled++;
+  const done = new Set<string>(), by = { fxstreet: 0, fxempire: 0 }, errors: string[] = [];
+  const write = async (list: ReturnType<typeof matchActuals>, src: keyof typeof by) => {
+    for (const f of list) {
+      if (done.has(f.id)) continue;
+      const up = await db.from("news_events").update({ actual: f.actual }).eq("id", f.id).or("actual.is.null,actual.eq.");
+      if (up.error) { errors.push(up.error.message); continue; }
+      done.add(f.id); by[src]++;
+    }
+  };
+  const first = need.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
+  try { await write(matchActuals(need, await fxStreet(first - 86400000, nowMs), "fxstreet"), "fxstreet"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
+  const late = need.filter((r) => !done.has(r.id) && nowMs - Date.parse(r.at) >= BACKUP_AFTER_MS && nowMs - Date.parse(r.at) <= backupMs);
+  if (late.length) {
+    const f0 = late.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
+    try { await write(matchActuals(late, await fxEmpire(f0, nowMs, [...new Set(late.map((r) => r.country))]), "fxempire"), "fxempire"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
   }
-  return { ok: true, filled, open: need.length - filled };
+  const filled = by.fxstreet + by.fxempire;
+  return { ok: errors.length === 0, filled, by, open: need.length - filled, ...(errors.length ? { error: errors.join("; ") } : {}) };
 }
+
+// every minute: the rows released in the last 30 minutes that are still empty (nothing is read when there are none)
+export const actualsTick = (db: SupabaseClient, nowMs = Date.now()) => fillActuals(db, nowMs, RETRY_MS + 60000, RETRY_MS + 60000);
 
 // "MPC Official Bank Rate Votes" 9-0-0 / 5-0-4 -> the hike / cut / unchanged counts in the order that gives those figures
 function votes(r: NewsRow, c: Fx[]) {
@@ -91,16 +153,22 @@ function votes(r: NewsRow, c: Fx[]) {
   return got.size === 1 ? { actual: [...got][0], name: "BoE MPC votes (hike / cut / unchanged)" } : null;
 }
 
-export function matchActuals(rows: NewsRow[], fx: Fx[]) {
+export function matchActuals(rows: NewsRow[], fx: Fx[], src: "fxstreet" | "fxempire" = "fxstreet") {
   const out: { id: string; actual: string; name: string }[] = [];
   for (const r of rows) {
     const t = Date.parse(r.at) / 1000, prev = num(r.previous), fc = num(r.forecast);
     const land = r.country === "EUR" ? (EU_LAND[r.title.split(" ")[0].toLowerCase()] ?? "EMU") : null;
     const there = fx.filter((x) => x.currencyCode === r.country && Math.abs(Date.parse(x.dateUtc) / 1000 - t) <= NEAR_S && (!land || !x.countryCode || x.countryCode === land));
+    const pair = pairOf(r.title, r.country);
+    if (pair) {   // a paired title: the one release of the paired name (one value, else left empty)
+      const re = src === "fxempire" ? pair.fxempire : pair.fxstreet, c = there.filter((x) => x.actual != null && re.test(x.name.trim()));
+      if (c.length && new Set(c.map((x) => x.actual)).size === 1) out.push({ id: r.id, actual: styled(c[0].actual!, r.previous || r.forecast || ""), name: c[0].name });
+      continue;
+    }
     if (/\bvotes?\b/i.test(r.title)) { const v = votes(r, there); if (v) out.push({ id: r.id, ...v }); continue; }
     const c = there.filter((x) => x.actual != null && isCore(r.title) === isCore(x.name))
       .map((x) => ({ x, p: near(x.previous, prev) || near(x.revised, prev), f: near(x.consensus, fc), s: score(r.title, x.name) }))
-      .filter((o) => (o.p || o.f) && o.s >= MIN_SCORE)
+      .filter((o) => (o.p || o.f) && o.s >= (src === "fxempire" ? MIN_SCORE_FXE : MIN_SCORE) && (src !== "fxempire" || kind(r.title) === kind(o.x.name)))
       .sort((u, w) => (+w.p + +w.f) - (+u.p + +u.f) || w.s - u.s);
     if (!c.length) continue;
     const b = c[0], lv = +b.p + +b.f;

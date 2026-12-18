@@ -1,5 +1,6 @@
 "use client";
 
+import { actualStatus } from "./status";
 import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
@@ -127,6 +128,9 @@ export default function NewsPage() {
     load().then(() => fetch("/api/news-sync", { method: "POST" })).catch(() => undefined).then(() => (alive ? load() : undefined));
     return () => { alive = false; };
   }, [reload]);
+  // a release in its first 30 minutes ("checking"): ask the server to look for it and read the rows again, every minute
+  const checking = useMemo(() => events.some((e) => actualStatus(e, now) === "checking"), [events, now]);
+  useEffect(() => { if (checking) fetch("/api/news-sync", { method: "POST" }).catch(() => undefined).then(() => setReload((x) => x + 1)); }, [now, checking]);
 
   const thisWeek = weekStartOf(now), nextWeek = addDays(thisWeek, 7);
   const shown = useMemo(() => {
@@ -283,11 +287,13 @@ export default function NewsPage() {
               return <tr key={e.id} className={`${past ? "news-past" : ""}${e.impact === "High" ? " news-high" : ""}`}><td><b>{timeOf(zone, e.at)}</b></td><td>{timeOf(zone === "ny" ? "pkt" : "ny", e.at)}</td>
                 <td><b>{e.country.toUpperCase() === "ALL" ? "Global" : e.country}</b></td><td><span className={`pill ${tone(e.impact)}`}>{e.impact || "—"}</span></td>
                 <td className="news-event"><span className="news-title">{key && <span className="news-key" title="Key release for gold">★ </span>}{e.title}{e.source === "manual" && <span className="news-manual">added by hand</span>}</span>{e.note && <span className="news-note">{e.note}</span>}</td>
-                <td className="news-actual"><b>{e.actual || "—"}</b></td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
+                <td className="news-actual">{(() => { const st = actualStatus(e, now);
+                  return st === "pending" ? <span className="news-pending" title="Released 30 minutes ago or more and still not found in the calendars: missing, not zero">pending</span>
+                    : st === "checking" ? <span className="news-checking" title="Looked for every minute for 30 minutes after the release">checking…</span> : <b>{e.actual || "—"}</b>; })()}</td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
                 <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>
                 {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>
-      <p className="news-source">Source: ForexFactory economic calendar (weekly feed) and the news added by hand; actual figures from the FXStreet calendar (filled by themselves when the release is surely the same one; speeches, statements and unsure ones by hand) and from imported calendar files. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
+      <p className="news-source">Source: ForexFactory economic calendar (weekly feed) and the news added by hand; actual figures from the FXStreet calendar, with the FXEmpire calendar as the backup (looked for every minute for 30 minutes after each release, filled by themselves when the release is surely the same one; "pending" = still missing after 30 minutes; speeches, statements and unsure ones by hand) and from imported calendar files. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
     </section>
   </main>;
 }

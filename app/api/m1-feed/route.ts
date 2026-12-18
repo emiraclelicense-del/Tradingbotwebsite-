@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
+import { actualsTick } from "../news-sync/actuals";
 
 // TradingView M1 Feed script -> m1_candles (raw 1-minute candles, M1 Data page).
 // The alert webhook posts {"src":"m1","token":"...","symbol":"XAUUSD","c":"<open unix s>,<o>,<h>,<l>,<c>,<v>;..."}
@@ -12,6 +14,8 @@ import { timingSafeEqual } from "node:crypto";
 // "yahoo" = Yahoo Finance 1-minute history (backfill_yahoo.py, 16 Dec: the cash VIX, same prices as TradingView's VIX).
 // "vix-rebuilt" = cash VIX minutes rebuilt where no real 1-minute history is free (1 Sep - about 17 Nov): the minute moves of
 // the Dukascopy VIX CFD (VIXCFD), set to the level of the real cash VIX 5-minute (from 19 Oct) or 1-hour bars (backfill_yahoo.py).
+// News (Kaiser 18 Dec): each live gold candle also starts, after the answer is sent, the minute check of the News actuals
+// (the releases of the last 30 minutes still empty; nothing is read when there are none). It never changes the answer.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,5 +69,6 @@ export async function POST(request: Request) {
   // the live feed refreshes a candle; a back-fill only adds the minutes not stored yet
   const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
   if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (source === "tv" && symbol === "XAUUSD") after(() => actualsTick(db).then(() => undefined, () => undefined));
   return Response.json({ ok: true, stored: rows.length });
 }

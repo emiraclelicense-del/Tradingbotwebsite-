@@ -29,6 +29,8 @@ const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].r
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("exit")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : r.details.some((d) => d.startsWith("Exit time = the row's closed time")) ? "the row's closed time (chart candle; the script did not send the minute)" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
 import { DASH_TOOL, dashboardTool, liveToday } from "./dashboard";
+import { actualStatus } from "../../news/status";
+const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/planner";
 import { joinCandles, tfMinutes, TFS, type Tf } from "../../m1-data/candles";
@@ -221,7 +223,7 @@ const TOOLS = [
   },
   {
     name: "news",
-    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself from the FXStreet calendar when the match is sure, else by hand), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself when the match is sure: FXStreet calendar, FXEmpire as the backup after 10 minutes, looked for every minute for 30 minutes after each release; else by hand), actual_status (filled / upcoming / checking = first 30 minutes / pending = still missing after 30 minutes, not zero / no_figure = statement, speech or holiday), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -636,7 +638,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       return q.order("at", { ascending: true }).order("id", { ascending: true });
     };
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
-    return { count: rows.length, ...note(more), events: rows };
+    const nowMs = Date.now(), events = (rows as unknown as Record<string, string | null>[]).map((r) => ({ ...r,
+      actual_status: actualStatus({ title: String(r.title ?? ""), country: String(r.country ?? ""), impact: r.impact, at: String(r.at ?? ""), previous: r.previous, forecast: r.forecast, actual: r.actual }, nowMs) }));
+    const pending = events.filter((e) => e.actual_status === "pending").length;
+    return { count: events.length, ...note(more), actual_status_meaning: ACTUAL_STATUS_NOTE, ...(pending ? { pending } : {}), events };
   }
   if (name === "golden_harvest") {
     const data = await loadGolden(pub);

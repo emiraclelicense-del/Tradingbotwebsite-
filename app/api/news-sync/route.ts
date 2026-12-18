@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { fillActuals } from "./actuals";
+import { actualsTick, fillActuals } from "./actuals";
 
 // News (/news): copies the economic calendar of the current week (ForexFactory's public weekly feed) into news_events.
 // The feed only holds the current week (Sunday - Saturday, New York) - every week is kept here, so older weeks stay
 // and the next week appears once the feed moves to it (Sunday). Called by the News page on load and once a day by the
 // Vercel cron. News added by hand on the page (source "manual") and the actual / note filled in are never touched.
-// After each read, the empty actual figures of the last 3 weeks are filled from the FXStreet calendar (see actuals.ts).
-// At most one feed read per 30 minutes (the feed blocks callers that ask too often).
+// After each read, the empty actual figures of the last 3 weeks are filled from the FXStreet calendar, with FXEmpire as the
+// backup (see actuals.ts). At most one feed read per 30 minutes (the feed blocks callers that ask too often); between reads a
+// call still looks for the actuals of the releases of the last 30 minutes (the M1 feed does that every minute too).
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +31,11 @@ async function sync() {
   const last = await db.from("news_events").select("fetched_at").order("fetched_at", { ascending: false }).limit(1);
   if (last.error) return { ok: false, error: last.error.message };
   const lastMs = last.data?.[0] ? Date.parse(last.data[0].fetched_at) : 0;
-  if (Date.now() - lastMs < EVERY_MS) return { ok: true, skipped: "read less than 30 minutes ago" };
+  if (Date.now() - lastMs < EVERY_MS) {
+    let actuals: Awaited<ReturnType<typeof actualsTick>>;
+    try { actuals = await actualsTick(db); } catch (e) { actuals = { ok: false, error: String(e instanceof Error ? e.message : e) }; }
+    return { ok: true, skipped: "read less than 30 minutes ago", actuals };
+  }
 
   const res = await fetch(FEED, { headers: { "user-agent": "Mozilla/5.0 (news calendar)" }, cache: "no-store" });
   if (!res.ok) return { ok: false, error: `calendar feed answered ${res.status}` };

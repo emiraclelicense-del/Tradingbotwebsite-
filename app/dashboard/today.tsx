@@ -1,27 +1,21 @@
 "use client";
 // Golden Dashboard, section A "Today, live" (Kaiser 18 Dec design): the first thing on the page, read again every minute.
 import { useMemo, useState } from "react";
-import { COST, type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { todayData, todayTiles, type Day } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
-import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, closedOf, openOf, type CT, type Filters, type Prod, type Product } from "./model";
+import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
 import { Card, CsvButton, Tile, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
 
-type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 export default function Today({ f, prods, live, candles, dots, utc, d0, loading }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean }) {
-  // each product today: closed since the start of the trading day (by exit time) and the open book now, at its own lots
-  const days = useMemo(() => {
-    const out: Partial<Record<Product, Day>> = {};
-    for (const [k] of PRODUCTS) { const p = prods[k]; if (!p) continue;
-      const closed = closedOf(p, f, d0, Infinity), bk = openOf(p, f, live), usd = closed.reduce((a, t) => a + t.v, 0);
-      out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd }; }
-    return out;
-  }, [prods, f, live, d0]);
+  // each product today (the same figures as the connector's golden_dashboard tool)
+  const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product];
   if (!D) return <p className="gd-empty">{loading ? "Loading today's trades…" : "No data."}</p>;
   const bk = D.bk, back = (l: number) => D.adj * l;   // cost off: the book is after cost, the $17 a lot is added back
-  const open = bk.pl.t + back(bk.lots.t), stops = bk.riskMin.t + back(bk.lots.t), tgt = bk.tgt.t + back(bk.lots.t);
+  const { open, stops, tgt, rowStops } = todayTiles(D);
   const p = prods[f.product]!;
 
   return <div className="gd-sec">
@@ -30,7 +24,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
       <Tile label="Open now" value={<span className={tone(open)}>{bk.n ? sg0(open) : "—"}</span>} note={`${bk.n} open · ${lots(bk.lots.t)} lots`} tip={bk.pxT ? `at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : "no price yet"} />
       <Tile label="If closed now" value={<span className={tone(D.usd + open)}>{sg0(D.usd + open)}</span>} note="closed + open" />
       <Tile label="At the stops" value={<span className={tone(stops)}>{bk.n ? usd0(stops) : "—"}</span>} note={bk.m5n ? "at least; can be more" : "if every open trade hits its stop"}
-        tip={`The loss if every open trade hits its stop. ${bk.m5n} of the open trades have a stop that acts on an M5 close (Bounce / Break M1-M6, Rebound / Reclaim M1-M6 at $10), so they can end beyond it: at least ${usd0(stops)}. At the row stops: ${usd0(bk.risk.t + back(bk.lots.t))}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
+        tip={`The loss if every open trade hits its stop. ${bk.m5n} of the open trades have a stop that acts on an M5 close (Bounce / Break M1-M6, Rebound / Reclaim M1-M6 at $10), so they can end beyond it: at least ${usd0(stops)}. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
     </div>
 
     <div className="gd-cards-3">

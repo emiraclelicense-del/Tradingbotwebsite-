@@ -1,6 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
@@ -29,7 +28,7 @@ const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].r
 // Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("exit")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : r.details.some((d) => d.startsWith("Exit time = the row's closed time")) ? "the row's closed time (chart candle; the script did not send the minute)" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
-import { basisOf, pairName, statsOf, type Cell as StatCell, type Exit as StatExit, type Which as StatWhich } from "../../statistics/stats";
+import { DASH_TOOL, dashboardTool, liveToday } from "./dashboard";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/planner";
 import { joinCandles, tfMinutes, TFS, type Tf } from "../../m1-data/candles";
@@ -75,6 +74,7 @@ const lim = (v: unknown, def: number, max: number) => {
 };
 
 const TOOLS = [
+  DASH_TOOL,
   {
     name: "demo_accounts",
     description: "Demo Accounts page (Kaiser 16 Dec, 7 MT5 demo accounts): the kill switch state (one switch for all accounts) and every account-protection guard the EAs reported (missing stop loss, stop kept, lot capped by the 3% cap, max lots, daily / equity stop, kill switch, new trade refused). Times UTC, newest first.",
@@ -133,7 +133,7 @@ const TOOLS = [
   },
   {
     name: "trade_results",
-    description: "Daily trade results entered on the site's home page (table trade_results). Newest first.",
+    description: "Trade Results page (/trade-results): the daily trade results entered by hand (table trade_results). Newest first.",
     inputSchema: {
       type: "object",
       properties: { limit: { type: "number", description: "Max rows, default 200, max 5000" } },
@@ -200,21 +200,21 @@ const TOOLS = [
   },
   {
     name: "history_page",
-    description: "A TradingView history page with the SAME numbers the page shows: Touch & Go (/tv-history, default), Golden Gate (/gate-history), Bounce Back, Bounce Schedule or Flux. Summary boxes (trades, Target, BE after TP, Worked then SL, Fail, win rate, total P/L with the lots per chart, live / demo account P/L, average max move) and optionally the trade rows. Filters like the page; days are Pakistan days.",
+    description: "A TradingView history page with the SAME numbers the page shows: Touch & Go (/tv-history, default) or Golden Gate (/gate-history). Summary boxes (trades, Target, BE after TP, Worked then SL, Fail, win rate, total P/L with the lots per chart, live / demo account P/L, average max move) and optionally the trade rows. Filters like the page; days are Pakistan days.",
     inputSchema: {
       type: "object",
       properties: {
-        page: { type: "string", description: "touch_and_go (default), golden_gate, bounce_back, bounce_schedule or flux" },
+        page: { type: "string", description: "touch_and_go (default) or golden_gate" },
         days: { type: "string", description: "all (default, last 400 days), today, yesterday, 7, 14, month or lastmonth; or give from / to" },
         from: { type: "string", description: "First Pakistan date YYYY-MM-DD (date range)" },
         to: { type: "string", description: "Last Pakistan date YYYY-MM-DD (date range)" },
         symbol: { type: "string", description: "e.g. XAUUSD (default all)" },
         tf: { type: "string", description: "Charts in minutes, comma list, e.g. '5,10' (default all)" },
-        session: { type: "string", description: "all (default), asian, london, newyork (pause: Bounce Schedule / Golden Gate)" },
+        session: { type: "string", description: "all (default), asian, london, newyork or pause (Golden Gate)" },
         market: { type: "string", description: "all (default), bullish, bearish or ranging" },
         result: { type: "string", description: "all (default), target, be, sl or closed" },
         trend: { type: "string", description: "all (default), with or against" },
-        pot: { type: "string", description: "all (default), P1, P2, P3 or P4 (Bounce pages)" },
+        pot: { type: "string", description: "all (default), P1, P2, P3 or P4 (Golden Gate)" },
         rows: { type: "number", description: "How many trade rows to include, newest first (default 0 = summary only, max 3000)" },
       },
     },
@@ -231,26 +231,6 @@ const TOOLS = [
         impact: { type: "string", description: "Comma list, e.g. 'High' or 'High,Medium' (default all)" },
         search: { type: "string", description: "Text to find in the title, e.g. CPI" },
         limit: { type: "number", description: "Max rows, default 500, max 5000" },
-      },
-    },
-  },
-  {
-    name: "statistics",
-    description: "Statistics page (/statistics): for each Golden strategy (Bounce, Break, Rebound, Reclaim) every chart M1..H4 with trades, wins, win rate and total, its best 3 charts, and the best strategy + chart pairs of all four (ranked by total). Same filters as the page: days (trading days), charts, session, side, which trades, which exit, cost.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth, year, lastyear or since (2 Nov); or give from / to" },
-        from: { type: "string", description: "First trading day YYYY-MM-DD (date range)" },
-        to: { type: "string", description: "Last trading day YYYY-MM-DD (date range)" },
-        tf: { type: "string", description: "Charts, comma list, e.g. '1,3,M5,H1' (default all)" },
-        session: { type: "string", description: "all (default), asian, london or newyork" },
-        side: { type: "string", description: "all (default), buy or sell" },
-        trades: { type: "string", description: "rules (default: taken with the rules), traded (as really traded, no rules) or paper (every result, paper too)" },
-        exit: { type: "string", description: "run (default), strike, split, guard (M1-M6 Bounce only) or sel (Kaiser's Selected exit)" },
-        cost: { type: "boolean", description: "Take off the $17 cost per trade (default true)" },
-        golden_flow_v1: { type: "string", description: "Golden Flow V1 (Kaiser 15 Dec: Golden Flow stops only the Reclaims against the daily trend): on (default) or off (as before)" },
-        pairs: { type: "number", description: "How many ranked pairs of all four to list (default 12, max 100)" },
       },
     },
   },
@@ -332,7 +312,8 @@ const pick = <T extends string>(v: unknown, ok: readonly T[], def: T): T => {
 const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : "");
 const tfList = (v: unknown) => (typeof v === "string" && v.trim() && v.trim().toLowerCase() !== "all" ? v.split(/[\s,]+/).filter(Boolean).map((x) => { const m = /^([mh])?(\d+)$/i.exec(x); if (!m) throw new Error(`unknown chart '${x}'`); return String(m[1]?.toLowerCase() === "h" ? Number(m[2]) * 60 : Number(m[2])); }) : []);
 const rowsWanted = (v: unknown) => lim(v ?? 0, 0, 3000);
-const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux", "Touch & Go History (/tv-history)"], golden_gate: ["bgate", "Golden Gate History (/gate-history)"], bounce_back: ["bounce", "Bounce Back History (/bounce-history)"], bounce_schedule: ["bsched", "Bounce Schedule History (/schedule-history)"], flux: ["flux", "Flux OB History"] };
+// only the history pages in the website's menu (user 18 Dec: the connector has only what the website has)
+const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux", "Touch & Go History (/tv-history)"], golden_gate: ["bgate", "Golden Gate History (/gate-history)"] };
 
 // the page's filters from the tool arguments (defaults = the page's defaults); also used by the zones tool
 function goldenFilter(a: Record<string, unknown>) {
@@ -361,16 +342,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
   // Kaiser 18 Dec (open trades window): today's 1-minute candles, for the open P/L at the last close
-  const live = await (async () => {
-    const from = new Date(tradingDayStart(tradingDayOf(Date.now()))).toISOString(), out: { m: number; h: number; l: number; c: number }[] = [];
-    for (let k = 0; k < 3; k++) {
-      const { data: rows, error } = await pub.from("m1_candles").select("t,h,l,c").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
-      if (error || !rows) break;
-      for (const x of rows as { t: string; h: number; l: number; c: number }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), h: Number(x.h), l: Number(x.l), c: Number(x.c) });
-      if (rows.length < 1000) break;
-    }
-    return out;
-  })();
+  const live = await liveToday(pub);
   const bk = g.book(g.all, live);
   const bs = (x: typeof bk.lots, d = 0) => { const q = (v: number) => (d ? Math.round(v * 100) / 100 : Math.round(v)); return { total: q(x.t), buy: q(x.buy), sell: q(x.sell), by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, q(x.play[i])])) }; };
   const openNow = { trades: bk.n, by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, bk.byPlay[i]])),
@@ -737,20 +709,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
-  if (name === "statistics") {
-    const dFrom = ymd(a.from), dTo = ymd(a.to);
-    const days: GDay = dFrom || dTo ? "custom" : pick(a.days, ["all", "today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "year", "lastyear", "since"] as const, "all");
-    const ff = { days, dFrom, dTo, tf: tfList(a.tf), session: pick(a.session, ["all", "asian", "london", "newyork"] as const, "all"), side: pick(a.side, ["all", "buy", "sell"] as const, "all"), res: "all" as const, strat: -1, demo: false, loading: false, v1: pick(a.golden_flow_v1, ["on", "off"] as const, "on") === "on" };
-    const which = pick(a.trades, ["rules", "traded", "paper"] as const, "rules") as StatWhich, exit = pick(a.exit, ["run", "strike", "split", "guard", "sel"] as const, "run") as StatExit;
-    const cost = a.cost === undefined ? true : a.cost === true || a.cost === "true";
-    const data = await loadGolden(pub);
-    if (data.error) throw new Error(data.error);
-    const g = computeGolden(data, ff), st = statsOf(g, which, exit, cost);
-    const out = (c: StatCell) => ({ pair: pairName(c), strategy: GOLDEN_PLAYS[c.play], chart: gTf(c.tf), trades: c.n, wins: c.wins, win_rate_pct: c.n ? Math.round((c.wins / c.n) * 1000) / 10 : null, total: c.total, per_trade: c.n ? c.total / c.n : null });
-    return r2({ page: "Statistics (/statistics)", basis: basisOf(which, exit, cost), filters: { time: g.dayLabel, charts: ff.tf.length ? ff.tf.map(gTf) : "all", session: ff.session, side: ff.side },
-      best_3_overall: st.ranked.slice(0, 3).map(out), ranked_pairs: st.ranked.slice(0, lim(a.pairs, 12, 100)).map(out),
-      strategies: GOLDEN_PLAYS.map((p, i) => ({ strategy: p, best_3: st.top3[i].map(out), charts: st.cells[i].map(out), total: st.cells[i].reduce((s2, c) => s2 + c.total, 0), trades: st.cells[i].reduce((s2, c) => s2 + c.n, 0) })) });
-  }
+  if (name === "golden_dashboard") return r2(await dashboardTool(pub, a));
   if (name === "history_page") return r2(await historyTool(pub, a));
   if (name === "zones") return zonesTool(db, pub, a);
   throw new Error(`unknown tool: ${name}`);

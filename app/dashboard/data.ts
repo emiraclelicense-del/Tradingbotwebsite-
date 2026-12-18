@@ -1,0 +1,76 @@
+// Golden Dashboard: the figures of each section, worked out once for the page and for the connector's golden_dashboard tool (the
+// same code, the same numbers).
+import { COST, type GoldenData, type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { equityOf, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { tradingWeekOf } from "../trading-day";
+import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, openOf, partOf, statOf, type CT, type Filters, type Prod, type Product } from "./model";
+import { hmP, sg0, tfName } from "./ui-text";
+
+// ---- section A: today ----
+export type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number };
+// each product today: closed since the start of the trading day (by exit time) and the open book now, at its own lots
+// (adj = the $17 a lot added back when the cost is off: the open book is after cost)
+export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, live: LiveBar[], d0: number) {
+  const out: Partial<Record<Product, Day>> = {};
+  for (const [k] of PRODUCTS) { const p = prods[k]; if (!p) continue;
+    const closed = closedOf(p, f, d0, Infinity), bk = openOf(p, f, live), usd = closed.reduce((a, t) => a + t.v, 0);
+    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd }; }
+  return out;
+}
+// the tile values of one product today
+export function todayTiles(D: Day) {
+  const bk = D.bk, back = D.adj * bk.lots.t;
+  return { open: bk.pl.t + back, stops: bk.riskMin.t + back, rowStops: bk.risk.t + back, tgt: bk.tgt.t + back };
+}
+
+// ---- section B: results ----
+const sum = (ts: CT[]) => ts.reduce((a, t) => a + t.v, 0);
+export function resultsData(p: Prod, f: Filters, from: number, to: number, four: GoldenData["four"]) {
+  const ts = closedOf(p, f, from, to, false), st = statOf(ts, null, f.cost);
+  // the equity, minute by minute (closed + open trades marked at the 1-minute candles), Golden Map exit
+  let eq: ReturnType<typeof equityOf> | null = null;
+  if (f.exit === "map" && ts.length) { const T: PTrade[] = []; for (const t of ts) { const x = ptOf(t.r, t.lot, t.v / t.lot); if (x) T.push(x); } eq = equityOf(sizeTrades(T, 1, 0, "none").T, four); }
+  const byExit = EXITS.map(([k]) => closedOf(p, { ...f, exit: k }, from, to, false));
+  const days = [...st.byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  let bal = 0;
+  const balance = days.map(([d, v]) => { const before = bal; bal += v; return { day: d, usd: v, before, balance: bal, low: eq?.dayLow.get(d) ?? null }; });
+  const weeks = [...st.byWeek.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const weekLow = (w: string) => { let lo: [string, number] | null = null; for (const [d, v] of days) if (tradingWeekOf(d) === w && (!lo || v < lo[1])) lo = [d, v]; return lo; };
+  const weekRows = [...weeks].reverse().map(([w, v]) => { const s = statOf(ts.filter((t) => tradingWeekOf(t.day) === w)), lo = weekLow(w); return { w, v, n: s.n, lo, losingDays: s.losingDays, days: s.days }; });
+  const plays = [0, 1, 2, 3].map((k) => ts.filter((t) => t.play === k));
+  const exitTable = [0, 1, 2, 3, -1].map((k) => ({ k, vs: byExit.map((xs) => sum(k < 0 ? xs : xs.filter((t) => t.play === k))) }));
+  const split = (xs: CT[], a: (t: CT) => boolean) => [0, 1, 2, 3, -1].map((k) => { const ys = k < 0 ? xs : xs.filter((t) => t.play === k); return { k, a: statOf(ys.filter(a)), b: statOf(ys.filter((t) => !a(t))) }; });
+  const bySide = split(ts, (t) => t.dir === 1), byTrend = split(ts.filter((t) => t.r.trend), (t) => t.r.trend === "with");
+  const buySell = weeks.map(([w]) => { const ws = ts.filter((t) => tradingWeekOf(t.day) === w); return { w, buy: sum(ws.filter((t) => t.dir === 1)), sell: sum(ws.filter((t) => t.dir === -1)) }; });
+  const perDay = days.map(([d]) => ({ d, n: ts.filter((t) => t.day === d).length }));
+  return { ts, st, eq, byExit, days, balance, weeks, weekLow, weekRows, plays, exitTable, bySide, byTrend, buySell, perDay, bins: binsOf(ts), leads: leadsOf(ts) };
+}
+export type ResultsData = ReturnType<typeof resultsData>;
+
+// every trade by its result in dollars: about 24 round bins between the 2nd and 98th percentile (the long ends in the first / last bin)
+function binsOf(ts: CT[]) {
+  if (!ts.length) return [] as { from: number; to: number; n: number }[];
+  const vs = ts.map((t) => t.v).sort((a, b) => a - b), q = (p: number) => vs[Math.min(vs.length - 1, Math.max(0, Math.floor(p * (vs.length - 1))))];
+  const lo = q(0.02), hi = q(0.98), raw = (hi - lo) / 24 || 1, p10 = Math.pow(10, Math.floor(Math.log10(raw))), w = [1, 2, 2.5, 5, 10].map((x) => x * p10).find((x) => x >= raw) ?? raw;
+  const b0 = Math.floor(lo / w) * w, n = Math.max(1, Math.ceil((hi - b0) / w)), cnt = new Array(n).fill(0);
+  for (const v of vs) cnt[Math.max(0, Math.min(n - 1, Math.floor((v - b0) / w)))]++;
+  return cnt.map((c, i) => ({ from: b0 + i * w, to: b0 + (i + 1) * w, n: c }));
+}
+
+// "In plain words": four short cards from the numbers (groups of at least 30 trades); leads, not rules
+function leadsOf(ts: CT[]) {
+  const grp = (key: (t: CT) => string) => { const m = new Map<string, CT[]>(); for (const t of ts) { const k = key(t); const a = m.get(k); if (a) a.push(t); else m.set(k, [t]); }
+    return [...m.entries()].filter(([, x]) => x.length >= FEW).map(([k, x]) => ({ k, n: x.length, total: sum(x), per: sum(x) / x.length })); };
+  const pairs = grp((t) => `${SHORT[t.play]} ${tfName(t.tf)}`).sort((a, b) => b.total - a.total);
+  const dots = grp((t) => t.r.h1s?.dot || "").filter((x) => DOTS.includes(x.k)).sort((a, b) => b.per - a.per);
+  const parts = grp((t) => partOf(t.t0)).sort((a, b) => b.per - a.per);
+  const hours = grp((t) => hmP(t.t0).slice(0, 2)).sort((a, b) => b.total - a.total);
+  const weak = [...pairs].sort((a, b) => a.per - b.per)[0];
+  const pn = (k: string) => PARTS.find((x) => x[0] === k)?.[1] ?? k;
+  const out: { t: string; s: string; warn?: boolean }[] = [];
+  out.push({ t: "What works best", s: pairs[0] ? `${pairs[0].k} made ${sg0(pairs[0].total)} on ${pairs[0].n} trades (${sg0(pairs[0].per)} a trade)${pairs[1] ? `, then ${pairs[1].k} ${sg0(pairs[1].total)}` : ""}.` : "Not enough trades yet." });
+  out.push({ t: "The best condition", s: dots[0] ? `In the dot ${dots[0].k}: ${sg0(dots[0].per)} a trade on ${dots[0].n} trades${dots.length > 1 ? `; the weakest dot is ${dots[dots.length - 1].k} at ${sg0(dots[dots.length - 1].per)} a trade` : ""}.` : "Not enough trades in one dot yet." });
+  out.push({ t: "The best hours", s: parts[0] ? `${pn(parts[0].k)} (PKT) earns the most a trade, ${sg0(parts[0].per)}${hours[0] ? `; the best single hour is ${hours[0].k}:00 PKT with ${sg0(hours[0].total)}` : ""}.` : "Not enough trades yet." });
+  out.push({ t: "What needs a look", warn: true, s: weak ? `${weak.k}: ${sg0(weak.per)} a trade on ${weak.n} trades (${sg0(weak.total)}), the weakest pair with ${FEW} trades or more.` : "Nothing stands out yet." });
+  return out;
+}

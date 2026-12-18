@@ -78,7 +78,18 @@ export default function GoldenSignalsPage() {
     : name.startsWith("Golden Signals Wide, tier lot") ? "The Wide signals at the lot of their tier (Top / Core / Wide)"
     : name.startsWith("Confirmed ") ? `${name.slice(10)} signals with a double, no ${name.slice(10)} signal open`
     : name.startsWith("Golden Gate itself") ? "All four plays (Bounce, Break, Rebound, Reclaim) · every chart"
-    : name.startsWith("Golden Harvest") ? "Every Golden Gate trade at 0.05; a signal once at Top 0.5 / Core 0.2 / Wide 0.1, a test at 0.1; Reclaim x zone-size lot" : "";
+    : name.startsWith("Golden Harvest") ? "Every Golden Gate trade at 0.05 (with the new switches of 18 Dec: Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target); a signal once at Top 0.5 / Core 0.2 / Wide 0.1, a test at 0.1 (signals as now); Reclaim x zone-size lot" : "";
+  // Kaiser 18 Dec v4 item 9: under Top / Core / Wide (at the tier lot) and under Golden Harvest, a paper line with the new switches
+  // (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target), Golden Map, after cost, the chosen period
+  const pLine = (lab: string, f: Figures, base: Figures) => { const dv = f.total - base.total;
+    return <span className="entry-sub gs-paper"><i>paper · </i>{lab}: profit <b className={cls(f.total)}>{usd(f.total)}</b> (<span className={cls(dv)}>{dv >= 0 ? "+" : ""}{usd(dv)}</span> vs now) · worst drawdown {f.drop.amount < 0 ? usd(f.drop.amount) : "none"} · worst day {f.days.worst && f.days.worst[1] < 0 ? `${usd(f.days.worst[1])} ${shortDay(f.days.worst[0])}` : "none"} · losing days {f.days.losing} (now {base.days.losing})</span>; };
+  const paperOf = (name: string) => {
+    if (!rep || sec !== "Total") return null;
+    const L = name === "Golden Signals Top" ? "Top" : name === "Golden Signals Core" ? "Core" : name === "Golden Signals Wide" ? "Wide" : null;
+    if (L) { const o = rep.newSwitches[L]; return pLine(`With the new switches, ${L} at ${o.lot} lot`, o.withNew, o.now); }
+    if (name.startsWith("Golden Harvest")) return <>{pLine("Before item 9 (no new switch on any trade)", rep.harvestBefore.map, rep.harvest.map)}{pLine("New switches on all trades, signals included", rep.harvestPaper.map, rep.harvest.map)}</>;
+    return null;
+  };
   const weeks = rep ? [...new Set(summary.flatMap(([, f]) => f?.weeks.list.map((w) => w.week) ?? []))].sort() : [];
 
   async function exportExcel() {
@@ -164,7 +175,7 @@ export default function GoldenSignalsPage() {
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>
-          <td><b>{name}</b>{!name.startsWith("Golden Gate") && !name.startsWith("Golden Harvest") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}</td>
+          <td><b>{name}</b>{!name.startsWith("Golden Gate") && !name.startsWith("Golden Harvest") && <span className="entry-sub">Bounce {f.byPlay.Bounce} · Rebound {f.byPlay.Rebound}{f.open ? ` · ${f.open} open` : ""}</span>}{paperOf(name)}</td>
           <td><b>{f.n}</b></td><td className="positive">{f.wins}</td><td className="negative">{f.losses}</td><td>{f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`}</td>
           <td className={cls(f.total)}><b>{usd(f.total)}</b></td>
           {(() => { const m = mapByName.get(name); return <td className={cls(m?.total)}><b>{usd(m?.total)}</b>{m && <span className="entry-sub">{m.winRate == null ? "—" : `${m.winRate.toFixed(1)}%`}{f.total !== m.total ? ` · ${usd(m.total - f.total)} vs Run` : ""}</span>}</td>; })()}

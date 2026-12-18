@@ -104,7 +104,8 @@ export function hourBars(f: FourData | null | undefined) {
   f.hb.split(";").forEach((s, i) => { if (!s) return; const [a, b, d] = s.split(",").map(Number); const h = (a + prev) / 100, l = (b + prev) / 100; prev += d; out.push({ t: (f.hb0! + i) * 60, h, l, c: prev / 100 }); });
   hbCache.set(f, out); return out;
 }
-const PX_FROM = Date.parse("2026-10-25T00:00:00Z") / 1000;
+// from 21 Oct: the 24-hour position (Kaiser 18 Dec v4) reads the 1,440 1-minute candles before an entry, back over the weekend
+const PX_FROM = Date.parse("2026-10-21T00:00:00Z") / 1000;
 // the decoded 1-minute candles (high, low, close by minute from pb; NaN = no candle), worked out once per FourData
 const pxCache = new WeakMap<FourData, { pb: number; h: Float64Array; l: Float64Array; c: Float64Array }>();
 export function minutePx(f: FourData | null | undefined) {

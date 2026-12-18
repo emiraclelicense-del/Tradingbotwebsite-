@@ -290,3 +290,4 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 /* Kaiser 18 Dec v2: the Double turn pause length buttons */
 .gm-dtm { margin-top: 6px; }
 .gm-dtm button { font-size: 0.78rem; padding: 3px 8px; }
+.gs-table .gs-paper{display:block;white-space:normal;min-width:380px;max-width:560px;margin-top:4px;line-height:1.35}.gs-paper i{color:#e0b04a;font-style:normal}

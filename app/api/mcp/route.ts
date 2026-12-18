@@ -13,7 +13,7 @@ const isoAll = (v: unknown): unknown => {
 // Kaiser 17 Dec (A2): one short fixed name for why a row was not taken: the first skip rule in its rules list, else the script's
 // own reason from the exit text without its numbers ("SKIP RANGING ADX 17.9 / GGv2.2 ..." -> "SKIP RANGING", "NEWS 12-10 08:30" -> "NEWS")
 // Kaiser 18 Dec v2 (row fields): which new switch acted on the row (held back, released or exit changed)
-const newActed = (r: GRow): string[] | null => { const f = r.f4, o: string[] = [];
+const newActed = (r: GRow, b24On = true): string[] | null => { const f = r.f4, o: string[] = [];
   if (f?.hit.includes("Double turn pause")) o.push("Double turn pause: held back");
   if (f?.hit.includes("Bull→Bear Asia only")) o.push("Bull→Bear Asia only: held back");
   if (r.t4 === "rel") o.push("Tide 4 release: released");
@@ -22,6 +22,7 @@ const newActed = (r: GRow): string[] | null => { const f = r.f4, o: string[] = [
   if (r.q1?.on) o.push("Q1: kept Strike");
   if (r.n1 === "hit") o.push("N1 New York lock: held back");
   if (r.gb === "hit") o.push("Give-back lock: held back");
+  if (r.b24 && b24On) o.push(`Bounce 24-hour move: lot x${r.b24.m}`);
   return o.length ? o : null; };
 const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].replace(/[^\d.-]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && n > 0 ? n : null; };
 // Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
@@ -177,6 +178,7 @@ const TOOLS = [
         double_turn_length: { type: "string", description: "Kaiser 18 Dec v2: how long the Double turn pause lasts: until_clear (default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or 4_hours; a new double turn inside starts it again" },
         switch_bull_bear_asia: { type: "string", description: "Kaiser 18 Dec v2 'Bull→Bear Asia only' (dot switch): while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry on any play 05:00-21:00 UTC: on (default) or off" },
         switch_ny_first_hour_release: { type: "string", description: "Kaiser 18 Dec v2 'NY first hour release' (gate): in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit): on (default) or off" },
+        switch_bounce_24h: { type: "string", description: "Kaiser 18 Dec v4 'Bounce with the 24-hour move' (lot switch, on trial, Golden Grid only): a Bounce's 24-hour position = (entry - low) / (high - low) of the 1,440 1-minute candles before the entry minute (sell: 1 minus that); 0.5 or more = lot x1.15, below = x0.69, after every other lot rule, rounded down to 0.01: on (default) or off" },
         switch_rebound_3zone: { type: "string", description: "Kaiser 18 Dec v2 'Rebound 3-zone target' (A1s, exit switch): a taken Rebound with H4 ADX 20 or more at the entry, the highest chart of the taken Rebounds on its side whose entries fall in the same 5 minutes: target = entry + 3 x the stop distance, stop where it is, else closed at the 4-hour mark (1-minute candles from the minute after the entry, stop first inside a minute); replaces its Golden Map: on (default) or off" },
         double_turn_candles: { type: "number", description: "Kaiser 18 Dec: N, the H1 candles of the Double turn pause structure (default 8); the answer also gives the pause on paper with 10 and 12" },
         switch_give_back: { type: "string", description: "Kaiser 18 Dec 'Give-back lock': the trading day's closed Golden Map result (lot used, after cost, closed by the entry minute) $30,000 or more below its high (from 0) = no new entry until the next trading day: on or off (default)" },
@@ -328,7 +330,7 @@ function goldenFilter(a: Record<string, unknown>) {
     dtp: pick(a.switch_double_turn, ["on", "off"] as const, "on") === "on", dtN: Number.isFinite(Number(a.double_turn_candles)) && Number(a.double_turn_candles) >= 2 ? Math.min(48, Math.round(Number(a.double_turn_candles))) : 8,
     gbl: pick(a.switch_give_back, ["on", "off"] as const, "off") === "on",
     dtm: (pick(a.double_turn_length, ["until_clear", "4_hours"] as const, "until_clear") === "4_hours" ? "4h" : "clear") as "4h" | "clear",
-    bba: pick(a.switch_bull_bear_asia, ["on", "off"] as const, "on") === "on", nyr: pick(a.switch_ny_first_hour_release, ["on", "off"] as const, "on") === "on", a1s: pick(a.switch_rebound_3zone, ["on", "off"] as const, "on") === "on" };
+    bba: pick(a.switch_bull_bear_asia, ["on", "off"] as const, "on") === "on", nyr: pick(a.switch_ny_first_hour_release, ["on", "off"] as const, "on") === "on", a1s: pick(a.switch_rebound_3zone, ["on", "off"] as const, "on") === "on", b24: pick(a.switch_bounce_24h, ["on", "off"] as const, "on") === "on" };
   return { f, strat, demo };
 }
 
@@ -356,7 +358,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     return [r.rl?.t0, r.t, ex, r.mx?.t].some((v) => typeof v === "string" && Date.parse(v) >= since); };
   const rowsSel = since == null ? g.shown : g.shown.filter(changed);
   return {
-    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off" },
+    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off", switch_bounce_24h: f.b24 ? "on" : "off" },
     calculated_at: new Date().toISOString(),
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
@@ -396,7 +398,8 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     ...(want || compact ? { row_fields: want ? [...want] : "all", compact } : {}),
     rows: rowsSel.slice(0, rowsN).map((r) => cut({ strategy: GOLDEN_PLAYS[r.play], chart: gTf(r.tf), side: r.side, time: r.t, entry_utc: r.rl?.t0 ?? null, entry_time_from: r.rl ? (r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("entry")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : "script") : null, ...exitOf(r), result: r.res, usd: r.usd, strike: r.strike ?? (r.rl?.inR ? r.rl.sk ?? null : null), split: r.split ?? (r.rl?.inR ? g.spAll(r) : null), guard: r.rl ? g.gdAll(r) : r.guard ?? null, guard_from: r.rl ? (r.rl.gd != null ? "script" : r.gdx ? "worked out on 1-minute candles" : null) : null, guard_exit_utc: r.rl ? (r.rl.gd != null ? r.xp?.guard?.t : r.gdx?.t) || null : null, first_target_price: r.xp?.t1?.px ?? null, first_target_hit_utc: r.xp?.t1?.t || null, first_target_hit: r.xp?.t1?.hit ?? null,
       entry: r.entry, stop: r.stop, exit: r.exit, rules: r.rl?.marks ?? [], taken_with_rules: r.rl?.inR ?? null, skip_reason: reasonOf(r), tide4_release: r.t4 === "rel" ? "taken" : r.t4 === "would" ? "paper (switch off)" : null, n1_lock: r.n1 === "hit" ? "skipped" : r.n1 === "would" ? "paper (switch off)" : null, q1_strike: r.q1 ? { kept_strike: r.q1.on, strike_minus_run_1_lot: r2(r.q1.d) } : null,
-      dot: r.h1s?.dot || null, h1_adx_dot: r.h1s?.adx ?? null, new_switch_acted: newActed(r), ny_first_hour_release: r.nyr === "rel" ? "taken" : r.nyr === "would" ? "paper (switch off)" : null,
+      bounce_24h_position: r.b24?.p ?? null, bounce_24h_multiplier: r.b24 ? (f.b24 ? r.b24.m : `${r.b24.m} (paper, switch off)`) : null,
+      dot: r.h1s?.dot || null, h1_adx_dot: r.h1s?.adx ?? null, new_switch_acted: newActed(r, f.b24), ny_first_hour_release: r.nyr === "rel" ? "taken" : r.nyr === "would" ? "paper (switch off)" : null,
       rebound_3zone_target: r.a1 ? { exit_used: r.a1.on, result_1_lot: r.a1.v, exit_utc: r.a1.t || null, exit_price: r.a1.px, how: r.a1.why, golden_map_without_it: r.a1.was } : null, rebound_a1b_paper: r.a1b ? { result_1_lot: r.a1b.v, exit_utc: r.a1b.t } : null,
       bull_bear_asia_only: r.f4?.hit.includes("Bull→Bear Asia only") ? "held back" : r.f4?.would.includes("Bull→Bear Asia only") ? "paper (switch off)" : null,
       h1_structure: r.h1s ? (r.h1s.st > 0 ? "UP" : r.h1s.st < 0 ? "DOWN" : "not yet") : null, last_turn_utc: r.h1s?.turnT || null, last_turn: r.h1s?.turnDir ? (r.h1s.turnDir > 0 ? "to UP" : "to DOWN") : null,
@@ -587,6 +590,12 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       golden_gate: { one_lot: fig(rep.gg.oneLot), lot_used: fig(rep.gg.lotUsed) },
       // Golden Harvest (demo account 7): every Golden Gate trade at 0.05; a signal once at Top 0.5 / Core 0.2 / Wide 0.1, a test at 0.1; Reclaim x zone-size lot
       golden_harvest: fig(rep.harvest.run),
+      // Kaiser 18 Dec v4 item 9: Golden Harvest's Golden Grid trades follow the new switches (signals as now); paper lines (data only)
+      new_switches_paper: { note: "Kaiser 18 Dec v4 item 9: the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target) act on Golden Harvest's Golden Grid trades only; the signals keep the present rules. Below: each list at its tier lot and Golden Harvest, Golden Map after cost, now and with the new switches (paper, not traded)",
+        lists: Object.fromEntries((["Top", "Core", "Wide"] as const).map((l) => { const o = rep.newSwitches[l], sm = (x: typeof o.now) => ({ profit: x.total, worst_drawdown: x.drop.amount, worst_day: x.days.worst ? { day: x.days.worst[0], usd: x.days.worst[1] } : null, losing_days: x.days.losing, signals: x.n });
+          return [l, { tier_lot: o.lot, now: sm(o.now), with_new_switches: sm(o.withNew), difference: o.withNew.total - o.now.total }]; })),
+        golden_harvest: (() => { const sm = (x: typeof rep.harvest.map) => ({ profit: x.total, worst_drawdown: x.drop.amount, worst_day: x.days.worst ? { day: x.days.worst[0], usd: x.days.worst[1] } : null, losing_days: x.days.losing, trades: x.n });
+          return { live_item9_grid_trades_switched: sm(rep.harvest.map), before_item9: sm(rep.harvestBefore.map), paper_switches_on_all_trades: sm(rep.harvestPaper.map) }; })() },
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
       community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
       // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together

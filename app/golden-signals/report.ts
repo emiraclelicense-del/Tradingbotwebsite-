@@ -104,3 +104,17 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const harvestPaper = hvOf(rowsNew, listOf(sigNew, "Wide"), testsNew);
   return { newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }
+
+// Kaiser 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every
+// signal of all time. Signals and tests as on this page (switches off); Harvest's Golden Grid trades with the new switches (item 9).
+export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
+  const rows = goldenRows(data), rowsNew = goldenRows(data, NEW_FILTERS);
+  const at = new Map<string, Row>();
+  for (const r of rows) if (r.rl) { const k = `${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`; if (!at.has(k) || r.rl.inR) at.set(k, r); }
+  const rowOf = (s: { key: string; min: number }) => at.get(`${s.key}|${s.min}`) ?? null;
+  const { signals } = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2), lots);
+  const built = buildTests(rows);
+  const list = (name: "Top" | "Core" | "Wide") => listOf(signals, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
+  const tests = TESTS.flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet })).filter((x): x is { r: Row; v1: number | null } => !!x.r);
+  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: list("Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests };
+}

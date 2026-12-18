@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
+import PlanBox from "./plan-box";
 import { supabase } from "../supabase";
 import { ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
@@ -401,7 +402,8 @@ export default function GoldenDemosPage() {
     <div className="gm-head"><span>{title}{count != null ? ` · ${count.toLocaleString("en-US")}` : ""}</span><strong className={cls(d.profit)}>{d.n ? usd0(d.profit) : "—"}</strong></div>
     <dl><dt>Worst drawdown</dt>{ddVal(d)}<dt>Worst day</dt><dd className={d.worstDay ? "negative" : ""}>{d.worstDay ? usd0(d.worstDay.usd) : "none"}</dd>
       <dt>Losing days</dt><dd>{d.losingDays} of {d.days}</dd><dt>Profit ÷ drawdown</dt><dd>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</dd>
-      {vsMap && d.n > 0 && <><dt>vs Golden Map</dt><dd className={cls(d.profit - stDD.profit)}>{d.profit - stDD.profit >= 0 ? "+" : ""}{usd0(d.profit - stDD.profit)}</dd></>}</dl></article>;
+      {vsMap && d.n > 0 && <><dt>vs Golden Map</dt><dd className={cls(d.profit - stDD.profit)}>{d.profit - stDD.profit >= 0 ? "+" : ""}{usd0(d.profit - stDD.profit)}</dd></>}</dl>
+    {d.n > 0 && d.lots > 0 && <small className="gm-sub" title="lots used (lot_final) of the trades counted; spread + fees $17 a lot, round trip, already inside the profit">{d.lots.toFixed(2)} lots · {(d.lots / d.n).toFixed(2)} a trade · fees {usd0(d.lots * COST)} · {usd0(d.profit / d.lots)} a lot</small>}</article>;
   // the list of the open trades (Open card): one for the desktop cards, one inside the mobile cards
   const lt = (v: number) => v.toFixed(2);
   const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
@@ -428,7 +430,7 @@ export default function GoldenDemosPage() {
         return { n: x.length, lots: s0((b) => b.lot), pl: s0((b) => b.pl), risk: s0((b) => (b.e == null || b.stop == null ? null : (b.stop - b.e) * b.dir * b.lot * 100 - COST * b.lot)), riskMin: s0((b) => (b.e == null || b.stopMin == null ? null : (b.stopMin - b.e) * b.dir * b.lot * 100 - COST * b.lot)), tgt: s0((b) => b.tgt) }; };
       const groups: [string, ReturnType<typeof part>][] = [["All", part(() => true)], ["Buy", part((b) => b.dir === 1)], ["Sell", part((b) => b.dir === -1)], ...[0, 1, 2, 3].map((k) => [PLAYS[k], part((b) => b.r.play === k)] as [string, ReturnType<typeof part>])];
       return <section className={`table-card tv-open-list ${cls2}`}>
-        <div className="table-title"><h2>Open trades now ({bk.n} · {lt(bk.lots.t)} lots)</h2><span className="tv-title-right">taken with the skips on, no result yet · lot used · after the $17 cost · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC (last 1-minute close, read every minute) · follows the time / chart / session / side filters</span></div>
+        <div className="table-title"><h2>Open trades now: {bk.n} {bk.n === 1 ? "trade" : "trades"} open · {lt(bk.lots.t)} lots</h2><span className="tv-title-right">taken with the skips on, no result yet · lot used · after the $17 cost · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC (last 1-minute close, read every minute) · follows the time / chart / session / side filters</span></div>
         <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th></th><th>Trades</th><th>Lots</th><th>Open P/L now</th><th>Risk at the row stops</th><th>Risk, M5-close stops at $10</th><th>At the first targets</th></tr></thead>
           <tbody>{groups.map(([name, x]) => <tr key={name} className={name === "All" ? "gm-book-all" : ""}><td><b>{name}</b></td><td>{x.n}</td><td>{lt(x.lots)}</td>
             <td className={cls(x.pl)}>{x.n ? sg0(x.pl) : "—"}</td><td className={cls(x.risk)}>{x.n ? usd0(x.risk) : "—"}</td><td className={cls(x.riskMin)}>{x.n ? `${bk.m5n ? "at least " : ""}${usd0(x.riskMin)}` : "—"}</td><td className={cls(x.tgt)}>{x.n ? sg0(x.tgt) : "—"}</td></tr>)}</tbody></table></div>
@@ -478,10 +480,14 @@ export default function GoldenDemosPage() {
         {span.n > 0 ? <span className="entry-sub">First trade {whenUtc(Date.parse(span.first))} · last trade {whenUtc(Date.parse(span.last))} UTC · {span.n} rows</span> : <span className="entry-sub">No trade in this period</span>}</>}</p>
     </fieldset>
 
+    {/* Kaiser 17 Dec: the account planner, under the period buttons */}
+    {!demo && <PlanBox g={g} data={data} loading={loading} />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd0(stMap.mapLotCost) : "—"}</strong>
       <span className="tv-hero-sub">1 lot after cost <b className={cls(stMap.mapCost)}>{stMap.n ? usd0(stMap.mapCost) : "—"}</b></span>
+      {/* Kaiser 18 Dec check, item 5: the volume behind the profit (trades counted, lot_final) */}
+      {stMap.n > 0 && <span className="tv-hero-sub gm-vol">{stMap.n.toLocaleString("en-US")} trades · {stMap.lots.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} lots · {(stMap.lots / stMap.n).toFixed(2)} a trade · spread + fees {usd0(stMap.lots * COST)} ($17 a lot, round trip) · before cost {usd0(stMap.mapLot)} · after cost {usd0(stMap.mapLotCost)} · {usd0(stMap.mapLotCost / stMap.lots)} a lot after cost</span>}
     </section>}
     {/* Kaiser 17 Dec page layout (web and phone): four windows, skipped, exits, plays, weeks; numbers right-aligned */}
     {!demo && <div className="gm-summary">
@@ -503,9 +509,9 @@ export default function GoldenDemosPage() {
           <dl><dt>Worst day</dt><dd className={stDD.worstDay ? "negative" : ""}>{stDD.worstDay ? usd0(stDD.worstDay.usd) : "none"}</dd></dl>
           {stDD.worstDay && <small className="gm-sub">{dayName(stDD.worstDay.day)}</small>}
           <dl><dt>Losing days</dt><dd>{stDD.losingDays} of {stDD.days}</dd><dt>Profit ÷ drawdown</dt><dd>{stDD.ratio == null ? "—" : stDD.ratio.toFixed(1)}</dd></dl></article>
-        <article><div className="gm-head"><span>Open now</span><strong className={bk.n ? "positive" : ""}>{bk.n}{bk.n ? <small className="gm-lots"> · {lt(bk.lots.t)} lots</small> : null}</strong></div>
+        <article><div className="gm-head"><span>Open now</span><strong className={bk.n ? "positive" : ""}>{bk.n}<small className="gm-lots"> {bk.n === 1 ? "trade" : "trades"} open{bk.n ? ` · ${lt(bk.lots.t)} lots` : ""}</small></strong></div>
           {/* Kaiser 18 Dec (open trades window): lots buy / sell / net, by play beside the trades; open P/L, risk, at the targets */}
-          <dl><dt>Buy lots</dt><dd>{lt(bk.lots.buy)}</dd><dt>Sell lots</dt><dd>{lt(bk.lots.sell)}</dd>
+          <dl><dt>Buy</dt><dd>{bk.rows.filter((b) => b.dir === 1).length} · {lt(bk.lots.buy)} lots</dd><dt>Sell</dt><dd>{bk.rows.filter((b) => b.dir === -1).length} · {lt(bk.lots.sell)} lots</dd>
             <dt>Net (sell − buy)</dt><dd>{lt(Math.abs(bk.lots.sell - bk.lots.buy))}{bk.lots.sell !== bk.lots.buy ? (bk.lots.sell > bk.lots.buy ? " sell" : " buy") : ""}</dd></dl>
           <dl className="gm-sep">{PLAYS.map((p, i) => [p, bk.byPlay[i] ?? 0, bk.lots.play[i] ?? 0] as const).sort((a, b) => b[1] - a[1]).map(([p, n, l]) => <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{n}{n ? ` · ${lt(l)} lots` : ""}</dd></Fragment>)}</dl>
           {bk.n > 0 && <dl className="gm-sep"><dt>Open P/L</dt><dd className={cls(bk.pl.t)}>{sg0(bk.pl.t)}</dd>

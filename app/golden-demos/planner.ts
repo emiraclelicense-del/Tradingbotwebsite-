@@ -75,7 +75,9 @@ export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 
   const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX,
     // the deepest fall below the highest closed balance in % of that balance (acct + closed high), at the close and inside the minute
     belowPct: { pct: 0, usd: 0, t: "", hi: 0 }, belowInPct: { pct: 0, usd: 0, t: "", hi: 0 },
-    stopNear: { usd: Infinity, t: "", line: 0 }, stopHit: "" };
+    stopNear: { usd: Infinity, t: "", line: 0 }, stopHit: "",
+    // Golden Dashboard: the lowest equity of each trading day (closed + open marked at the minute low; the closed balance without a price)
+    dayLow: new Map<string, number>() };
   if (!T.length) return out;
   const add = new Map<number, STrade[]>(), rem = new Map<number, STrade[]>(), part = new Map<number, STrade[]>();
   const put = (mp: Map<number, STrade[]>, k: number, t: STrade) => { const a = mp.get(k); if (a) a.push(t); else mp.set(k, [t]); };
@@ -84,7 +86,10 @@ export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 
   let C = 0, cHi = 0, cHiT = m0, eHi = 0, eHiT = m0, aB = 0, aS = 0, B = 0, lots = 0, low = 0;
   const iso = (m: number) => new Date(m * 60000).toISOString();
   const sub = (t: STrade, q: number, cost: number) => { if (t.dir === 1) aB -= q * 100; else aS -= q * 100; B -= t.e * t.dir * q * 100 + cost; lots -= q; };
+  let dEnd = -Infinity, dCur = "";
+  const lowAt = (v: number) => { const x = out.dayLow.get(dCur); if (x == null || v < x) out.dayLow.set(dCur, v); };
   for (let m = m0; m <= m1; m++) {
+    if (m * 60000 >= dEnd) { dCur = tradingDayOf(m * 60000); dEnd = tradingDayStart(dCur) + 86400000; }
     const pt = part.get(m); if (pt) for (const t of pt) { const q = t.p!.f * t.lotS; C += (t.p!.px - t.e) * t.dir * q * 100; sub(t, q, 0); }
     const r = rem.get(m); if (r) for (const t of r) {
       C += t.v - (t.p ? (t.p.px - t.e) * t.dir * t.p.f * t.lotS * 100 : 0);
@@ -95,8 +100,9 @@ export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 
     const a = add.get(m); if (a) for (const t of a) if (t.x > t.s0) { if (t.dir === 1) aB += t.lotS * 100; else aS += t.lotS * 100; B += t.e * t.dir * t.lotS * 100 + COST * t.lotS; lots += t.lotS; }
     if (lots > out.mostLots + 1e-9) { out.mostLots = lots; out.mostLotsT = iso(m); }
     const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : NaN;
-    if (Number.isNaN(c)) { if (C > eHi) { eHi = C; eHiT = m; } continue; }
+    if (Number.isNaN(c)) { if (C > eHi) { eHi = C; eHiT = m; } lowAt(C); continue; }
     const E = (aB - aS) * c - B + C, Ew = aB * PX!.l[i] - aS * PX!.h[i] - B + C;
+    lowAt(Ew);
     if (E > eHi) { eHi = E; eHiT = m; }
     if (E - cHi < out.below.usd) out.below = { usd: E - cHi, t: iso(m), from: iso(cHiT), hi: cHi };
     if (Ew - cHi < out.belowIn.usd) out.belowIn = { usd: Ew - cHi, t: iso(m), from: iso(cHiT), hi: cHi };

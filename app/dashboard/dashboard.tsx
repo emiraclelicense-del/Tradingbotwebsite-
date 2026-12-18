@@ -3,18 +3,19 @@
 // of Golden Grid, Golden Signals and Golden Harvest, one product at a time at its own lots and exit, with the same trades and the
 // same numbers as their own pages. Built one section at a time in the order of the design: A Today first.
 import "./dashboard.css";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
+import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, gridOf, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
+import Results from "./results";
 import { hmP, hmU, tfName } from "./ui";
 
 type Sec = { k: string; label: string; ready: boolean };
 const SECTIONS: Sec[] = [["today", "Today"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
-  .map(([k, label]) => ({ k, label, ready: k === "today" }));
+  .map(([k, label]) => ({ k, label, ready: k === "today" || k === "results" }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
 const PHONE: [string, string, string[]][] = [["today", "Today", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
@@ -73,6 +74,11 @@ export default function GoldenDashboard() {
   const [utc, setUtc] = useState(false);
   const [sec, setSec] = useState("today");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // a link can open a section and a period: /#results or /#results/all
+  const hash0 = useRef<string | null>(null);   // read once (development runs an effect twice)
+  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (SECTIONS.some((x) => x.k === s0)) setSec(s0);
+    if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
+  useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "today" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
   const [isPhone, setIsPhone] = useState(false);
   useEffect(() => { const q = window.matchMedia("(max-width: 640px)"), h = () => setIsPhone(q.matches); h(); q.addEventListener("change", h); return () => q.removeEventListener("change", h); }, []);
 
@@ -86,6 +92,7 @@ export default function GoldenDashboard() {
   }, [data, grid, loading]);
   const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
   const d0 = todayStart(readAt || Date.now());
+  const per = useMemo(() => periodRange(days, dFrom, dTo), [days, dFrom, dTo, d0]);
   const live: LiveBar[] = useMemo(() => candles.filter((c) => c.m * 60000 >= d0).map((c) => ({ m: c.m, h: c.h, l: c.l, c: c.c })), [candles, d0]);
   const dots = useMemo(() => (loading ? [] : grid.h1Dots(d0 - CANDLE_DAYS * 86400000, Date.now() + 3600000)), [grid, d0, loading]);
 
@@ -137,8 +144,9 @@ export default function GoldenDashboard() {
     <div className="gd-body">
       {(() => { const list = SECTIONS.filter((s) => (isPhone ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
-          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : null}</h2>
+          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : <small> · {productName} · {per.dayLabel}</small>}</h2>
           {s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
+            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} />
             : <p className="gd-empty gd-soon">This section comes next, in the order of Kaiser&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
         </section>); })()}
       {!present && <details className="gd-glossary"><summary>How to read this page</summary><dl>

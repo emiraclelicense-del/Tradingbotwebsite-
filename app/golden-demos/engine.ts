@@ -496,6 +496,22 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number };   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
 export type GoldenData = { readAt?: string; four?: FourData; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
+// the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
+export function periodRange(days: DayMode, dFrom = "", dTo = "") {
+  const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
+  const monthStart = (back: number) => { const d = new Date(`${tdNow}T12:00:00Z`); return tradingDayStart(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)); };
+  // Kaiser 17 Dec page layout: This year / Last year (from the trading day of 1 January)
+  const yearStart = (back: number) => tradingDayStart(`${Number(tdNow.slice(0, 4)) - back}-01-01`);
+  // trading week: from Sunday 17:00 New York, named by its Monday
+  const wk = tradingWeekOf(tdNow);
+  const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [tradingDayStart(addDay(tdNow, -1)), today]
+    : days === "week" ? [tradingDayStart(wk), Infinity] : days === "lastweek" ? [tradingDayStart(addDay(wk, -7)), tradingDayStart(wk)]
+    : days === "all" ? [0, Infinity] : days === "since" ? [tradingDayStart("2026-11-02"), Infinity] : days === "month" ? [monthStart(0), Infinity] : days === "lastmonth" ? [monthStart(1), monthStart(0)]
+    : days === "year" ? [yearStart(0), Infinity] : days === "lastyear" ? [yearStart(1), yearStart(0)]
+    : days === "custom" ? [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity] : [tradingDayStart(addDay(tdNow, -(Number(days) - 1))), Infinity];
+  const dayLabel = days === "custom" ? `${dFrom || "…"} to ${dTo || "…"}` : DAY_OPTIONS.find((d) => d.value === days)?.label ?? days;
+  return { from, to, today, dayLabel };
+}
 export type DtMode = "clear" | "4h";
 export type GoldenFilters = { d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (Kaiser 15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
@@ -537,18 +553,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const newKey = `${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}`;
   // filters shared by everything on the page (time, chart, session, side)
   // Kaiser 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
-  const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
-  const monthStart = (back: number) => { const d = new Date(`${tdNow}T12:00:00Z`); return tradingDayStart(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)); };
-  // Kaiser 17 Dec page layout: This year / Last year (from the trading day of 1 January)
-  const yearStart = (back: number) => tradingDayStart(`${Number(tdNow.slice(0, 4)) - back}-01-01`);
-  // trading week: from Sunday 17:00 New York, named by its Monday
-  const wk = tradingWeekOf(tdNow);
-  const [from, to] = days === "today" ? [today, Infinity] : days === "yesterday" ? [tradingDayStart(addDay(tdNow, -1)), today]
-    : days === "week" ? [tradingDayStart(wk), Infinity] : days === "lastweek" ? [tradingDayStart(addDay(wk, -7)), tradingDayStart(wk)]
-    : days === "all" ? [0, Infinity] : days === "since" ? [tradingDayStart("2026-11-02"), Infinity] : days === "month" ? [monthStart(0), Infinity] : days === "lastmonth" ? [monthStart(1), monthStart(0)]
-    : days === "year" ? [yearStart(0), Infinity] : days === "lastyear" ? [yearStart(1), yearStart(0)]
-    : days === "custom" ? [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity] : [tradingDayStart(addDay(tdNow, -(Number(days) - 1))), Infinity];
-  const dayLabel = days === "custom" ? `${dFrom || "…"} to ${dTo || "…"}` : DAY_OPTIONS.find((d) => d.value === days)?.label ?? days;
+  const { from, to, today, dayLabel } = periodRange(days, dFrom, dTo);
+  const tdNow = tradingDayOf(Date.now());
   const pass = (iso: string, rowTf: string, rowSide: string) => {
     const ms = Date.parse(iso);
     return Number.isFinite(ms) && ms >= from && ms < to && (tf.length === 0 || tf.includes(rowTf)) && (session === "all" || sessionOf(iso) === session) && (side === "all" || rowSide.toLowerCase() === side);
@@ -1595,5 +1601,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // Kaiser 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
   // Golden Dashboard: the dot of every H1 candle that closed in (from, to] (e = its close time, ms)
   const h1Dots = (from: number, to: number) => h1Turns(dtN).st.filter((x) => x.e > from && x.e <= to).map((x) => ({ e: x.e, dot: x.dot }));
-  return { calculatedAt: new Date().toISOString(), book, h1Dots, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { calculatedAt: new Date().toISOString(), book, h1Dots, exVal, exMs, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

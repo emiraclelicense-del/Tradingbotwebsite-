@@ -523,7 +523,9 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
     zones_logged: zones.length, ...(more ? { more: true, note: "more than 60000 zones: narrow the dates or charts" } : {}),
     zones_by_source: { tradingview: zones.filter((z) => (z as { src?: string | null }).src !== "rebuilt").length, rebuilt_from_1_minute_candles: zones.filter((z) => (z as { src?: string | null }).src === "rebuilt").length },
     zones_by_chart: Object.fromEntries([...new Set(zones.map((z) => z.tf))].sort((x, y) => Number(x) - Number(y)).map((tf) => [chart(tf), zones.filter((z) => z.tf === tf).length])),
-    first_zone_marked_utc: zones.length ? zones[zones.length - 1].marked_at : null, last_zone_marked_utc: zones.length ? zones[0].marked_at : null,
+    // the earliest / latest marked time (rows are ordered by the OB candle; a big chart's zone is marked well after its candle)
+    first_zone_marked_utc: zones.reduce<string | null>((m, z) => (z.marked_at && (!m || Date.parse(z.marked_at) < Date.parse(m)) ? z.marked_at : m), null),
+    last_zone_marked_utc: zones.reduce<string | null>((m, z) => (z.marked_at && (!m || Date.parse(z.marked_at) > Date.parse(m)) ? z.marked_at : m), null),
     status_by_play: rep.counts,
     status_by_chart: Object.fromEntries([...rep.byChart].sort((x, y) => Number(x[0]) - Number(y[0])).map(([tf, c]) => [chart(tf), c])),
     active_now: rep.items.filter((x) => !x.z.out_at && !x.z.mitigated_at).length,

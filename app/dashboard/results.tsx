@@ -23,12 +23,26 @@ export default function Results({ f, p, from, to, label, utc, four, onDay }: { f
   const balPts = R.balance.map((x) => ({ k: x.day, label: dname(x.day), a: x.balance, b: x.low, bad: x.usd < 0, tip: <>day <b className={tone(x.usd)}>{sg0(x.usd)}</b>{x.low != null ? <> · balance before the day {sg0(x.before)}</> : null}</> }));
   const lead = R.leads;
 
+  const won = ts.filter((t) => t.won).length;
   return <div className="gd-sec">
-    <Card title={`The profit: ${sg0(st.total)}`} sub={<>{label} · the closed balance at the end of every trading day{eq ? ", and the equity at each day's lowest minute (open trades marked)" : ""}; losing days marked red</>}>
+    {/* the total result of the period first, then the balance and the detail tiles below */}
+    <section className="gd-total" aria-label="Total result">
+      <div className="gd-total-main"><span className="gd-total-k">Total result · {label}</span><b className={`gd-total-v ${tone(st.total)}`}>{sg0(st.total)}</b>
+        <span className="gd-total-n">{f.cost ? `after the $${COST} cost a lot` : "before cost"} · {f.oneLot ? "every trade at 1 lot" : "at the lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} exit</span></div>
+      <dl className="gd-total-list">
+        <div><dt>Trades</dt><dd>{st.n.toLocaleString("en-US")}</dd></div>
+        <div><dt>Won · lost</dt><dd><span className="gd-pos">{won.toLocaleString("en-US")}</span> · <span className="gd-neg">{(st.n - won).toLocaleString("en-US")}</span></dd></div>
+        <div><dt>Trading days</dt><dd>{st.days}</dd></div>
+        <div><dt>Lots</dt><dd>{lots(st.lots)}</dd></div>
+        {f.cost && <div><dt>Cost paid</dt><dd>{usd0(-st.fees)}</dd></div>}
+        {f.cost && <div><dt>Before cost</dt><dd className={tone(st.total + st.fees)}>{sg0(st.total + st.fees)}</dd></div>}
+      </dl>
+    </section>
+    <Card title="Balance, day by day" sub={<>{label} · the closed balance at the end of every trading day{eq ? ", and the equity at each day's lowest minute (open trades marked)" : ""}; losing days marked red</>}>
       <Lines pts={balPts} names={["balance", eq ? "lowest" : undefined]} label="Balance by trading day" />
     </Card>
     <div className="gd-tiles gd-tiles-6">
-      <Tile label="A day" value={<span className={tone(st.total / Math.max(1, st.days))}>{sg0(st.total / Math.max(1, st.days))}</span>} note={`${st.days} trading days · ${(st.n / Math.max(1, st.days)).toFixed(0)} trades a day`} />
+      <Tile label="Average a day" value={<span className={tone(st.total / Math.max(1, st.days))}>{sg0(st.total / Math.max(1, st.days))}</span>} note={`${st.days} trading days · ${(st.n / Math.max(1, st.days)).toFixed(0)} trades a day`} />
       <Tile label="Trades" value={st.n.toLocaleString("en-US")} note={`${lots(st.lots)} lots · ${(st.lots / st.n).toFixed(2)} a trade`} />
       <Tile label="Deepest fall" value={eq && eq.peak.usd < 0 ? <span className="gd-neg">{usd0(eq.peak.usd)}</span> : "—"} note={eq ? (eq.peak.usd < 0 ? `${when(eq.peak.t, utc)}` : "none") : "Golden Map exit only"}
         tip={eq ? `From the highest equity to the lowest, open trades marked every minute at the close (inside the minute, at the candle's worst: ${usd0(eq.peakIn.usd)}). From ${when(eq.peak.from, utc)}.` : undefined} />

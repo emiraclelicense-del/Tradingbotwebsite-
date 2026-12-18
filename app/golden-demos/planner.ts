@@ -68,9 +68,14 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
 export type EqDD = { usd: number; t: string; from: string; hi: number };
 // acct (optional): the account stop check (Kaiser 17 Dec part 2): near10 = the closest the equity (worst price inside the minute)
 // came to 90 % of the highest closed balance (below 0 = touched); lowest = the lowest equity (account + its fall)
-export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 0) {
+// stop (optional, Kaiser 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
+// and (1 - pct) x the highest closed balance; hit = the first minute it is reached (the figures here do not stop there)
+export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number }) {
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
-  const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX };
+  const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX,
+    // the deepest fall below the highest closed balance in % of that balance (acct + closed high), at the close and inside the minute
+    belowPct: { pct: 0, usd: 0, t: "", hi: 0 }, belowInPct: { pct: 0, usd: 0, t: "", hi: 0 },
+    stopNear: { usd: Infinity, t: "", line: 0 }, stopHit: "" };
   if (!T.length) return out;
   const add = new Map<number, STrade[]>(), rem = new Map<number, STrade[]>(), part = new Map<number, STrade[]>();
   const put = (mp: Map<number, STrade[]>, k: number, t: STrade) => { const a = mp.get(k); if (a) a.push(t); else mp.set(k, [t]); };
@@ -99,6 +104,14 @@ export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 
     if (Ew - eHi < out.peakIn.usd) out.peakIn = { usd: Ew - eHi, t: iso(m), from: iso(eHiT), hi: eHi };
     if (Ew < low) { low = Ew; out.lowestT = iso(m); }
     const n10 = acct + Ew - 0.9 * (acct + cHi); if (n10 < out.near10.usd) out.near10 = { usd: n10, t: iso(m), hi: acct + cHi };
+    if (acct > 0) {
+      const p = (E - cHi) / (acct + cHi), pIn = (Ew - cHi) / (acct + cHi);
+      if (p < out.belowPct.pct) out.belowPct = { pct: p, usd: E - cHi, t: iso(m), hi: acct + cHi };
+      if (pIn < out.belowInPct.pct) out.belowInPct = { pct: pIn, usd: Ew - cHi, t: iso(m), hi: acct + cHi };
+      if (stop) { const line = Math.max(stop.floor, (1 - stop.pct) * (acct + cHi)), gap = acct + Ew - line;
+        if (gap < out.stopNear.usd) out.stopNear = { usd: gap, t: iso(m), line };
+        if (gap <= 0 && !out.stopHit) out.stopHit = iso(m); }
+    }
   }
   out.lowest = low; out.cHi = cHi;
   return out;
@@ -149,4 +162,38 @@ export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData 
   for (const m of [...ev.keys()].sort((a, b) => a - b)) { n += ev.get(m)!; if (n > best + 1e-9) { best = n; bestT = m; } }
   if (best > 0) { out.mostLots = Math.round(best * 100) / 100; out.mostLotsT = new Date(bestT * 60000).toISOString(); }
   return out;
+}
+
+// Kaiser 18 Dec reply, item 5: the Golden Grid demo account, $100,000, WEEKLY COMPOUNDING. At every trading-week start (Sunday 17:00
+// New York) the multiplier = (lot per $100,000 / the Golden Grid average lot) x closed balance / 100,000 (balance = the account +
+// every trade closed before the week start), kept for the week (compounding off: the balance stays the account); each trade's lot =
+// its Golden Grid lot used x the multiplier, rounded down to 0.01, at least 0.01, at most the lot cap (0 = no cap). Account stop on
+// equity (worst price inside the minute): the $85,000 floor and 15 % below the highest closed balance; reached = close the open
+// trades, no new ones, alert, only Kaiser restarts (here: the first minute it would be reached; the figures do not stop there).
+export const GRID_ACCT = { acct: 100000, perLot: 0.2, avgLot: 1.58, floor: 85000, stopPct: 0.15, cap: 0 };
+export function gridAccount(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined, o: { perLot?: number; comp?: boolean; cap?: number } = {}) {
+  const A = GRID_ACCT.acct, K = (o.perLot ?? GRID_ACCT.perLot) / GRID_ACCT.avgLot, comp = o.comp !== false, cap = o.cap ?? GRID_ACCT.cap;
+  const P: PTrade[] = [];
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) P.push(t); }
+  P.sort((a, b) => a.s0 - b.s0);
+  const T: STrade[] = [], weeks: { week: string; start: number; mult: number; n: number; lots: number; usd: number; worst: number; worstDay: string }[] = [];
+  let capped = 0;
+  for (let i = 0; i < P.length; ) {
+    const wk = tradingWeekOf(P[i].day), s = Math.floor(tradingDayStart(wk) / 60000);
+    let bal = A; if (comp) for (const t of T) if (t.x < s) bal += t.v;
+    const mult = K * bal / A, w = { week: wk, start: bal, mult, n: 0, lots: 0, usd: 0, worst: 0, worstDay: "" }, dm = new Map<string, number>();
+    for (; i < P.length && tradingWeekOf(P[i].day) === wk; i++) {
+      const t = P[i]; let l = Math.max(0.01, lotDown(t.lot * mult)), cp = false;
+      if (cap > 0 && l > cap) { l = cap; cp = true; capped++; }
+      T.push({ ...t, lotS: l, v: t.v1 * l, capped: cp, cut: false });
+      w.n++; w.lots += l; w.usd += t.v1 * l; dm.set(t.day, (dm.get(t.day) ?? 0) + t.v1 * l);
+    }
+    const wd = [...dm].sort((a, b) => a[1] - b[1])[0]; if (wd) { w.worst = wd[1]; w.worstDay = wd[0]; }
+    weeks.push(w);
+  }
+  const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
+  const wd = [...day].sort((a, b) => a[1] - b[1])[0];
+  const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
+  const eq = equityOf(T, four, A, { floor: GRID_ACCT.floor, pct: GRID_ACCT.stopPct });
+  return { acct: A, k: K, comp, cap, capped, n: T.length, lots, profit, end: A + profit, weeks, worstDay: wd ? { day: wd[0], usd: wd[1] } : null, losingDays: [...day.values()].filter((v) => v < 0).length, days: day.size, eq };
 }

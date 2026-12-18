@@ -7,6 +7,7 @@ import MOVING from "./moving.json";
 import KMOVE from "./kmove.json";
 import EXIT_FIX from "./exit-times.json";
 import MIN_FIX from "./entry-exit-minutes.json";
+import D2_ROWS from "./d2-rows.json";
 import { alignedAt, hourBars, lotDown, minutePx, stallAt, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 export { recalcNote, low6, no1min, bounceOld, bounceSource };
@@ -82,7 +83,7 @@ export const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982"
 export const isoOfUnix = (x?: string) => { const v = Number(x); return Number.isFinite(v) && v > 1e8 ? new Date((v > 1e11 ? v : v * 1000)).toISOString() : ""; };
 
 
-export type ScriptZone = { minFix?: string; exitClosed?: boolean; t1x?: string; d100?: boolean; guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
+export type ScriptZone = { d2?: string; minFix?: string; exitClosed?: boolean; t1x?: string; d100?: boolean; guardSrc?: string; oldVer?: boolean; vinfo?: string; guard?: number | null; guardT?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; touch: string; result: string; entry: string; sl: string; tp: string; vres: string; strike: number | null; split: number | null; run: number | null; candle: string;
   closed: string; limits: string[]; filled: number | null; runs: string; maxMove: number | null; maxAgainst: number | null; trend: string; market: string; adx: number | null; pot: string; gate: string; tpHit: number | null; exitPx: number | null; reason: string; exitT?: string };
 // Golden RR Feed script result of one trigger (tv_trades GRB|... / GRC|..., virtual_info = the whole item)
 // Kaiser 10 Dec: Golden Flow (H1 ADX < 20 and the trade against fast M15, both gate inputs) and Golden Pulse (H1 efficiency (12),
@@ -425,6 +426,17 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
     const bNo1 = szFix.filter((z) => !(!z.recalc && bounceOld(z.tf, z.touch, z.vres, z.strike)) && hideB(z)).length;
     const bRec = szFix.filter((z) => z.recalc).length;
     const sz = szFix.filter((z) => (z.recalc || !bounceOld(z.tf, z.touch, z.vres, z.strike)) && !hideB(z));
+    // Kaiser 18 Dec reply, D2: the 14 M1 Bounce zones of 9-13 Nov the script lost to the same-candle bug (fixed 16 Nov), rebuilt
+    // (d2-rows.json): levels from the Touch & Go row of the same zone, the result on the 1-minute candles with the Golden_Bounce
+    // v1.31 / v1.39 rules (Strike / Split / Run / Guard, as recalc.json), the gate decision of the nearest Bounce M1 row of the same
+    // side, the session pause and one setup at a time. Counted only with the page switch d2 (off by default)
+    for (const x of D2_ROWS as { row: Record<string, unknown>; v: string; gateFrom: string; gateGap: number }[]) {
+      if (szFix.some((z) => z.key === x.row.key) || skFix.some((z) => z.key === x.row.key)) continue;   // the script has its own row
+      const z0 = toZone(x.row), v = x.v.split("|");
+      const z: ScriptZone = { ...z0, vres: v[1] ?? "", strike: num(v[2]), split: num(v[3]), run: num(v[4]), candle: unixUtc(v[0]), exitT: unixUtc(v[5]), guard: num(v[6]), guardT: unixUtc(v[7]), t1x: unixUtc(v[8]), recalc: "O",
+        d2: `REBUILT (same-candle bug, 9-13 Nov): the script lost this zone (touched and mitigated in the same minute); result on the 1-minute candles with the script's rules, gate decision of ${x.gateFrom} (${Math.abs(x.gateGap)} min ${x.gateGap < 0 ? "before" : "after"})` };
+      (String(x.row.result) === "blocked" ? skFix : sz).push(z);
+    }
     const { data: eaRows, error: eaErr } = eaRes;
     if (eaErr) errors.push("Could not load the demo account trades.");
     const lv: Live[] = liveRows(eaRows ?? []);
@@ -478,7 +490,7 @@ export type DayRange = { r: number; y: number | null; a: number | null; q: boole
 export type GoldenData = { readAt?: string; four?: FourData; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 export type DtMode = "clear" | "4h";
-export type GoldenFilters = { b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (Kaiser 15 Dec), on unless false
+export type GoldenFilters = { d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (Kaiser 15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
 const LAB_CACHE = new WeakMap<GoldenData, Map<string, unknown>>();
 function labCached<T>(data: GoldenData, key: string, make: () => T): T { const m = LAB_CACHE.get(data) ?? new Map<string, unknown>(); LAB_CACHE.set(data, m); if (!m.has(key)) m.set(key, make()); return m.get(key) as T; }
@@ -489,8 +501,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // before anything reads the times, so every clock rule (pause, Fed window, sessions, New York first hour ...) uses the real minute
   const mIso = (s: number) => new Date(s * 1000).toISOString().replace(".000Z", "+00:00"), mSp = (s: number) => new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
   const mTag = (f?: number[]) => (f ? [f[0] ? "entry" : "", f[1] ? "exit" : ""].filter(Boolean).join(" and ") : "");
-  const script = data.script.map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, exitClosed: f[1] ? false : z.exitClosed, minFix: mTag(f) } : z; });
-  const skipped = data.skipped.map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, minFix: mTag(f) } : z; });
+  // Kaiser 18 Dec reply, D2: the rebuilt zones only with the switch (off by default)
+  const d2On = f.d2 === true;
+  const script = data.script.filter((z) => d2On || !z.d2).map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, exitClosed: f[1] ? false : z.exitClosed, minFix: mTag(f) } : z; });
+  const skipped = data.skipped.filter((z) => d2On || !z.d2).map((z) => { const f = MINS.bounce[z.key + z.touch]; return f ? { ...z, touch: f[0] ? mIso(f[0]) : z.touch, exitT: f[1] ? mSp(f[1]) : z.exitT, minFix: mTag(f) } : z; });
   const brk = data.brk.map((x) => { const f = MINS.brk[x.key]; return f ? { ...x, t: f[0] ? mIso(f[0]) : x.t, exit: f[1] ? mSp(f[1]) : x.exit, minFix: mTag(f) } : x; });
   const rrM = (x: RrRow) => { const f = MINS.rr[x.key]; return f ? { ...x, trig: f[0] ? mIso(f[0]) : x.trig, exitT: f[1] ? mSp(f[1]) : x.exitT, minFix: mTag(f) } : x; };
   const rr = { ...data.rr, rb: data.rr.rb.map(rrM), rc: data.rr.rc.map(rrM) };
@@ -513,7 +527,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const dtm: DtMode = f.dtm === "4h" ? "4h" : "clear", bba = f.bba !== false, nyr = f.nyr !== false, a1s = f.a1s !== false;
   // Kaiser 18 Dec v4: b24 = Bounce lot with the 24-hour move (on unless false, on trial; Golden Grid only)
   const b24 = f.b24 !== false;
-  const newKey = `${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}`;
+  const newKey = `${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}`;
   // filters shared by everything on the page (time, chart, session, side)
   // Kaiser 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const tdNow = tradingDayOf(Date.now()), today = tradingDayStart(tdNow);
@@ -694,7 +708,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
       exitSub: [`Script: ${z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
-      moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.minFix ? [minNote(z.minFix)] : []), ...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(bxFix ? [EXIT_FIX_NOTE] : []), ...(z.exitClosed ? ["Exit time = the row's closed time (the chart candle it closed in): this script version did not send its exit minute"] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0],
+      moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.d2 ? [z.d2] : []), ...(z.minFix ? [minNote(z.minFix)] : []), ...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(bxFix ? [EXIT_FIX_NOTE] : []), ...(z.exitClosed ? ["Exit time = the row's closed time (the chart candle it closed in): this script version did not send its exit minute"] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0],
       rl: rlMake([r1Yes(z) && "Rule 1", fedMark(Date.parse(z.touch) / 1000) && "News rule", mdLive(z) && "Moving day", nyFirst(z.touch) && "New York first hour", lateHours(z.touch) && "Late hours", !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], !(relTagOf(z) && !swOn), !(relTagOf(z) && !swOn), z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) };   // switches off: a zone the script released (B / C) = the gate's skip, as in DEMO V1
   };
   // a zone the gate skipped that a rule concerns: Rule 1 skipped it (live) or the moving day takes it (paper result until it is on)
@@ -828,7 +842,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const dReading = (t: number | null | undefined) => (t == null ? "daily not known" : t > 0 ? "daily bullish" : t < 0 ? "daily bearish" : "daily equal");
   const rowExit = (r: Row) => Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || "");
   type SwHit = { add: Rule[]; tag: string };
-  const swInfo = (): Map<string, SwHit> => labCached(data, `sw|${v1}`, () => {
+  const swInfo = (): Map<string, SwHit> => labCached(data, `sw|${v1}${d2On ? "|d2" : ""}`, () => {
     const out = new Map<string, SwHit>(), zk = new Map(skipped.map((z) => [z.key + z.touch, z]));   // a Bounce row key = zone key + touch
     const zr = new Map(script.filter((z) => relTagOf(z)).map((z) => [z.key + z.touch, z]));          // zones the script released (Golden_Bounce v1.43)
     const base = [0, 1, 2, 3].flatMap((i) => rowsBy0(i, () => true)).filter((r) => r.rl && Number.isFinite(Date.parse(r.rl.t0)));

@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
+import GridAccount from "./grid-account";
 import { gridEquity } from "./planner";
 import { supabase } from "../supabase";
 import { ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
@@ -12,7 +13,7 @@ import { tradingDayOf, tradingDayStart } from "../trading-day";
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
 // "16 Dec 2026 06:50" (UTC)
 // Kaiser switches under "Rules and switches": the Golden Map with each switch on / off
-const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1", "dtp", "gbl", "bba", "nyr", "a1s", "b24"] as const;
+const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1", "dtp", "gbl", "bba", "nyr", "a1s", "b24", "d2"] as const;
 type SwKey = (typeof SW_KEYS)[number];
 type WhatIf = { map: number; n: number; dd: number };
 const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
@@ -55,6 +56,7 @@ export default function GoldenDemosPage() {
   const [a1s, setA1s] = useState(true);
   // Kaiser 18 Dec v4: Bounce lot with the 24-hour move ON (on trial)
   const [b24, setB24] = useState(true);
+  const [d2, setD2] = useState(false);
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
@@ -109,16 +111,16 @@ export default function GoldenDemosPage() {
   }, []);
   const [hv, setHv] = useState<number | null>(null);   // the hovered minute of the open P/L line
   const { rr, hidden } = data;
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
+  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const bk = useMemo(() => g.book(g.all, live), [g, live]);
   // Kaiser 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
   const geq = useMemo(() => (demo || loading ? null : gridEquity(g.shown, g.lotOf, data.four)), [g, data.four, demo, loading]);
-  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24]);
+  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2]);
   useEffect(() => {
     if (!swOpen || loading || demo) return;
     let alive = true;
-    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24 };
+    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2 };
     (async () => {
       const out: Partial<Record<SwKey, WhatIf>> = {};
       for (const k of SW_KEYS) {
@@ -371,6 +373,9 @@ export default function GoldenDemosPage() {
     { key: "zl", lg: "Reclaim lot by zone size", on: zl, set: setZl, li: null, tip: `Every Reclaim at the zone-size lot: ${ZL_K} / stop distance (entry to stop, USD), never above ${ZL_MAX}, rounded down to 0.01 (accounts 4-7 on the demo)`, off: "Off (lot used)", offTip: "the Reclaims at the lot used (Move score / EMA 50 cell), as in DEMO V1" },
     { key: "b24", lg: "Bounce with the 24-hour move (on trial)", on: b24, set: setB24, li: 18, tip: "Kaiser 18 Dec v4, Golden Grid only: a Golden Bounce's 24-hour position = (entry - low) / (high - low) of the 1,440 1-minute candles before the entry minute (a sell: 1 minus that); 0.5 or more (with the 24-hour move) = lot x1.15, below 0.5 = lot x0.69, after every other lot rule, rounded down to 0.01; Golden Signals and Golden Harvest keep their own lots", off: "Off", offTip: "off: the Bounce lots as before (still shown below as paper)" },
    ]],
+   ["Data", "rows rebuilt by the website", [
+    { key: "d2", lg: "D2 · 14 M1 Bounce zones 9-13 Nov (rebuilt)", on: d2, set: setD2, li: null, tip: "Kaiser 18 Dec reply (D2): the 14 M1 Bounce zones of 9-13 Nov the script lost to the same-candle bug (touched and mitigated in the same minute; fixed 16 Nov), rebuilt: levels of the Touch & Go row of the same zone, the result on the 1-minute candles with the script's rules (Strike / Split / Run / Guard), the gate decision of the nearest Bounce M1 row of the same side, the session pause and one setup at a time. Marked 'rebuilt (same-candle bug, 9-13 Nov)' in the row details", off: "Off (as the script sent)", offTip: "off: the page as the script sent it (these zones are not counted)" },
+   ]],
    ["Exit", "Golden Map, with its exit switch", [
     { key: "a1s", lg: "Rebound 3-zone target", on: a1s, set: setA1s, li: 17, tip: "Kaiser 18 Dec v2 (A1s): a Golden Rebound with H4 ADX 14 of 20 or more at the entry; of the Rebounds on the same side entered in the same 5 minutes only the highest chart: target = entry + 3 x the stop distance, the stop stays, else closed at the 4-hour mark (1-minute candles from the minute after the entry; exit label Rebound 3-zone target)", off: "Off (Golden Map)", offTip: "off: the Golden Map exit (still shown below as paper)" },
    ]],
@@ -488,6 +493,7 @@ export default function GoldenDemosPage() {
 
     {/* Kaiser 17 Dec: the account planner, under the period buttons */}
     {!demo && <PlanBox g={g} data={data} loading={loading} />}
+    {!demo && <GridAccount rows={g.shown} lotOf={g.lotOf} four={data.four} period={g.dayLabel} loading={loading} />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd0(stMap.mapLotCost) : "—"}</strong>

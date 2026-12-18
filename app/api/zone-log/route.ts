@@ -5,7 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 // Golden scripts see, traded or not. Log only: the four Golden scripts, the bridge and the EAs are not involved.
 // The alert webhook posts {"src":"zlog","token":"...","symbol":"XAUUSD","tf":"5","z":"<item>;<item>..."} with
 // item = <zone id s>,<dir 1/-1>,<top>,<bottom>,<zone SL>,<marked s>,<first touch s>,<left the live list s>,<mitigated s>
-// (blank = not yet). The zone id is the OB candle's open time, the same id as the Golden rows (key ...|<id ms>).
+// (blank = not yet), then (v1.01, 18 Dec) <touches n>,<touch s>|<touch s>|... = every touch of E1 while in the live list (a candle
+// reaching E1 after one that did not), its count and the times (up to 20). The zone id is the OB candle's open time, the same id as the Golden rows (key ...|<id ms>).
 // TradingView webhooks cannot send headers, so the token is in the body: it must equal M1_FEED_TOKEN (or EA_LOG_TOKEN).
 // A zone sent again replaces its row (the script always sends the zone's newest state). The table is read only with the service
 // key (connector tool "zones"); it has no public read policy.
@@ -40,14 +41,18 @@ export async function POST(request: Request) {
     const id = num(p[0]), dir = num(p[1]), top = num(p[2]), bottom = num(p[3]);
     if (id === null || id < 1e9 || (dir !== 1 && dir !== -1) || top === null || bottom === null || top < bottom) continue;
     const zid = id * 1000, k = `${symbol}|${tf}|${zid}`;
-    seen.set(k, { key: k, symbol, tf, zid, dir, top, bottom, sl: num(p[4]), marked_at: at(p[5], now), touched_at: at(p[6], now), out_at: at(p[7], now), mitigated_at: at(p[8], now), updated_at: new Date(now).toISOString() });
+    const tn = num(p[9]), touches = (p[10] ?? "").split("|").map((x) => at(x, now)).filter((x): x is string => !!x).slice(0, 20);
+    seen.set(k, { key: k, symbol, tf, zid, dir, top, bottom, sl: num(p[4]), marked_at: at(p[5], now), touched_at: at(p[6], now), out_at: at(p[7], now), mitigated_at: at(p[8], now), updated_at: new Date(now).toISOString(),
+      ...(tn !== null ? { touch_n: Math.max(0, Math.round(tn)), touches: touches.join(",") } : {}) });
   }
   const rows = [...seen.values()];
   if (!rows.length) return Response.json({ ok: true, stored: 0 });
   if (rows.length > 300) return Response.json({ error: "too many zones in one call" }, { status: 400 });
 
   const db = createClient(url, key, { auth: { persistSession: false } });
-  const { error } = await db.from("zone_log").upsert(rows, { onConflict: "key" });
+  let { error } = await db.from("zone_log").upsert(rows, { onConflict: "key" });
+  // the touch columns (18 Dec) not added to the table yet: store the zones without them, so no zone is lost
+  if (error && /touch_n|touches/.test(error.message)) ({ error } = await db.from("zone_log").upsert(rows.map(({ touch_n: _n, touches: _t, ...r }) => r), { onConflict: "key" }));
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ ok: true, stored: rows.length });
 }

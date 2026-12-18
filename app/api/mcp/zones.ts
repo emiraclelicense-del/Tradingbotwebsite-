@@ -5,7 +5,7 @@ import { minutePx, type FourData } from "../../golden-demos/four";
 import type { Row } from "../../golden-demos/engine";
 
 export type ZoneRow = { key: string; symbol: string; tf: string; zid: number; dir: number; top: number; bottom: number; sl: number | null;
-  marked_at: string | null; touched_at: string | null; out_at: string | null; mitigated_at: string | null; updated_at: string };
+  marked_at: string | null; touched_at: string | null; out_at: string | null; mitigated_at: string | null; updated_at: string; touch_n?: number | null; touches?: string | null };
 
 export const ZONE_PLAYS = ["Golden Bounce", "Golden Break", "Golden Rebound", "Golden Reclaim"] as const;
 export const ZONE_STATUS = ["TRADED", "SKIPPED", "MISSED", "NEVER REACHED", "ACTIVE", "WAITING", "NO SCRIPT DATA"] as const;

@@ -440,14 +440,17 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
   const stW = pick(a.status, ["all", "traded", "skipped", "missed", "never_reached", "active", "waiting", "no_script_data"] as const, "all");
   const stName = stW === "all" ? null : stW.toUpperCase().replace(/_/g, " ");
   const onlyActive = a.active === true || String(a.active ?? "").toLowerCase() === "true";
+  // v1.01 (18 Dec): touch_n / touches; an older table without these columns is read without them
+  let cols = "key,symbol,tf,zid,dir,top,bottom,sl,marked_at,touched_at,out_at,mitigated_at,updated_at,touch_n,touches";
   const build = () => {
-    let q = db.from("zone_log").select("key,symbol,tf,zid,dir,top,bottom,sl,marked_at,touched_at,out_at,mitigated_at,updated_at").eq("symbol", "XAUUSD");
+    let q = db.from("zone_log").select(cols).eq("symbol", "XAUUSD");
     if (tfs.length) q = q.in("tf", tfs);
     if (f) q = q.gte("marked_at", f);
     if (t) q = q.lt("marked_at", t);
     return q.order("zid", { ascending: false });
   };
-  const { rows: zr, more } = await paged(build, 60000);
+  const got = await paged(build, 60000).catch(async (e: Error) => { if (!/touch_n|touches/.test(e.message)) throw e; cols = cols.replace(",touch_n,touches", ""); return paged(build, 60000); });
+  const { rows: zr, more } = got;
   const zones = (zr as ZoneRow[]).map((z) => ({ ...z, zid: Number(z.zid), dir: Number(z.dir), top: Number(z.top), bottom: Number(z.bottom), sl: z.sl == null ? null : Number(z.sl) }));
   const data = await loadGolden(pub);
   if (data.error) throw new Error(data.error);
@@ -469,9 +472,27 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
     prices_to_utc: rep.pricesTo,
     rows_total: sel.length,
     rows: sel.slice(0, n).map(({ z }) => ({ key: z.key, chart: chart(z.tf), side: z.dir === 1 ? "buy zone" : "sell zone", zone_top: z.top, zone_bottom: z.bottom, e1: z.dir === 1 ? z.top : z.bottom, zone_sl: z.sl,
-      ob_candle_utc: new Date(z.zid).toISOString(), marked_utc: z.marked_at, first_touch_utc: z.touched_at, left_list_utc: z.out_at, mitigated_utc: z.mitigated_at, ...zoneEnd(z), active: !z.out_at && !z.mitigated_at,
+      ob_candle_utc: new Date(z.zid).toISOString(), marked_utc: z.marked_at, first_touch_utc: z.touched_at, touch_count: z.touch_n ?? null, touches_utc: z.touches ? z.touches.split(",") : [], left_list_utc: z.out_at, mitigated_utc: z.mitigated_at, ...zoneEnd(z), active: !z.out_at && !z.mitigated_at,
       plays: Object.fromEntries(rep.full(z).map(([p, o]) => [ZONE_PLAYS[p], o])) })),
     statuses: ZONE_STATUS,
+    // Kaiser 18 Dec (D1 item 4): the zones whose ids are in the Golden rows' keys but not (yet) in zone_log, from the rows themselves:
+    // chart, side, E1 and zone SL as the play's row has them (Bounce: its E1 / zone SL; Rebound / Reclaim: Zone E1 / Zone SL), the
+    // first touch the rows show and each play's row (taken with the rules or its skip reason). Top / bottom / marked time are only in
+    // the zone log.
+    zones_from_golden_rows: (() => { const logged = new Set(zones.map((z) => `${z.tf}|${z.zid}`)), by = new Map<string, { tf: string; zid: number; side: string; e1: string | null; sl: string | null; touch: string | null; plays: Record<string, unknown[]> }>();
+      for (const r of g.all) { if (!r.rl) continue; const zid = Number((r.key.split("|")[3] ?? "").replace(/\d{4}-\d{2}-\d{2}T.*$/, "")); if (!(zid > 1e12)) continue;
+        const mk = (f ? Date.parse(f) : -Infinity), mt = (t ? Date.parse(t) : Infinity); if (zid < mk - 7 * 86400000 || zid >= mt) continue;
+        if (tfs.length && !tfs.includes(r.tf)) continue; const k = `${r.tf}|${zid}`; if (logged.has(k)) continue;
+        const lv = (re: RegExp) => r.levels.find(([n]) => re.test(n))?.[1] || null;
+        const o = by.get(k) ?? { tf: r.tf, zid, side: r.side.toLowerCase() === "buy" ? "buy zone" : "sell zone", e1: null, sl: null, touch: null, plays: {} };
+        o.e1 ??= r.play === 0 ? r.entry || lv(/^E1$/) : lv(/^Zone E1$/); o.sl ??= r.play === 0 ? lv(/^(Zone SL|SL)$/) : lv(/^Zone SL$/);
+        const tc = r.play === 0 ? r.t : null; if (tc && (!o.touch || tc < o.touch)) o.touch = tc;
+        (o.plays[ZONE_PLAYS[r.play]] ??= []).push({ row_key: r.tk ?? r.key, entry_utc: r.rl.t0, taken_with_rules: r.rl.inR, skip_reason: reasonOf(r), golden_map: r.map ?? null });
+        by.set(k, o); }
+      const list = [...by.values()].sort((a, b) => b.zid - a.zid);
+      return { note: "zones seen in the Golden rows (from the period's start, OB candle up to 7 days before it) that the zone log does not hold yet; top / bottom / marked time only in the zone log", zones: list.length,
+        by_chart: Object.fromEntries([...new Set(list.map((x) => x.tf))].sort((x, y) => Number(x) - Number(y)).map((tf) => [chart(tf), list.filter((x) => x.tf === tf).length])),
+        rows: list.slice(0, n).map((x) => ({ chart: chart(x.tf), side: x.side, ob_candle_utc: new Date(x.zid).toISOString(), e1: x.e1 ? Number(x.e1) : null, zone_sl: x.sl ? Number(x.sl) : null, first_touch_utc_bounce: x.touch, plays: x.plays })) }; })(),
   });
 }
 

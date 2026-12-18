@@ -26,10 +26,10 @@ export default function Results({ f, p, from, to, label, utc, four, onDay }: { f
   const won = ts.filter((t) => t.won).length;
   return <div className="gd-sec">
     {/* the total result of the period first, then the balance and the detail tiles below */}
-    <section className="gd-total" aria-label="Total result">
-      <div className="gd-total-main"><span className="gd-total-k">Total result · {label}</span><b className={`gd-total-v ${tone(st.total)}`}>{sg0(st.total)}</b>
-        <span className="gd-total-n">{f.cost ? `after the $${COST} cost a lot` : "before cost"} · {f.oneLot ? "every trade at 1 lot" : "at the lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} exit</span></div>
-      <dl className="gd-total-list">
+    <section className="gd-totcard" aria-label="Total result">
+      <div className="gd-totcard-main"><span className="gd-totcard-k">Total result · {label}</span><b className={`gd-totcard-v ${tone(st.total)}`}>{sg0(st.total)}</b>
+        <span className="gd-totcard-n">{f.cost ? `after the $${COST} cost a lot` : "before cost"} · {f.oneLot ? "every trade at 1 lot" : "at the lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} exit</span></div>
+      <dl className="gd-totcard-list">
         <div><dt>Trades</dt><dd>{st.n.toLocaleString("en-US")}</dd></div>
         <div><dt>Won · lost</dt><dd><span className="gd-pos">{won.toLocaleString("en-US")}</span> · <span className="gd-neg">{(st.n - won).toLocaleString("en-US")}</span></dd></div>
         <div><dt>Trading days</dt><dd>{st.days}</dd></div>

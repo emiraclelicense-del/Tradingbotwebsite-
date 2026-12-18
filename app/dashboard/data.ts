@@ -1,6 +1,6 @@
 // Golden Dashboard: the figures of each section, worked out once for the page and for the connector's golden_dashboard tool (the
 // same code, the same numbers).
-import { COST, type GoldenData, type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { ALL_TFS, COST, type GoldenData, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { equityOf, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { tradingWeekOf } from "../trading-day";
 import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, openOf, partOf, statOf, type CT, type Filters, type Prod, type Product } from "./model";
@@ -75,3 +75,24 @@ function leadsOf(ts: CT[]) {
   out.push({ t: "What needs a look", warn: true, s: weak ? `${weak.k}: ${sg0(weak.per)} a trade on ${weak.n} trades (${sg0(weak.total)}), the weakest pair with ${FEW} trades or more.` : "Nothing stands out yet." });
   return out;
 }
+
+// ---- section C: timeframes (Kaiser 18 Dec design) ----
+// every chart M1 ... H4 for each play (trades by the trading day of their entry, as Results), the play x chart heat map and the
+// plain rankings of the play + chart pairs (by total: every pair with trades; by per trade: 30 trades or more, Part 0.5)
+export type TfCell = { play: number; tf: string; ts: CT[]; n: number; total: number; perTrade: number; winRate: number; pf: number | null };
+export function timeframesData(p: Prod, f: Filters, from: number, to: number) {
+  const ts = closedOf(p, f, from, to, false), st = statOf(ts, null, f.cost);
+  const cell = (play: number, tf: string, xs: CT[]): TfCell => {
+    const n = xs.length, total = xs.reduce((a, t) => a + t.v, 0), won = xs.filter((t) => t.won), lost = xs.filter((t) => !t.won);
+    const w$ = won.reduce((a, t) => a + t.v, 0), l$ = -lost.reduce((a, t) => a + t.v, 0);
+    return { play, tf, ts: xs, n, total, perTrade: n ? total / n : 0, winRate: n ? won.length / n : 0, pf: l$ > 0 ? w$ / l$ : n && w$ > 0 ? null : 0 };
+  };
+  // play -1 = every play; tf "" = every chart
+  const grid = [-1, 0, 1, 2, 3].map((k) => [...ALL_TFS, ""].map((tf) => cell(k, tf, ts.filter((t) => (k < 0 || t.play === k) && (!tf || t.tf === tf)))));
+  const pairs = grid.slice(1).flatMap((row) => row.slice(0, -1)).filter((c) => c.n > 0);
+  const by = (k: (c: TfCell) => number, xs: TfCell[], dir: 1 | -1) => [...xs].sort((a, b) => dir * (k(b) - k(a))).slice(0, 10);
+  const enough = pairs.filter((c) => c.n >= FEW);
+  return { ts, st, grid, tfs: ALL_TFS, pairs,
+    rank: { bestTotal: by((c) => c.total, pairs, 1), weakTotal: by((c) => c.total, pairs, -1), bestPer: by((c) => c.perTrade, enough, 1), weakPer: by((c) => c.perTrade, enough, -1) } };
+}
+export type TimeframesData = ReturnType<typeof timeframesData>;

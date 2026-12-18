@@ -10,14 +10,16 @@ import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, periodRange, typ
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, gridOf, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
+import Timeframes from "./timeframes";
 import Results from "./results";
+import { watchTvSync } from "../golden-demos/tvwatch";
 import { hmP, hmU, tfName } from "./ui";
 
 type Sec = { k: string; label: string; ready: boolean };
-const SECTIONS: Sec[] = [["today", "Today"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
-  .map(([k, label]) => ({ k, label, ready: k === "today" || k === "results" }));
+const SECTIONS: Sec[] = [["today", "Live"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
+  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
-const PHONE: [string, string, string[]][] = [["today", "Today", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
+const PHONE: [string, string, string[]][] = [["today", "Live", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
@@ -32,16 +34,15 @@ export default function GoldenDashboard() {
   const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
   useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
 
-  // the Golden data (the server's copy; the newest TradingView rows every 5 minutes)
+  // the Golden data (the server's copy; read again when the TradingView rows change, checked every minute)
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let alive = true;
-    const load = async (fresh: boolean) => { const d = await loadGoldenFast(supabase, fresh); if (alive && !d.error) { setData(d); setLoading(false); } else if (alive) setLoading(false); };
-    const sync = () => fetch("/api/tv-sync", { method: "POST" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j: { trades?: number } | null) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
-    load(false).then(sync);
-    const id = setInterval(() => { if (document.visibilityState === "visible") sync(); }, 5 * 60000);
-    return () => { alive = false; clearInterval(id); };
+    let readAt: string | undefined, stop = () => {};
+    const load = async (fresh: boolean) => { const d = await loadGoldenFast(supabase, fresh); if (alive && !d.error) { readAt = d.readAt; setData(d); setLoading(false); } else if (alive) setLoading(false); };
+    load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
+    return () => { alive = false; stop(); };
   }, []);
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -103,7 +104,7 @@ export default function GoldenDashboard() {
   const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
 
   const box = (label: string, value: string, body: React.ReactNode) => <details className="gd-box"><summary><span className="gd-box-l">{label}</span><span className="gd-box-v">{value}</span><i aria-hidden>▾</i></summary><div className="gd-box-body">{body}</div></details>;
-  // the period buttons: Today shows only today (live), so a longer period opens Results with that period; the Today tab sets Today
+  // the period buttons: the Live tab shows only today, so a longer period opens Results with that period; the Live tab (Kaiser 18 Dec: was "Today") sets Today
   const pickDays = (v: DayMode) => { setDays(v); if (sec === "today" && v !== "today") setSec("results"); };
   const pickSec = (k: string) => { setSec(k); if (k === "today") setDays("today"); };
   const opt = <T,>(cur: T, v: T, label: string, on: (v: T) => void) => <button key={label} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => on(v)}>{label}</button>;
@@ -150,6 +151,7 @@ export default function GoldenDashboard() {
           <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : <small> · {productName} · {per.dayLabel}</small>}</h2>
           {s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} />
+            : s.k === "timeframes" ? <Timeframes f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />
             : <p className="gd-empty gd-soon">This section comes next, in the order of Kaiser&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
         </section>); })()}
       {!present && <details className="gd-glossary"><summary>How to read this page</summary><dl>

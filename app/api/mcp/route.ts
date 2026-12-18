@@ -39,6 +39,9 @@ import { HV_ACCT, HV_FAMILIES, HV_PART, HV_SW, HV_X, hvGolden, hvRecord, hvStats
 import { LISTS, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
+// News: where a row came from / where its actual came from, in words (Kaiser 18 Dec)
+const ROW_FROM: Record<string, string> = { feed: "ForexFactory calendar", manual: "added by hand", import: "calendar file" };
+const ACTUAL_FROM: Record<string, string> = { fxstreet: "FXStreet", fxempire: "FXEmpire", manual: "by hand", import: "calendar file" };
 
 // MCP connector (Model Context Protocol, Streamable HTTP, stateless JSON): lets Claude read this site's data.
 // READ-ONLY: M1 candles, the Pine script trades (tv_trades: Golden Bounce / Break / Rebound / Reclaim ...) and the EA trades.
@@ -223,7 +226,7 @@ const TOOLS = [
   },
   {
     name: "news",
-    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself when the match is sure: FXStreet calendar, FXEmpire as the backup after 10 minutes, looked for every minute for 30 minutes after each release; else by hand), actual_status (filled / upcoming / checking = first 30 minutes / pending = still missing after 30 minutes, not zero / no_figure = statement, speech or holiday), actual_source (where the actual came from: fxstreet / fxempire / manual = by hand / import = a calendar file), forecast, previous, note, source = where the ROW came from (feed = the ForexFactory weekly calendar, manual = added by hand, import = a calendar file)). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself when the match is sure: FXStreet calendar, FXEmpire as the backup after 10 minutes, looked for every minute for 30 minutes after each release; else by hand), actual_status (filled / upcoming / checking = first 30 minutes / pending = still missing after 30 minutes, not zero / no_figure = statement, speech or holiday), actual_source (where the actual came from: FXStreet / FXEmpire / by hand / calendar file), forecast, previous, note, row_from = where the ROW came from (ForexFactory calendar / added by hand / calendar file)). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -642,9 +645,11 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       return q.order("at", { ascending: true }).order("id", { ascending: true });
     };
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
-    const nowMs = Date.now(), events = (rows as unknown as Record<string, string | null>[]).map(({ actual_source: as0, ...r }) => ({ ...r,
+    const nowMs = Date.now(), events = (rows as unknown as Record<string, string | null>[]).map(({ actual_source: as0, source: src0, ...r }) => ({ ...r,
+      // Kaiser 18 Dec: "source" read as the actual's source; the row's origin is now row_from, the actual's source actual_source
+      ...(src0 != null ? { row_from: ROW_FROM[String(src0)] ?? String(src0) } : {}),
       actual_status: actualStatus({ title: String(r.title ?? ""), country: String(r.country ?? ""), impact: r.impact, at: String(r.at ?? ""), previous: r.previous, forecast: r.forecast, actual: r.actual }, nowMs),
-      ...(String(r.actual ?? "").trim() ? { actual_source: probeSrc.error ? "not recorded yet (the actual_source column is being added)" : String(as0 ?? "").trim() || "not recorded (filled before 18 Dec)" } : {}) }));
+      ...(String(r.actual ?? "").trim() ? { actual_source: probeSrc.error ? "not recorded yet (the actual_source column is being added)" : ACTUAL_FROM[String(as0 ?? "").trim()] ?? (String(as0 ?? "").trim() || "not recorded (filled before 18 Dec)") } : {}) }));
     const pending = events.filter((e) => e.actual_status === "pending").length;
     return { count: events.length, ...note(more), actual_status_meaning: ACTUAL_STATUS_NOTE, ...(pending ? { pending } : {}), events };
   }

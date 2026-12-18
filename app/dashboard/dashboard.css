@@ -176,13 +176,19 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 @media (max-width:1100px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(3,minmax(0,1fr))}.gd-plain,.gd-mult{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-plain{grid-template-columns:1fr}.gd-cal-grid{grid-template-columns:repeat(5,36px)}.gd-cal-d{height:36px}}
 /* Results: the total result card first */
-.gd-total{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 28px;padding:18px 22px;background:var(--gd-card);border:1px solid var(--gd-border);border-radius:14px}
-.gd-total-main{display:flex;flex-direction:column;gap:4px;min-width:0}
-.gd-total-k{font-size:13px;color:var(--gd-muted);font-weight:600}
-.gd-total-v{font-size:40px;line-height:1.1;font-weight:800;letter-spacing:-.01em}
-.gd-total-n{font-size:12px;color:var(--gd-muted)}
-.gd-total-list{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
-.gd-total-list div{display:flex;flex-direction:column;gap:2px}
-.gd-total-list dt{font-size:12px;color:var(--gd-muted)}
-.gd-total-list dd{margin:0;font-size:18px;font-weight:700}
-@media (max-width:640px){.gd-total-v{font-size:30px}.gd-total-list{gap:8px 18px}.gd-total-list dd{font-size:15px}}
+.gd-totcard{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 28px;padding:18px 22px;background:var(--gd-card);border:1px solid var(--gd-border);border-radius:14px}
+.gd-totcard-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+.gd-totcard-k{font-size:13px;color:var(--gd-muted);font-weight:600}
+.gd-totcard-v{font-size:40px;line-height:1.1;font-weight:800;letter-spacing:-.01em}
+.gd-totcard-n{font-size:12px;color:var(--gd-muted)}
+.gd-totcard-list{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+.gd-totcard-list div{display:flex;flex-direction:column;gap:2px}
+.gd-totcard-list dt{font-size:12px;color:var(--gd-muted)}
+.gd-totcard-list dd{margin:0;font-size:18px;font-weight:700}
+@media (max-width:640px){.gd-totcard-v{font-size:30px}.gd-totcard-list{gap:8px 18px}.gd-totcard-list dd{font-size:15px}}
+/* Timeframes: the play x chart heat map */
+.gd .gd-heat th:first-child,.gd .gd-heat td:first-child{width:1%}
+.gd .gd-heat td.gd-hc{text-align:center;min-width:52px;padding:9px 6px;font-weight:600;border:2px solid var(--gd-card)}
+.gd .gd-heat td.gd-hfew{outline:1px dashed var(--gd-muted);outline-offset:-4px;opacity:.75}
+.gd .gd-heat td.gd-hc.on{box-shadow:inset 0 0 0 2px var(--gd-text)}
+.gd-pick{margin-top:12px;display:flex;flex-direction:column;gap:6px}

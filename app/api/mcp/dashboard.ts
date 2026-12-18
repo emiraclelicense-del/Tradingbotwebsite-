@@ -4,20 +4,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
-import { resultsData, todayData, todayTiles } from "../../dashboard/data";
+import { resultsData, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, "public", "public", any, any>;
 const SECTIONS = ["today", "results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"] as const;
-const READY = ["today", "results"];
+const READY = ["today", "results", "timeframes"];
 const DAYS = ["today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "all"] as const;
 
 export const DASH_TOOL = {
   name: "golden_dashboard",
   description: "Golden Dashboard, the website's opening page (/, Kaiser 18 Dec design): every statistic of Golden Grid, Golden Signals or Golden Harvest (one product at a time, at its own lots and exit) with the SAME numbers the page shows. Built section by section: "
     + `ready now: ${READY.join(", ")}; coming in the design's order: ${SECTIONS.filter((x) => !READY.includes(x)).join(", ")}. `
-    + "today = section A, live (closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, lots open, open trades, today's closed trades, the open profit minute by minute, the dot hour by hour). "
+    + "today = section A, the Live tab on the page (closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, lots open, open trades, today's closed trades, the open profit minute by minute, the dot hour by hour). "
+    + "timeframes = section C for a period: the play x chart heat map (trades, total, per trade, win rate, profit factor; under 30 trades marked few), the 10 best and 10 weakest play + chart pairs by total and by per trade (30 trades or more), and the standard stat block of every chart for all plays and each play. "
     + "results = section B for a period (trades by the trading day of their entry, as the Golden Grid page): the standard stat block, the tiles (a day, deepest fall with open trades minute by minute, closed drawdown, below the best balance, worst day), the plain-words leads, every day (balance and the day's lowest equity), every week with its lowest day and TOTAL, the four plays, each play by exit / side / daily trend, trades by result, buy and sell by week, trades a day. "
     + "Trading day = to 17:00 New York, named by the date it ends on; times UTC (PKT = UTC + 5).",
   inputSchema: {
@@ -25,7 +26,7 @@ export const DASH_TOOL = {
     properties: {
       section: { type: "string", description: `${SECTIONS.join(", ")} (default today; ready: ${READY.join(", ")})` },
       product: { type: "string", description: "golden_grid (default), golden_signals or golden_harvest" },
-      days: { type: "string", description: "results: the period - today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or all (default); or give from / to" },
+      days: { type: "string", description: "results / timeframes: the period - today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or all (default); or give from / to" },
       from: { type: "string", description: "results: first trading day YYYY-MM-DD" },
       to: { type: "string", description: "results: last trading day YYYY-MM-DD" },
       play: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
@@ -125,6 +126,23 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
       open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], note: "the open part only: a part banked at its first target leaves the line at that minute",
         rows: bk.line.map((x) => [utc(x[0])!.slice(11), m2(x[1] + adj * (x[8] + x[9])), m2(x[2] + adj * x[8]), m2(x[3] + adj * x[9]), x[4], x[5]]) },
       dot_by_hour: grid.h1Dots(d0, Date.now()).map((x) => ({ h1_closed_utc: utc(x.e), dot: x.dot || null })) };
+  }
+
+  // timeframes (section C): the play x chart heat map, the rankings of the pairs, the stat block of every chart for each play
+  if (section === "timeframes") {
+    const dFrom = ymd(a.from), dTo = ymd(a.to);
+    const days: DayMode = dFrom || dTo ? "custom" : pick(a.days, DAYS, "all");
+    const per = periodRange(days, dFrom, dTo), T = timeframesData(p, f, per.from, per.to);
+    const cj = (c: TfCell) => (c.n ? { trades: c.n, total: m2(c.total), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), profit_factor: c.pf == null ? "no losses" : m2(c.pf), ...(c.n < 30 ? { few_trades: true } : {}) } : null);
+    const pj = (c: TfCell) => ({ pair: `${SHORT[c.play]} ${tfName(c.tf)}`, trades: c.n, total: m2(c.total), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), ...(c.n < 30 ? { few_trades: true } : {}) });
+    const tfs = T.tfs.filter((_, i) => T.grid[0][i].n > 0), last = T.grid[0].length - 1;
+    return { ...base, section: "timeframes (C)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}`,
+      total: m2(T.st.total), trades: T.st.n,
+      heat_map: { note: "play x chart: each box = trades, total, per trade, win rate, profit factor; null = no trades; few_trades = under 30",
+        rows: Object.fromEntries([1, 2, 3, 4, 0].map((k) => [k ? SHORT[k - 1] : "All plays", { ...Object.fromEntries(tfs.map((tf) => [tfName(tf), cj(T.grid[k][T.tfs.indexOf(tf)])])), "All charts": cj(T.grid[k][last]) }])) },
+      rankings: { best_10_by_total: T.rank.bestTotal.map(pj), weakest_10_by_total: T.rank.weakTotal.map(pj), best_10_by_per_trade_30_or_more: T.rank.bestPer.map(pj), weakest_10_by_per_trade_30_or_more: T.rank.weakPer.map(pj) },
+      stat_blocks: Object.fromEntries([-1, 0, 1, 2, 3].map((k) => [k < 0 ? "All plays" : SHORT[k], Object.fromEntries([...tfs.map((tf) => [tfName(tf), T.grid[k + 1][T.tfs.indexOf(tf)].ts] as const).filter(([, ts]) => ts.length), ["All charts", T.grid[k + 1][last].ts] as const]
+        .map(([n, ts]) => [n, statJson(statOf(ts, T.st.total, f.cost))]))])) };
   }
 
   // results

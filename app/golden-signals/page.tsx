@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
 import { supabase } from "../supabase";
+import { watchTvSync } from "../golden-demos/tvwatch";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
@@ -38,18 +39,17 @@ export default function GoldenSignalsPage() {
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
-    let alive = true;
-    // the one compressed server snapshot (/api/golden-data) as on Golden Gate Updated; after the TradingView sync, read again
-    // (fresh) only when it brought new rows
+    let alive = true, readAt: string | undefined, stop = () => {};
+    // the one compressed server snapshot (/api/golden-data) as on Golden Gate Updated; the TradingView rows checked every minute,
+    // read again (fresh) when they changed (tvwatch.ts, Kaiser 18 Dec)
     async function load(fresh = false) {
       const d = await loadGoldenFast(supabase, fresh);
       if (!alive) return;
       if (d.error) setError(d.error);
-      setData(d); setLoading(false);
+      readAt = d.readAt; setData(d); setLoading(false);
     }
-    load().then(() => fetch("/api/tv-sync", { method: "POST" })).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
-    return () => { alive = false; };
+    load().then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
+    return () => { alive = false; stop(); };
   }, []);
 
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]

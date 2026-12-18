@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
+import { watchTvSync } from "../golden-demos/tvwatch";
 import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } from "../golden-demos/engine";
 import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
@@ -26,9 +27,11 @@ export default function GoldenHarvestPage() {
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    let alive = true;
-    loadGoldenFast(supabase).then((d) => { if (alive) { setData(d); setLoading(false); } });
-    return () => { alive = false; };
+    // Kaiser 18 Dec: the TradingView rows checked every minute, read again when they changed (tvwatch.ts)
+    let alive = true, readAt: string | undefined, stop = () => {};
+    const load = (fresh: boolean) => loadGoldenFast(supabase, fresh).then((d) => { if (alive && (!fresh || !d.error)) { readAt = d.readAt; setData(d); } if (alive) setLoading(false); });
+    load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
+    return () => { alive = false; stop(); };
   }, []);
   const [sw, setSw] = useState<Record<SwKey, boolean>>(SW);
   const [days, setDays] = useState<DayMode>("all");

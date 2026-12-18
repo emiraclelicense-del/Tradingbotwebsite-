@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
+import PlanBox from "../golden-demos/plan-box";
 import { supabase } from "../supabase";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
@@ -172,6 +173,8 @@ export default function GoldenSignalsPage() {
       </div></fieldset>
     </section>
 
+    {/* Kaiser 18 Dec (C1): the account planner for Golden Signals on its own page (Top / Core / Wide, whole record since 26 Oct) */}
+    <PlanBox data={data} loading={loading} only="signals" />
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>

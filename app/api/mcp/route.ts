@@ -31,6 +31,10 @@ const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Clos
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("exit")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : r.details.some((d) => d.startsWith("Exit time = the row's closed time")) ? "the row's closed time (chart candle; the script did not send the minute)" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
 import { basisOf, pairName, statsOf, type Cell as StatCell, type Exit as StatExit, type Which as StatWhich } from "../../statistics/stats";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
+import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
+import { joinCandles, tfMinutes, TFS, type Tf } from "../../m1-data/candles";
+import { planSources } from "../../golden-signals/report";
+import { HV_ACCT, HV_FAMILIES, HV_PART, HV_SW, HV_X, hvGolden, hvRecord, hvStats, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
@@ -94,6 +98,7 @@ const TOOLS = [
         from: { type: "string", description: "Start, ISO time or YYYY-MM-DD (UTC)" },
         to: { type: "string", description: "End (exclusive), ISO time or YYYY-MM-DD (UTC)" },
         limit: { type: "number", description: "Max candles, default 1000, max 10000 (read in pages of 1000)" },
+        timeframe: { type: "string", description: "M1 (default), M5, M15, M30, H1, H4 or D1: the 1-minute candles joined (M5-H1 on the UTC clock; H4 in 4-hour steps from the trading day start 17:00 New York; D1 = the trading day 17:00 to 17:00 New York); n = 1-minute candles inside; at most 100,000 1-minute candles are read a call" },
       },
     },
   },
@@ -249,6 +254,19 @@ const TOOLS = [
     },
   },
   {
+    name: "golden_harvest",
+    description: "Golden Harvest page (/golden-harvest, Kaiser 17 Dec part 2 and 18 Dec C2): the Harvest demo account's own figures - every Golden Grid trade at the base lot 0.05 (Reclaim x the zone-size lot; x1.3 aligned / x1.13 tide 4 / the 24-hour factor by its lot switches), a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1), the test trades at 0.1; lots rounded down to 0.01 and cut to 3 % of the balance at the stop; Golden Map exit after the $17 cost. Its own switches (they act on Harvest's Golden Grid trades only; signals and tests follow the Golden Signals lists). Gives the switch board, P/L at the lot plan, the three drawdowns (closed, below the best balance, equity peak to low with open trades marked each minute), worst day, losing days, the parts, volume, weeks with worst day and TOTAL, and the $50,000 account at 1.25 x with the account stop on equity ($45,000 floor and 10 % below the highest closed balance). Times UTC.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
+        from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
+        to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
+        switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") },
+      },
+    },
+  },
+  {
     name: "golden_signals",
     description: "Golden Signals page (/golden-signals, Kaiser's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5 at 0.5 lot) with all signals and tests together (most trades / lots open at once), and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = Kaiser's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list.",
     inputSchema: {
@@ -381,6 +399,14 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const rowsSel = since == null ? g.shown : g.shown.filter(changed);
   return {
     page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off", switch_bounce_24h: f.b24 ? "on" : "off" },
+    // Kaiser 18 Dec (E1): the switch board as the page groups it - gate, three families (dot / event / lot), the exit switch under the Golden Map
+    switch_board: demo ? null : (() => { const F = f as unknown as Record<string, unknown>, on = (k: string) => (F[k] === true ? "on" : "off");
+      const fam = (l: [string, string][]) => Object.fromEntries(l.map(([k, n]) => [n, on(k)]));
+      return { gate: fam([["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["s1", "1 · No Reclaim H1-H4"], ["nyr", "NY first hour release"]]),
+        a_dot_switches: { ...fam([["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]), double_turn_candles: F.dtN, double_turn_length: F.dtm === "4h" ? "4 hours" : "until clear" },
+        b_event_switches: fam([["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "N1 New York lock"], ["gbl", "Give-back lock"]]),
+        c_lot_switches: fam([["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move (on trial)"]]),
+        golden_map_exit_switch: fam([["a1s", "Rebound 3-zone target"]]) }; })(),
     calculated_at: new Date().toISOString(),
     note: "Script numbers = 1 lot, runner exit, 'with the rules' = what the demo script takes with every rule on (the page's main figure); cost $17 a trade. Cards follow the time / chart / session / side filters.",
     cards,
@@ -398,13 +424,21 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
       return { note: "trades taken with the rules that have a Golden Map result; Golden Map after $17 cost at the lot used; a trade skipped by two of switches 1-4 counts in both lines; the switch 5 lines (Fed day New York, Day after Fed) count only the trades they skip on top of switches 1-4; Tide 0 Reclaim (6a) only those on top of switches 1-5; Lot x1.13 tide 4 (6b) = the extra lot on the tide 4 trades; 6a only 2 ATR against (6c) = the tide 0 Reclaims 6a no longer skips (their result); Tide 4 release = the rows it takes (their result, won / lost); V1 Shanghai volume and N1 New York lock = the trades they skip (sign turned: + = saved); Q1 = Strike minus Run at the lot on the Reclaims that keep Strike; Double turn pause, Give-back lock and Bull→Bear Asia only = the trades they hold back (sign turned; Bull→Bear Asia only: only those no other switch holds back); NY first hour release = the rows it takes (their result); Rebound 3-zone target = its exit minus the Golden Map at the lot used, on the rows it changes; an off switch shows its paper figure", on: Object.fromEntries(t.lines.map((l, k) => [l, t.on[k]])), total: f(t.total), by_week: t.weeks.map(([w, o]) => ({ week_of: w, ...f(o) })),
         double_turn_paper: { note: "Kaiser 18 Dec v2: the Double turn pause on paper for the period - the live setting, the other length with the same N, and 10 / 12 H1 candles with 4 hours: trades taken without the pause that it holds back, their Golden Map result sign turned (+ = saved, lot used, after cost), the profit, worst drawdown, worst day and losing days without them, and the double turns (UTC)", by_candles: t.dtPaper.map((p) => ({ candles: p.N, length: p.mode === "clear" ? "until clear" : "4 hours", live: p.live, trades_held_back: p.n, would_make: r2(p.usd), profit: r2(p.profit), worst_drawdown: r2(p.dd), worst_day: p.worstDay ? { day: p.worstDay.day, usd: r2(p.worstDay.usd) } : null, losing_days: p.losingDays, pause_starts_utc: p.starts })) },
         rebound_a1b_paper: { note: "Kaiser 18 Dec v2 A1b (data only, not traded): every taken Rebound with H4 ADX 20 or more, target 3.5 x the stop distance, stop to entry + $0.20 once price moved 2 x the distance, closed after 2 hours; usd = A1b minus the row's Golden Map at the lot used; profit / drawdown / worst day = the period with A1b in place", trades: t.a1bPaper.n, usd: r2(t.a1bPaper.usd), profit: r2(t.a1bPaper.profit), worst_drawdown: r2(t.a1bPaper.dd), worst_day: t.a1bPaper.worstDay ? { day: t.a1bPaper.worstDay.day, usd: r2(t.a1bPaper.worstDay.usd) } : null, losing_days: t.a1bPaper.losingDays } }; })(),
-    by_week: demo ? [] : g.byDay.weeks.map(([w, o]) => ({ week_of: w, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
+    // Kaiser 18 Dec (B3): each week also at the lot used after cost with its worst day, a TOTAL row, "(... only)" when a period is chosen
+    by_week: demo ? [] : (() => { const only = f.days === "all" ? "" : ` (${g.dayLabel.toLowerCase()} only)`, lw = (s?: typeof g.stDD) => s ? { trades: s.n, lots: Math.round(s.lots * 100) / 100, profit: r2(s.profit), drawdown: s.dd.usd < 0 ? r2(s.dd.usd) : null, worst_day: s.worstDay ? { day: s.worstDay.day, usd: r2(s.worstDay.usd) } : null, losing_days: s.losingDays, trading_days: s.days } : null;
+      const W = g.byDay.weeks.map(([w, o]) => ({ week_of: w + only, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - 17 * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - 17 * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn }, golden_map_lot_used_after_cost: lw(g.ddWeeks.get(w)) }));
+      const t = (k: "with_rules" | "without_rules" | "golden_map") => ({ trades: W.reduce((x, y) => x + y[k].trades, 0), usd: r2(W.reduce((x, y) => x + y[k].usd, 0)), after_cost: r2(W.reduce((x, y) => x + y[k].after_cost, 0)) });
+      return W.length ? [...W, { week_of: `TOTAL${only}`, with_rules: t("with_rules"), without_rules: t("without_rules"), golden_map: t("golden_map"), golden_map_lot_used_after_cost: lw(g.ddAll) }] : W; })(),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     // Kaiser 15 Dec: the Golden Map card (follows every filter, the result filter included)
     // Kaiser 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
     drawdown: demo ? null : (() => { const dd = (s: typeof g.stDD) => ({ trades: s.n, profit_lot_used: r2(s.profit), profit_1_lot: r2(s.profit1), worst_drawdown_lot_used: { usd: r2(s.dd.usd), peak_utc: s.dd.peak || null, bottom_utc: s.dd.bottom || null }, worst_drawdown_1_lot: { usd: r2(s.dd1.usd), peak_utc: s.dd1.peak || null, bottom_utc: s.dd1.bottom || null }, worst_day: s.worstDay ? { day: s.worstDay.day, usd: r2(s.worstDay.usd) } : null, losing_days: s.losingDays, trading_days: s.days, profit_over_drawdown: s.ratio == null ? null : Math.round(s.ratio * 10) / 10, profit_over_drawdown_1_lot: s.ratio1 == null ? null : Math.round(s.ratio1 * 10) / 10 });
-      return { basis: "Golden Map after the $17 cost; trades added in the order they closed on the Golden Map (golden_map_exit_utc; else exit_utc; no exit time = its day's 16:45 New York); worst day = trading day by entry (to 17:00 New York)", total: dd(g.stDD), by_exit: { note: "Kaiser 17 Dec: each exit card at its own exit time (Run exit, Strike = first target minute, Split = its second half at the Run exit, Guard exit), lot used after cost", run: dd(g.exDD.run), strike: dd(g.exDD.strike), split: dd(g.exDD.split), guard: dd(g.exDD.guard) }, by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, dd(g.ddStat(g.scriptRows(i)))])), by_week: [...g.ddWeeks].sort((a, b) => b[0].localeCompare(a[0])).map(([w, s]) => ({ week_of: w, ...dd(s) })) }; })(),
-    golden_map_card: demo ? null : { trades: g.stMap.n, volume: g.stMap.n ? { basis: "Kaiser 18 Dec: lots used (lot_final) of the trades counted; spread + fees $17 a lot, round trip", lots: Math.round(g.stMap.lots * 100) / 100, average_lot: Math.round((g.stMap.lots / g.stMap.n) * 100) / 100, spread_fees_usd: Math.round(g.stMap.lots * 17 * 100) / 100, before_cost: Math.round(g.stMap.mapLot * 100) / 100, after_cost: Math.round(g.stMap.mapLotCost * 100) / 100, per_lot_after_cost: Math.round((g.stMap.mapLotCost / g.stMap.lots) * 100) / 100, at_1_lot: { lots: g.stMap.n, spread_fees_usd: g.stMap.n * 17 } } : null, map_1_lot: g.stMap.map, run_same_trades_1_lot: g.stMap.run, map_after_cost: g.stMap.mapCost, run_after_cost: g.stMap.runCost, map_lot_used: g.stMap.mapLot, map_lot_used_after_cost: g.stMap.mapLotCost, run_lot_used: g.stMap.runLot, run_lot_used_after_cost: g.stMap.runLotCost },
+      return { basis: "Golden Map after the $17 cost; trades added in the order they closed on the Golden Map (golden_map_exit_utc; else exit_utc; no exit time = its day's 16:45 New York); worst day = trading day by entry (to 17:00 New York)", total: dd(g.stDD), equity: (() => { const e = gridEquity(g.shown, g.lotOf, data.four), x = (d: typeof e.peak) => d.usd < 0 ? { usd: r2(d.usd), from_utc: d.from, low_utc: d.t } : null;
+        return e.priced ? { note: "Kaiser 18 Dec (D4): the same trades at the lot used after cost, open trades marked at every 1-minute close and at the worst price inside the minute (low for a buy, high for a sell); the part out at the first target (Golden Map Run / Split 50 %, Guard 30 %) closed at that minute; cost charged at entry. closed = the closed balance's fall from its high; below_best_balance = equity under the highest closed balance so far; equity_peak_to_low = equity's fall from its own high", closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: Math.round(e.mostLots * 100) / 100, most_lots_utc: e.mostLotsT || null } : { note: "no 1-minute candles read" }; })(),
+        by_exit: { note: "Kaiser 17 Dec: each exit card at its own exit time (Run exit, Strike = first target minute, Split = its second half at the Run exit, Guard exit), lot used after cost; vs_golden_map = the card's profit minus the Golden Map profit (lot used, after cost) of the period", ...Object.fromEntries((["run", "strike", "split", "guard"] as const).map((k) => [k, { ...dd(g.exDD[k]), vs_golden_map: g.exDD[k].n ? r2(g.exDD[k].profit - g.stDD.profit) : null }])) }, by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, dd(g.ddStat(g.scriptRows(i)))])), by_week: [...g.ddWeeks].sort((a, b) => b[0].localeCompare(a[0])).map(([w, s]) => ({ week_of: w, ...dd(s) })) }; })(),
+    golden_map_card: demo ? null : { trades: g.stMap.n, volume: g.stMap.n ? { basis: "Kaiser 18 Dec: lots used (lot_final) of the trades counted; spread + fees $17 a lot, round trip", lots: Math.round(g.stMap.lots * 100) / 100, average_lot: Math.round((g.stMap.lots / g.stMap.n) * 100) / 100, spread_fees_usd: Math.round(g.stMap.lots * 17 * 100) / 100, before_cost: Math.round(g.stMap.mapLot * 100) / 100, after_cost: Math.round(g.stMap.mapLotCost * 100) / 100, per_lot_after_cost: Math.round((g.stMap.mapLotCost / g.stMap.lots) * 100) / 100, at_1_lot: { lots: g.stMap.n, spread_fees_usd: g.stMap.n * 17 } } : null,
+      // Kaiser 18 Dec (item 3): per trading day = the totals over the trading days with a trade counted (by entry, to 17:00 New York)
+      per_trading_day: g.stMap.n && g.stDD.days ? { trading_days: g.stDD.days, trades_a_day: Math.round((g.stMap.n / g.stDD.days) * 10) / 10, lots_a_day: Math.round((g.stMap.lots / g.stDD.days) * 100) / 100, profit_a_day_after_cost: r2(g.stMap.mapLotCost / g.stDD.days), spread_fees_a_day: r2((g.stMap.lots * 17) / g.stDD.days) } : null, map_1_lot: g.stMap.map, run_same_trades_1_lot: g.stMap.run, map_after_cost: g.stMap.mapCost, run_after_cost: g.stMap.runCost, map_lot_used: g.stMap.mapLot, map_lot_used_after_cost: g.stMap.mapLotCost, run_lot_used: g.stMap.runLot, run_lot_used_after_cost: g.stMap.runLotCost },
     win_rate_groups: Object.fromEntries(g.lab.groups),
     // Kaiser 18 Dec v2 (B5): each play's win rate with trades, won / lost, and the same by Buy and Sell (trades taken with the rules)
     win_rate_by_play: demo ? null : Object.fromEntries([["All", [0, 1, 2, 3].filter((i) => strat < 0 || i === strat)], ...[3, 0, 2, 1].filter((i) => strat < 0 || i === strat).map((i) => [GOLDEN_PLAYS[i], [i]])].map(([name, ps]) => {
@@ -543,8 +577,17 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       if (t) q = q.lt("t", t);
       return q.order("t", { ascending: true });
     };
+    // Kaiser 18 Dec (E2): a higher timeframe = the 1-minute candles joined (the last one dropped when the read stopped inside it)
+    const tf = (TFS as readonly string[]).includes(String(a.timeframe ?? "M1").toUpperCase()) ? (String(a.timeframe ?? "M1").toUpperCase() as Tf) : "M1";
+    if (tf !== "M1") {
+      const want = lim(a.limit, 1000, 10000), { rows, more } = await paged(build, Math.min(want * tfMinutes(tf) + tfMinutes(tf), 100000));
+      let cs = joinCandles(rows as { t: string; o: number; h: number; l: number; c: number; v: number | null }[], tf);
+      if (more && cs.length) cs = cs.slice(0, -1);
+      const cut = cs.length > want;
+      return { symbol, timeframe: tf, count: Math.min(cs.length, want), ...note(more || cut), candles: cs.slice(0, want) };
+    }
     const { rows, more } = await paged(build, lim(a.limit, 1000, 10000));
-    return { symbol, count: rows.length, ...note(more), candles: rows };
+    return { symbol, timeframe: "M1", count: rows.length, ...note(more), candles: rows };
   }
   if (name === "script_trades") {
     const play = typeof a.play === "string" ? a.play.trim() : "";
@@ -605,6 +648,36 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     };
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
     return { count: rows.length, ...note(more), events: rows };
+  }
+  if (name === "golden_harvest") {
+    const data = await loadGolden(pub);
+    if (data.error) throw new Error(data.error);
+    const sw: HvSw = { ...HV_SW };
+    if (typeof a.switches === "string") for (const kv of a.switches.split(",")) { const [k, v] = kv.split("=").map((x) => x.trim().toLowerCase()); if (k in sw && (v === "on" || v === "off")) sw[k as HvKey] = v === "on"; }
+    const days = pick(a.period, ["all", "today", "yesterday", "week", "lastweek", "month", "lastmonth", "custom"] as const, "all") as GDay;
+    const ymd = (v: unknown, d: string) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : d);
+    const g = hvGolden(data, sw, days, ymd(a.from, "2026-10-26"), ymd(a.to, new Date().toISOString().slice(0, 10)));
+    const src = planSources(data), tier = hvTier(src), rec = hvRecord(g, src, sw);
+    const per = rec.filter((x) => x.s0 >= g.from / 60000 && x.s0 < g.to / 60000), hv = hvStats(per, data.four, tier);
+    const m2 = (v: number) => Math.round(v * 100) / 100;
+    const eq = (e: NonNullable<typeof hv>["st"]["eq"]) => { const x = (d: typeof e.peak) => (d.usd < 0 ? { usd: m2(d.usd), from_utc: d.from, low_utc: d.t } : null);
+      return { closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: m2(e.mostLots), most_lots_utc: e.mostLotsT || null }; };
+    const sum = (x: NonNullable<typeof hv>["st"]) => ({ trades: x.n, profit_after_cost: m2(x.profit), lots: m2(x.lots), average_lot: Math.round(x.avgLot * 1000) / 1000, spread_fees_usd: m2(x.fees), before_cost: m2(x.profit + x.fees),
+      worst_day: x.worstDay ? { day: x.worstDay.day, usd: m2(x.worstDay.usd) } : null, losing_days: x.losingDays, trading_days: x.days, cut_by_3pct: x.cut, not_placed: x.skipped, drawdowns: eq(x.eq) });
+    return {
+      page: "Golden Harvest (/golden-harvest)", period: g.dayLabel, calculated_at: new Date().toISOString(),
+      basis: "Golden Map exit, after $17 a lot round trip; trades by entry; equity = closed balance + open trades at every 1-minute close and at the worst price inside the minute; the part out at the first target (Run / Split 50 %, Guard 30 %) closed at that minute",
+      lot_plan: { golden_grid_base: HV_LOTS.gate, top: HV_LOTS.top, core: HV_LOTS.core, wide: HV_LOTS.wide, test: HV_LOTS.test, max_risk_a_trade_pct: 3 },
+      switch_board: Object.fromEntries(HV_FAMILIES.map(([fam, , l]) => [fam, Object.fromEntries(l.map(([k, n]) => [n, sw[k] ? "on" : "off"]))])),
+      switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
+      at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
+      parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,
+      by_week: hv ? [...hv.weeks.map((w) => ({ week_of: w.k, trades: w.n, lots: m2(w.lots), profit_after_cost: m2(w.usd), worst_day: w.worst < 0 ? { day: w.worstDay, usd: m2(w.worst) } : null })),
+        { week_of: "TOTAL", trades: hv.st.n, lots: m2(hv.st.lots), profit_after_cost: m2(hv.st.profit), worst_day: hv.st.worstDay ? { day: hv.st.worstDay.day, usd: m2(hv.st.worstDay.usd) } : null }] : [],
+      account_50000: hv ? { note: "Kaiser 17 Dec part 2: $50,000 at 1.25 x the lot plan from the period start, no compounding; lots Golden Grid 0.06 (aligned 0.07), Top 0.62, Core 0.25, Wide 0.12, tests 0.12; account stop on equity: close all, cancel pending orders, stop the bot, alert (the EA part is not built yet; these are the figures on the record)",
+        account: HV_ACCT, multiplier: HV_X, ...sum(hv.acc), stop: { highest_closed_balance: m2(hv.stop.hi), closed_balance_now: m2(hv.stop.now), floor: hv.stop.floor, floor_away: m2(hv.stop.floorAway), ten_pct_level: m2(hv.stop.ten), ten_pct_away: m2(hv.stop.tenAway),
+          lowest_equity: m2(hv.stop.lowest), lowest_equity_utc: hv.stop.lowestT || null, closest_to_ten_pct_stop: { usd_above: m2(hv.stop.near10.usd), utc: hv.stop.near10.t || null, highest_closed_then: m2(hv.stop.near10.hi) }, touched: hv.stop.touched } } : null,
+    };
   }
   if (name === "golden_signals") {
     const data = await loadGolden(pub);

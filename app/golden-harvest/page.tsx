@@ -6,31 +6,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { COST, EMPTY_GOLDEN, computeGolden, loadGoldenFast, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
-import { BASIS_LABEL, HV_LOTS, harvestTrades, planStats, sizeTrades, type Basis, type PTrade } from "../golden-demos/planner";
+import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } from "../golden-demos/engine";
+import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
 import { planSources } from "../golden-signals/report";
-import { tradingDayStart } from "../trading-day";
+import { HV_ACCT as ACCT, HV_FAMILIES as FAMILIES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, type HvKey as SwKey } from "./harvest";
 
-// Harvest's switches and their defaults (as Harvest traded until now: Kaiser 18 Dec v4 item 9 - the four new switches on, the
-// switches 1-6 and Tide 4 release off; Kaiser 17 Dec part 2: the x1.3 lot on aligned trades)
-const SW = {
-  v1: true, sw: true, s1: false, nyr: true,
-  dtp: true, s3: false, s6a: false, s6c: true, t4r: false, c1: false, bba: true, q1: false,
-  s5a: false, s5b: false, s4: false, v1s: false, n1: false, gbl: false,
-  s2: true, s6b: false, zl: true, b24: false,
-  a1s: true,
-};
-type SwKey = keyof typeof SW;
-const FAMILIES: [string, string, [SwKey, string][]][] = [
-  ["Gate", "the entry filter", [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["s1", "1 · No Reclaim H1-H4"], ["nyr", "NY first hour release"]]],
-  ["a) Dot switches", "the market condition", [["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
-  ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "N1 New York lock"], ["gbl", "Give-back lock"]]],
-  ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"]]],
-  ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"]]],
-];
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
-const ACCT = 50000, ACCT_X = 1.25, FLOOR = 45000;   // Kaiser 17 Dec part 2
 
 const usd0 = (v: number) => `${v < 0 ? "-" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}`;
 const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
@@ -38,7 +20,6 @@ const cls = (v: number) => (v > 0 ? "positive" : v < 0 ? "negative" : "");
 const pct = (v: number, b: number) => (b > 0 ? `${((v / b) * 100).toFixed(1)}%` : "—");
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = (iso: string) => (iso ? `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(11, 16)} UTC` : "—");
-const PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal", "Test"] as const;
 
 export default function GoldenHarvestPage() {
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
@@ -57,23 +38,14 @@ export default function GoldenHarvestPage() {
   const [swOpen, setSwOpen] = useState(false);
   useEffect(() => { if (window.location.hash === "#switches") setSwOpen(true); }, []);   // a link to #switches opens the board
 
-  // the Golden Grid engine with Harvest's switches (its trades; lots come from Harvest's plan, not the page's lots)
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading, ...sw, dtN: 8, dtm: "clear" }), [data, days, dFrom, dTo, loading, sw]);
+  const g = useMemo(() => hvGolden(data, sw, days, dFrom, dTo, loading), [data, days, dFrom, dTo, loading, sw]);
   const src = useMemo(() => (loading ? null : planSources(data)), [data, loading]);
-  // Harvest's Golden Grid lot: 0.05 x the zone-size lot (Reclaim) x 1.3 (aligned) x 1.13 (tide 4) x the 24-hour factor (Bounce), by switch
-  const mul = (r: Row) => (r.play === 3 ? (sw.zl && r.zl ? r.zl.lot : r.rl?.k?.lot ?? 1) : 1) * (r.f4?.x13 ? 1.3 : 1) * (r.f4?.x113 ? 1.13 : 1) * (sw.b24 && r.b24 ? r.b24.m : 1);
-  const tier = useMemo(() => { const m = new Map<string, number>(); if (src) { for (const { r, tier: t } of src.wide) m.set(r.tk ?? r.key, t === "Top" ? 1 : t === "Core" ? 2 : 3); for (const { r } of src.tests) m.set(r.tk ?? r.key, 4); } return m; }, [src]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const rec: PTrade[] = useMemo(() => (src ? harvestTrades(g.recRows().filter((r) => r.rl?.inR), src.wide, src.tests, mul).filter((t) => t.s0 >= Math.floor(tradingDayStart("2026-10-26") / 60000)) : []), [g, src]);
+  const tier = useMemo(() => (src ? hvTier(src) : new Map<string, number>()), [src]);
+  const rec: PTrade[] = useMemo(() => (src ? hvRecord(g, src, sw) : []), [g, src, sw]);
   const per = useMemo(() => rec.filter((t) => t.s0 >= g.from / 60000 && t.s0 < g.to / 60000), [rec, g.from, g.to]);
-  const st = useMemo(() => (per.length ? planStats(sizeTrades(per, 1, ACCT, "none", true), data.four, ACCT) : null), [per, data.four]);
-  const acc = useMemo(() => (per.length ? planStats(sizeTrades(per, ACCT_X, ACCT, "none", true), data.four, ACCT) : null), [per, data.four]);
-  const parts = useMemo(() => { const S = st ? sizeTrades(per, 1, ACCT, "none", true).T : []; return PART.map((_, k) => { const x = S.filter((t) => (tier.get(t.key) ?? 0) === k); return { n: x.length, lots: x.reduce((a, t) => a + t.lotS, 0), usd: x.reduce((a, t) => a + t.v, 0), won: x.filter((t) => t.v > 0).length }; }); }, [st, per, tier]);
-  const weeks = useMemo(() => { const S = st ? sizeTrades(per, 1, ACCT, "none", true).T : []; const m = new Map<string, { n: number; usd: number; lots: number; day: Map<string, number> }>();
-    for (const t of S) { const k = nyWeekOf(t.day), o = m.get(k) ?? { n: 0, usd: 0, lots: 0, day: new Map() }; o.n++; o.usd += t.v; o.lots += t.lotS; o.day.set(t.day, (o.day.get(t.day) ?? 0) + t.v); m.set(k, o); }
-    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, o]) => ({ k, ...o, worst: Math.min(0, ...o.day.values()) })); }, [st, per]);
+  const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
+  const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
-  const won = st ? sizeTrades(per, 1, ACCT, "none", true).T.filter((t) => t.v > 0).length : 0;
 
   return <main className="dark-theme gm-page gm-hv">
     <SiteNav />
@@ -128,13 +100,13 @@ export default function GoldenHarvestPage() {
           <div><dt>Compounding</dt><dd>off</dd></div>
         </dl><small className="gm-sub">No trade or pending order without a stop loss.</small></article>
         <article><h3>Account stop (on equity)</h3><dl>
-          <div><dt>Highest closed balance</dt><dd>{usd0(ACCT + acc.eq.cHi)}</dd></div>
-          <div><dt>Hard floor</dt><dd>{usd0(FLOOR)} · {usd0(ACCT + acc.profit - FLOOR)} away</dd></div>
-          <div><dt>10% below the highest</dt><dd>{usd0(0.9 * (ACCT + acc.eq.cHi))} · {usd0(ACCT + acc.profit - 0.9 * (ACCT + acc.eq.cHi))} away</dd></div>
-          <div><dt>Closed balance now</dt><dd>{usd0(ACCT + acc.profit)}</dd></div>
-          <div><dt>Lowest equity</dt><dd className={ACCT + acc.eq.lowest <= FLOOR ? "negative" : ""}>{usd0(ACCT + acc.eq.lowest)} · {when(acc.eq.lowestT)}</dd></div>
-          <div><dt>Closest to the 10% stop</dt><dd className={acc.eq.near10.usd <= 0 ? "negative" : ""}>{acc.eq.near10.usd <= 0 ? "TOUCHED" : `${usd0(acc.eq.near10.usd)} above`} · {when(acc.eq.near10.t)}</dd></div>
-        </dl><small className="gm-sub">At a stop: close all positions, cancel all pending orders, stop the bot (on again only by hand) and send an alert. {ACCT + acc.eq.lowest > FLOOR && acc.eq.near10.usd > 0 ? "Not touched in this period." : "Touched in this period."} The live account values come when the Harvest EA sends its equity.</small></article>
+          <div><dt>Highest closed balance</dt><dd>{usd0(stop!.hi)}</dd></div>
+          <div><dt>Hard floor</dt><dd>{usd0(stop!.floor)} · {usd0(stop!.floorAway)} away</dd></div>
+          <div><dt>10% below the highest</dt><dd>{usd0(stop!.ten)} · {usd0(stop!.tenAway)} away</dd></div>
+          <div><dt>Closed balance now</dt><dd>{usd0(stop!.now)}</dd></div>
+          <div><dt>Lowest equity</dt><dd className={stop!.lowest <= stop!.floor ? "negative" : ""}>{usd0(stop!.lowest)} · {when(stop!.lowestT)}</dd></div>
+          <div><dt>Closest to the 10% stop</dt><dd className={stop!.near10.usd <= 0 ? "negative" : ""}>{stop!.near10.usd <= 0 ? "TOUCHED" : `${usd0(stop!.near10.usd)} above`} · {when(stop!.near10.t)}</dd></div>
+        </dl><small className="gm-sub">At a stop: close all positions, cancel all pending orders, stop the bot (on again only by hand) and send an alert. {stop!.touched ? "Touched in this period." : "Not touched in this period."} The live account values come when the Harvest EA sends its equity.</small></article>
         <article><h3>Result at 1.25 x</h3><dl>
           <div><dt>Profit after cost</dt><dd className={cls(acc.profit)}>{usd0(acc.profit)} ({pct(acc.profit, ACCT)})</dd></div>
           {(["peak", "below", "closed"] as Basis[]).map((b) => <div key={b}><dt>{BASIS_LABEL[b]}</dt><dd className={acc.eq[b].usd < 0 ? "negative" : ""}>{acc.eq[b].usd < 0 ? `${usd0(acc.eq[b].usd)} (${pct(acc.eq[b].usd, ACCT)})` : "none"}</dd></div>)}

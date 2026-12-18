@@ -132,3 +132,12 @@ export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" 
   for (const s of tests) { const t = ptOf(s.r, HV_LOTS.test * zl(s.r), s.v1); if (t) m.set(t.key, t); }
   return [...m.values()];
 }
+
+// Kaiser 18 Dec (D4): the equity drawdowns of the Golden Grid results themselves - the trades taken with the rules that have a
+// Golden Map result, at the lot used (lot_final), after the $17 cost; open trades marked each minute (close and worst price
+// inside the minute), the part out at the first target as in the planner
+export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined) {
+  const T: PTrade[] = [];
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) T.push(t); }
+  return equityOf(sizeTrades(T, 1, 0, "none").T, four);
+}

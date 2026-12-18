@@ -24,7 +24,7 @@ function Seg<T extends string>({ value, set, opts, small }: { value: T; set: (v:
 }
 
 // only = one strategy, no strategy buttons (the Golden Harvest page); rec = that page's own record trades (its lot switches)
-export default function PlanBox({ g, data, loading, only, rec: recIn }: { g: G; data: GoldenData; loading: boolean; only?: Strat; rec?: PTrade[] }) {
+export default function PlanBox({ g, data, loading, only, rec: recIn }: { g?: G; data: GoldenData; loading: boolean; only?: Strat; rec?: PTrade[] }) {
   const [open, setOpen] = useState(false);
   const [strat, setStrat] = useState<Strat>(only ?? "gate");
   const [list, setList] = useState<"Top" | "Core" | "Wide">("Wide");
@@ -44,15 +44,15 @@ export default function PlanBox({ g, data, loading, only, rec: recIn }: { g: G; 
   const rec: PTrade[] = useMemo(() => {
     if (!open || loading) return [];
     if (recIn) return recIn;
-    const gate = () => g.recRows().filter((r) => r.rl?.inR);
-    if (strat === "gate") return gate().map((r) => ptOf(r, g.lotOf(r))).filter((t): t is PTrade => !!t);
+    const gate = () => (g ? g.recRows() : []).filter((r) => r.rl?.inR);
+    if (strat === "gate") return !g ? [] : gate().map((r) => ptOf(r, g!.lotOf(r))).filter((t): t is PTrade => !!t);
     if (!src) return [];
     const from = Math.floor(tradingDayStart(PLAN.from) / 60000);
     if (strat === "signals") return src.list(list).map(({ s, r }) => ptOf(r, 1, s.mapNet)).filter((t): t is PTrade => !!t && t.s0 >= from);
     return harvestTrades(gate(), src.wide, src.tests).filter((t) => t.s0 >= from);
   }, [open, loading, strat, list, src, g, recIn]);
   const recSt = useMemo(() => (rec.length ? planStats(sizeTrades(rec, 1, account, "none", harvest), data.four, account) : null), [rec, account, harvest, data.four]);
-  const per = useMemo(() => { const a = g.from / 60000, z = g.to / 60000; return rec.filter((t) => t.s0 >= a && t.s0 < z); }, [rec, g.from, g.to]);
+  const per = useMemo(() => { const a = (g?.from ?? 0) / 60000, z = (g?.to ?? Infinity) / 60000; return rec.filter((t) => t.s0 >= a && t.s0 < z); }, [rec, g?.from, g?.to]);
   const perAvg = useMemo(() => (per.length ? per.reduce((a, t) => a + t.lot, 0) / per.length : 0), [per]);
 
   const recDD = recSt ? Math.abs(recSt.eq[basis].usd) : 0, recWD = recSt?.worstDay ? Math.abs(recSt.worstDay.usd) : 0, recAvg = recSt?.avgLot ?? 0;
@@ -72,7 +72,7 @@ export default function PlanBox({ g, data, loading, only, rec: recIn }: { g: G; 
   const num = (v: number, set: (n: number) => void, step: number, min = 0) => <input type="number" inputMode="decimal" min={min} step={step} value={Number.isFinite(v) ? v : ""} onChange={(e) => set(Number(e.target.value))} />;
 
   return <details className="table-card gm-plan" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-    <summary><h2>Plan your account</h2><span className="tv-title-right">size an account on Golden Gate, Golden Signals or Golden Harvest · the size is worked out on the whole record since 26 Oct</span></summary>
+    <summary><h2>Plan your account</h2><span className="tv-title-right">size an account on {only === "signals" ? "Golden Signals (Top / Core / Wide)" : only === "harvest" ? "Golden Harvest" : "Golden Gate, Golden Signals or Golden Harvest"} · the size is worked out on the whole record since 26 Oct</span></summary>
     {open && <div className="gm-plan-body">
       {!only && <Seg value={strat} set={setStrat} opts={[["gate", "Golden Gate"], ["signals", "Golden Signals"], ["harvest", "Golden Harvest"]]} />}
       {strat === "signals" && <Seg small value={list} set={setList} opts={[["Top", "Top"], ["Core", "Core"], ["Wide", "Wide"]]} />}

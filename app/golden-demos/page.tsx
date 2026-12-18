@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
+import { gridEquity } from "./planner";
 import { supabase } from "../supabase";
 import { ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
@@ -111,6 +112,8 @@ export default function GoldenDemosPage() {
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const bk = useMemo(() => g.book(g.all, live), [g, live]);
+  // Kaiser 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
+  const geq = useMemo(() => (demo || loading ? null : gridEquity(g.shown, g.lotOf, data.four)), [g, data.four, demo, loading]);
   const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24]);
   useEffect(() => {
     if (!swOpen || loading || demo) return;
@@ -488,6 +491,8 @@ export default function GoldenDemosPage() {
       <span className="tv-hero-sub">1 lot after cost <b className={cls(stMap.mapCost)}>{stMap.n ? usd0(stMap.mapCost) : "—"}</b></span>
       {/* Kaiser 18 Dec check, item 5: the volume behind the profit (trades counted, lot_final) */}
       {stMap.n > 0 && <span className="tv-hero-sub gm-vol">{stMap.n.toLocaleString("en-US")} trades · {stMap.lots.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} lots · {(stMap.lots / stMap.n).toFixed(2)} a trade · spread + fees {usd0(stMap.lots * COST)} ($17 a lot, round trip) · before cost {usd0(stMap.mapLot)} · after cost {usd0(stMap.mapLotCost)} · {usd0(stMap.mapLotCost / stMap.lots)} a lot after cost</span>}
+      {/* Kaiser 18 Dec (item 3): per trading day (trading days with a trade counted, by entry, to 17:00 New York) */}
+      {stMap.n > 0 && stDD.days > 0 && <span className="tv-hero-sub gm-vol">{stDD.days} trading {stDD.days === 1 ? "day" : "days"} · a day: {Math.round(stMap.n / stDD.days)} trades · {(stMap.lots / stDD.days).toFixed(1)} lots · {usd0(stMap.mapLotCost / stDD.days)} after cost · spread + fees {usd0((stMap.lots * COST) / stDD.days)}</span>}
     </section>}
     {/* Kaiser 17 Dec page layout (web and phone): four windows, skipped, exits, plays, weeks; numbers right-aligned */}
     {!demo && <div className="gm-summary">
@@ -504,8 +509,12 @@ export default function GoldenDemosPage() {
             return <Fragment key={name}><dt>{name === "All" ? <b>All</b> : name}</dt><dd><b>{pct(r.wins, r.n)}</b></dd>
               <dd className="gm-wrs"><span>{f0(r.n)} trades</span> <span>· {f0(r.wins)} won / {f0(r.losses)} lost{r.be ? ` · ${r.be} BE` : ""}</span> <span>· Buy {f0(b.n)}: {f0(b.wins)} / {f0(b.losses)}</span> <span>· Sell {f0(sl.n)}: {f0(sl.wins)} / {f0(sl.losses)}</span></dd></Fragment>; })}</dl></article>
         <article><div className="gm-head"><span>Risk</span></div>
-          <dl><dt>Worst drawdown</dt>{ddVal(stDD)}</dl>
+          <dl><dt>Worst drawdown (closed)</dt>{ddVal(stDD)}</dl>
           {stDD.dd.peak && stDD.dd.usd < 0 && <small className="gm-sub gm-ddt"><span>from {pktDT(stDD.dd.peak)}</span><span>to {pktDT(stDD.dd.bottom)} PKT</span></small>}
+          {geq?.priced && stDD.n > 0 && <><dl className="gm-sep"><dt>Below best balance</dt><dd className={geq.below.usd < 0 ? "negative" : ""}>{geq.below.usd < 0 ? usd0(geq.below.usd) : "none"}</dd>
+            <dt>Equity peak to low</dt><dd className={geq.peak.usd < 0 ? "negative" : ""}>{geq.peak.usd < 0 ? usd0(geq.peak.usd) : "none"}</dd>
+            <dt>Most lots open at once</dt><dd>{geq.mostLots.toFixed(2)}</dd></dl>
+            {geq.peak.usd < 0 && <small className="gm-sub gm-ddt" title="open trades marked at each 1-minute close; inside the minute = at the worst price of the minute"><span>peak to low {pktDT(geq.peak.from)} → {pktDT(geq.peak.t)} PKT</span><span>inside the minute {usd0(geq.peakIn.usd)} · below best {usd0(geq.belowIn.usd)}</span></small>}</>}
           <dl><dt>Worst day</dt><dd className={stDD.worstDay ? "negative" : ""}>{stDD.worstDay ? usd0(stDD.worstDay.usd) : "none"}</dd></dl>
           {stDD.worstDay && <small className="gm-sub">{dayName(stDD.worstDay.day)}</small>}
           <dl><dt>Losing days</dt><dd>{stDD.losingDays} of {stDD.days}</dd><dt>Profit ÷ drawdown</dt><dd>{stDD.ratio == null ? "—" : stDD.ratio.toFixed(1)}</dd></dl></article>

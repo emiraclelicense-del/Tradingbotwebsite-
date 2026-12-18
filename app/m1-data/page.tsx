@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { joinCandles, TFS, type Tf } from "./candles";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 
@@ -99,6 +100,9 @@ export default function M1DataPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
+  // Kaiser 18 Dec (E2): the candles in a higher timeframe (the 1-minute candles joined; see candles.ts)
+  const [tf, setTf] = useState<Tf>("M1");
+  const view = useMemo(() => joinCandles(rows, tf).map((x, i) => ({ ...x, source: tf === "M1" ? rows[i].source : null })), [rows, tf]);
   // CSV import
   const [upSym, setUpSym] = useState("XAUUSD");
   const [upZone, setUpZone] = useState(0);   // minutes east of UTC for times without their own zone
@@ -201,10 +205,11 @@ export default function M1DataPage() {
 
   function downloadCsv() {
     const lines = ["time_utc,time_pkt,open,high,low,close,volume,source"];
-    for (const r of rows) { const ms = Date.parse(r.t); lines.push(`${utcText(ms)},${pktText(ms)},${r.o},${r.h},${r.l},${r.c},${r.v ?? ""},${SOURCE_NAMES[r.source ?? "tv"] ?? r.source}`); }
+    if (tf !== "M1") lines[0] = "time_utc,time_pkt,open,high,low,close,volume,m1_candles";
+    for (const r of view) { const ms = Date.parse(r.t); lines.push(`${utcText(ms)},${pktText(ms)},${r.o},${r.h},${r.l},${r.c},${r.v ?? ""},${tf === "M1" ? SOURCE_NAMES[r.source ?? "tv"] ?? r.source : r.n}`); }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-    a.download = allTime ? `${symbol}-M1-all-time.csv` : `${symbol}-M1-${dFrom}${dTo !== dFrom ? `-to-${dTo}` : ""}.csv`;
+    a.download = allTime ? `${symbol}-${tf}-all-time.csv` : `${symbol}-${tf}-${dFrom}${dTo !== dFrom ? `-to-${dTo}` : ""}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -243,8 +248,8 @@ export default function M1DataPage() {
     } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
   }
 
-  const shown = [...rows].reverse().slice(page * PAGE, page * PAGE + PAGE);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const shown = [...view].reverse().slice(page * PAGE, page * PAGE + PAGE);
+  const pages = Math.max(1, Math.ceil(view.length / PAGE));
   const ageMin = latest ? Math.round((Date.now() - Date.parse(latest)) / 60000) : null;
 
   return <main className="dark-theme">
@@ -277,12 +282,12 @@ export default function M1DataPage() {
     {gaps.length > 0 && <p className="notice">Gaps (no candle from TradingView, often a quiet minute): {gaps.slice(0, 12).map((g) => `${pktText(g.from)} PKT +${g.mins}m`).join(" · ")}{gaps.length > 12 ? ` … (${gaps.length - 12} more)` : ""}</p>}
 
     <section className="table-card">
-      <div className="table-title"><h2>{symbol} M1 · {allTime ? "all time" : `${dFrom}${dTo !== dFrom ? ` – ${dTo}` : ""}`}</h2>
-        <div className="tv-title-right"><button type="button" className="tv-export" onClick={downloadCsv} disabled={!rows.length}>Download CSV</button></div></div>
+      <div className="table-title"><h2>{symbol} {tf} · {allTime ? "all time" : `${dFrom}${dTo !== dFrom ? ` – ${dTo}` : ""}`}</h2>
+        <div className="tv-title-right"><span className="gm-seg gm-seg-s" role="group" aria-label="Timeframe">{TFS.map((x) => <button key={x} type="button" className={tf === x ? "active" : ""} aria-pressed={tf === x} onClick={() => { setTf(x); setPage(0); }} title={x === "H4" ? "4 hours from 17:00 New York" : x === "D1" ? "trading day, 17:00 to 17:00 New York" : "on the UTC clock"}>{x}</button>)}</span> <button type="button" className="tv-export" onClick={downloadCsv} disabled={!rows.length}>Download CSV</button></div></div>
       <div className="table-wrap"><table className="entries-table">
-        <thead><tr><th>Time (PKT)</th><th>Time (UTC)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Source</th></tr></thead>
+        <thead><tr><th>Time (PKT)</th><th>Time (UTC)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>{tf === "M1" ? "Source" : "M1 candles"}</th></tr></thead>
         <tbody>
-          {shown.map((r) => { const ms = Date.parse(r.t); return <tr key={r.t}><td>{pktText(ms)}</td><td>{utcText(ms)}</td><td>{r.o}</td><td>{r.h}</td><td>{r.l}</td><td className={r.c >= r.o ? "positive" : "negative"}>{r.c}</td><td>{r.v ?? ""}</td><td>{SOURCE_NAMES[r.source ?? "tv"] ?? r.source}</td></tr>; })}
+          {shown.map((r) => { const ms = Date.parse(r.t); return <tr key={r.t}><td>{pktText(ms)}</td><td>{utcText(ms)}</td><td>{r.o}</td><td>{r.h}</td><td>{r.l}</td><td className={r.c >= r.o ? "positive" : "negative"}>{r.c}</td><td>{r.v ?? ""}</td><td>{tf === "M1" ? SOURCE_NAMES[r.source ?? "tv"] ?? r.source : r.n}</td></tr>; })}
           {!shown.length && <tr><td colSpan={8} className="empty">{loading ? "Loading…" : "No candles in these days yet."}</td></tr>}
         </tbody>
       </table></div>

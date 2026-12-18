@@ -122,7 +122,7 @@ export default function GoldenHarvestPage() {
 
     {weeks.length > 0 && <section className="table-card"><div className="table-title"><h2>By week</h2><span className="tv-title-right">its lot plan, after cost · weeks from Monday (trading days to 17:00 New York)</span></div>
       <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Week of</th><th>Trades</th><th>Lots</th><th>Profit</th><th>Worst day</th></tr></thead>
-        <tbody>{weeks.map((w) => <tr key={w.k}><td><b>{w.k}</b></td><td>{w.n}</td><td>{w.lots.toFixed(2)}</td><td className={cls(w.usd)}>{sg0(w.usd)}</td><td className={w.worst < 0 ? "negative" : ""}>{w.worst < 0 ? usd0(w.worst) : "none"}</td></tr>)}
+        <tbody>{weeks.map((w) => <tr key={w.k}><td><b>{w.k}</b></td><td>{w.n}</td><td>{w.lots.toFixed(2)}</td><td className={cls(w.usd)}>{sg0(w.usd)}</td><td className={cls(w.worst)}>{sg0(w.worst)}{w.worstDay ? <small className="gm-wd"> {w.worstDay}</small> : null}</td></tr>)}
           {st && <tr className="gm-book-all"><td><b>TOTAL</b></td><td>{st.n}</td><td>{st.lots.toFixed(2)}</td><td className={cls(st.profit)}>{sg0(st.profit)}</td><td className={st.worstDay ? "negative" : ""}>{st.worstDay ? usd0(st.worstDay.usd) : "none"}</td></tr>}</tbody></table></div>
       <p className="gm-plan-note gm-hv-note">Cost $17 a lot, round trip ({usd0(COST)}), inside every figure. Past weeks only; the next drawdown can be deeper.</p></section>}
   </main>;

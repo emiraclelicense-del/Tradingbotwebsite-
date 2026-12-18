@@ -55,7 +55,7 @@ export function hvStats(per: PTrade[], four: GoldenData["four"], tier: Map<strin
   const parts = HV_PART.map((_, k) => { const x = S.T.filter((t) => (tier.get(t.key) ?? 0) === k); return { n: x.length, lots: x.reduce((a, t) => a + t.lotS, 0), usd: x.reduce((a, t) => a + t.v, 0), won: x.filter((t) => t.v > 0).length }; });
   const wm = new Map<string, { n: number; usd: number; lots: number; day: Map<string, number> }>();
   for (const t of S.T) { const k = nyWeekOf(t.day), o = wm.get(k) ?? { n: 0, usd: 0, lots: 0, day: new Map() }; o.n++; o.usd += t.v; o.lots += t.lotS; o.day.set(t.day, (o.day.get(t.day) ?? 0) + t.v); wm.set(k, o); }
-  const weeks = [...wm.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, o]) => ({ k, n: o.n, usd: o.usd, lots: o.lots, worst: Math.min(0, ...o.day.values()), worstDay: [...o.day.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] ?? "" }));
+  const weeks = [...wm.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, o]) => ({ k, n: o.n, usd: o.usd, lots: o.lots, worst: Math.min(...o.day.values()), worstDay: [...o.day.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] ?? "" }));
   const won = S.T.filter((t) => t.v > 0).length;
   // the account stop (on equity): the highest closed balance, the $45,000 floor and 10 % below the highest
   const hi = HV_ACCT + acc.eq.cHi, now = HV_ACCT + acc.profit;

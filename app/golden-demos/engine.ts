@@ -1297,7 +1297,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // else the script's exit time; a trade with no exit time at its day's 16:45 New York close). Worst day = the trading day (by
   // entry, to 17:00 New York) with the largest loss.
   type DD = { usd: number; peak: string; bottom: string };
-  type DDStat = { n: number; lots: number; profit: number; profit1: number; dd: DD; dd1: DD; worstDay: { day: string; usd: number } | null; losingDays: number; days: number; ratio: number | null; ratio1: number | null };
+  type DDStat = { n: number; lots: number; profit: number; profit1: number; dd: DD; dd1: DD; worstDay: { day: string; usd: number } | null; lowDay: { day: string; usd: number } | null; losingDays: number; days: number; ratio: number | null; ratio1: number | null };
   const mapExitMs = rowMapExitMs;
   // Kaiser 17 Dec (Golden Guard card, item 4): the same for each exit card, each exit at its own exit time (Run: the Run exit;
   // Strike: the first target minute; Split: its second half = the Run exit; Guard: the Guard's exit), else as the Golden Map
@@ -1316,7 +1316,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     };
     const day = new Map<string, number>(); for (const x of w) day.set(x.d, (day.get(x.d) ?? 0) + x.v);
     const ds = [...day.entries()].sort((a, b) => a[1] - b[1]), profit = sum(w.map((x) => x.v)), profit1 = sum(w.map((x) => x.v1)), dd = fall("v"), dd1 = fall("v1");
-    return { n: w.length, lots: sum(w.map((x) => x.l)), profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length,
+    return { n: w.length, lots: sum(w.map((x) => x.l)), profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null,
+      // Kaiser 18 Dec reply, item 2b: the lowest day even when no day lost (the weekly tables show it for every week)
+      lowDay: ds.length ? { day: ds[0][0], usd: ds[0][1] } : null, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length,
       ratio: dd.usd < 0 ? profit / -dd.usd : null, ratio1: dd1.usd < 0 ? profit1 / -dd1.usd : null };
   };
   const stDD = ddStat(shown), exDD = { run: ddStat(shown, "run"), strike: ddStat(shown, "strike"), split: ddStat(shown, "split"), guard: ddStat(shown, "guard") };

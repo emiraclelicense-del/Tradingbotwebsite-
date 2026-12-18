@@ -139,5 +139,14 @@ export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" 
 export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined) {
   const T: PTrade[] = [];
   for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) T.push(t); }
-  return equityOf(sizeTrades(T, 1, 0, "none").T, four);
+  const S = sizeTrades(T, 1, 0, "none").T, out = equityOf(S, four);
+  // Kaiser 18 Dec reply, item 2a: most lots open at once counts the trades still open too (from their entry to now, at their full
+  // lot used, as the Open now card); the closed trades as in the equity (their part out at the first target leaves at that minute)
+  const ev = new Map<number, number>(), at = (m: number, d: number) => ev.set(m, (ev.get(m) ?? 0) + d);
+  for (const t of S) if (t.x > t.s0) { at(t.s0, t.lotS); if (t.p) { at(t.p.m, -t.p.f * t.lotS); at(t.x, -(1 - t.p.f) * t.lotS); } else at(t.x, -t.lotS); }
+  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const s0 = Math.floor(Date.parse(r.rl.t0) / 60000); if (Number.isFinite(s0)) at(s0, lot(r)); }
+  let n = 0, best = 0, bestT = 0;
+  for (const m of [...ev.keys()].sort((a, b) => a - b)) { n += ev.get(m)!; if (n > best + 1e-9) { best = n; bestT = m; } }
+  if (best > 0) { out.mostLots = Math.round(best * 100) / 100; out.mostLotsT = new Date(bestT * 60000).toISOString(); }
+  return out;
 }

@@ -42,7 +42,7 @@ export default function StatisticsPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · SCRIPT</p><h1>Statis<span>tics</span></h1>
-      <p className="subhead">The three charts that made the most for each strategy, and the best three strategy + chart pairs of all four. Pie = how the profit of the three splits; bars = every chart of the strategy (the three best in colour). Every filter below changes all of it. Data: the Golden Gate Updated script rows (XAUUSD), days on the trading day (to 17:00 New York).</p></div></section>
+      <p className="subhead">The three charts that made the most for each strategy, and the best three strategy + chart pairs of all four. Pie = how the profit of the three splits; bars = every chart of the strategy (the three best in colour). Every filter below changes all of it. Data: the Golden Grid script rows (XAUUSD), days on the trading day (to 17:00 New York).</p></div></section>
 
     <section className="history-filters m1-filters" aria-label="Filters">
       <fieldset className="time-filter"><legend>Days (trading day)</legend><div className="time-filter-buttons">

@@ -142,7 +142,7 @@ export default function DemoAccountsPage() {
         <tbody>{summary.map(({ a, st }) => <tr key={a.n}><td><b>{a.n}. {a.name}</b></td><StatCells s={st} /></tr>)}
           <tr><td><b>Accounts 1-4 together</b><span className="entry-sub">beside account 5</span></td><StatCells s={sum14} /></tr></tbody>
       </table></div>
-      <p className="news-source">Result = the account&apos;s closed trades with the broker&apos;s own costs. Deepest drop = the largest fall of the closed result from its highest point. Worst open loss = the lowest equity below the highest closed balance (the EA reports each new low of the trading day). Most open at once = trades and lots open together. Script = the Golden Gate Updated page&apos;s result for the same zones at 1 lot, less $17 a lot, times the demo&apos;s lots{script ? "" : " (loading…)"}; beside it the demo&apos;s real result on those same trades.</p>
+      <p className="news-source">Result = the account&apos;s closed trades with the broker&apos;s own costs. Deepest drop = the largest fall of the closed result from its highest point. Worst open loss = the lowest equity below the highest closed balance (the EA reports each new low of the trading day). Most open at once = trades and lots open together. Script = the Golden Grid page&apos;s result for the same zones at 1 lot, less $17 a lot, times the demo&apos;s lots{script ? "" : " (loading…)"}; beside it the demo&apos;s real result on those same trades.</p>
     </section>
 
     <section className="history-filters" aria-label="Account filter">

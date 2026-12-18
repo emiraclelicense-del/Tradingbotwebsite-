@@ -9,7 +9,7 @@ import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule }
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
 // "16 Dec 2026 06:50" (UTC)
 // Kaiser switches under "Rules and switches": the Golden Map with each switch on / off
-const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1"] as const;
+const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1", "dtp", "gbl"] as const;
 type SwKey = (typeof SW_KEYS)[number];
 type WhatIf = { map: number; n: number; dd: number };
 const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
@@ -40,6 +40,10 @@ export default function GoldenDemosPage() {
   const [v1s, setV1s] = useState(false);
   const [n1, setN1] = useState(false);
   const [q1, setQ1] = useState(false);
+  // Kaiser 18 Dec: Double turn pause ON (H1 candles of the structure, 8, a setting), Give-back lock OFF
+  const [dtp, setDtp] = useState(true);
+  const [dtN, setDtN] = useState(8);
+  const [gbl, setGbl] = useState(false);
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
@@ -75,13 +79,13 @@ export default function GoldenDemosPage() {
     return () => { alive = false; };
   }, []);
   const { rr, hidden } = data;
-  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
+  const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
-  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1]);
+  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl]);
   useEffect(() => {
     if (!swOpen || loading || demo) return;
     let alive = true;
-    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1 };
+    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl };
     (async () => {
       const out: Partial<Record<SwKey, WhatIf>> = {};
       for (const k of SW_KEYS) {
@@ -109,7 +113,7 @@ export default function GoldenDemosPage() {
     const wb = new ExcelJS.Workbook();
     const sumWs = wb.addWorksheet("Summary");
     sumWs.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 16 }];
-    sumWs.addRow(["Golden Gate demos", dayLabel, tf.length ? tf.map(tfLabel).join(" ") : "all charts", session === "all" ? "all sessions" : SESSION_LABELS[session], side === "all" ? "both sides" : side]).font = { bold: true, size: 14 };
+    sumWs.addRow(["Golden Grid", dayLabel, tf.length ? tf.map(tfLabel).join(" ") : "all charts", session === "all" ? "all sessions" : SESSION_LABELS[session], side === "all" ? "both sides" : side]).font = { bold: true, size: 14 };
     sumWs.addRow([]);
     sumWs.addRow(["Golden Bounce from the script (1 lot at E1)", "Zones", "Golden Run", "Golden Strike", "Golden Split"]).font = { bold: true };
     sumWs.addRow(["Total", sShown.length, Math.round(sRun * 100) / 100, Math.round(sStrike * 100) / 100, Math.round(sSplit * 100) / 100]);
@@ -290,7 +294,7 @@ export default function GoldenDemosPage() {
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    a.download = `golden-gate-updated-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `golden-grid-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
   }
 
@@ -300,6 +304,38 @@ export default function GoldenDemosPage() {
 
   // mobile cards (Kaiser 17 Dec layout): whole dollars, PKT times, a drawdown card
   const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["year", "This year"], ["lastyear", "Last year"], ["custom", "Range"]];
+  // Kaiser 18 Dec: the switch board in families (Gate = the entry filter; a) Dot = the market condition; b) Event = the calendar and
+  // the sessions; c) Lot = size only), every switch with its On / Off, its period line and its On / Off / Switch on makes lines
+  type SwDef = { key: SwKey; lg: string; on: boolean; set: (v: boolean) => void; li: number | null; tip: string; off: string; offTip: string };
+  const SW_FAMILIES: [string, string, SwDef[]][] = [
+   ["Gate", "the entry filter", [
+    { key: "v1", lg: "Golden Flow V1 (Reclaim)", on: v1, set: setV1, li: null, tip: "Golden Flow stops only the Reclaims AGAINST the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)", off: "Off (as before)", offTip: "Golden Flow as before: stops a Reclaim on either side" },
+    { key: "sw", lg: "New switches B / C / D / E", on: sw, set: setSw, li: null, tip: "Release B (TOP inside), Release C (M20 / M30 with H4 ADX under 20), Skip D (Break against the daily reading in a full range), Release E (Golden Pulse exception)", off: "Off", offTip: "the Golden Gate without the 4 new switches" },
+    { key: "s1", lg: "1 · No Reclaim H1-H4", on: s1, set: setS1, li: 0, tip: "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+   ]],
+   ["a) Dot switches", "the market condition", [
+    { key: "dtp", lg: "Double turn pause", on: dtp, set: setDtp, li: 13, tip: `Kaiser 18 Dec: H1 structure UP when an H1 close is above the highest high of the previous ${dtN} closed H1 candles, DOWN when below their lowest low, else as before; a turn (UP to DOWN or DOWN to UP) within 6 hours of the turn before = no new entry on any play for 4 hours from that H1 close (a new double turn inside starts a new 4 hours); open trades run on (skip reason Double turn pause)`, off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s3", lg: "3 · Pause after a stalled move", on: s3, set: setS3, li: 2, tip: "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s6a", lg: "6a · No Reclaim at tide 0", on: s6a, set: setS6a, li: 6, tip: "Switch 6a (tide): no Golden Reclaim when none of the four signs is on its side at the entry: daily trend (EMA 20 / 50), the day's run from the 18:05 New York open of 1 x H1 ATR or more, H1 close vs its EMA 50, M15 close vs its EMA 50 (skip reason Tide 0 Reclaim)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s6c", lg: "6c · 6a only when the day ran 2 ATR against", on: s6c, set: setS6c, li: 8, tip: "Switch 6c (Kaiser 17 Dec): 6a skips a Reclaim at tide 0 only when the day's run from the 18:05 New York open is 2.0 H1 ATR or more against the trade (day run x side <= -2.0); off = 6a skips every Reclaim at tide 0", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "t4r", lg: "Tide 4 release", on: t4r, set: setT4r, li: 9, tip: "Kaiser 17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block is taken by the live rules and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); rule 'Tide 4 release'", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "c1", lg: "C1 trend day (Reclaim M1-M6)", on: c1, set: setC1, li: null, tip: "Golden Map: a Reclaim M1-M6 'Strike (quiet day)' is Run when the last closed H1 close at the entry is the trading day's lowest (sell) / highest (buy) H1 close, 3+ H1 candles of the day closed, and it lies 1 x H1 ATR(14) or more beyond the day's open", off: "Off", offTip: "the Golden Map as before" },
+    { key: "q1", lg: "Q1 Quiet day holds Strike", on: q1, set: setQ1, li: 12, tip: "Kaiser 17 Dec: once a taken Reclaim M1-M6 got Strike because the day is quiet (H1 ADX 15-25), every later Reclaim M1-M6 of that trading day keeps Strike instead of Run (H1 ADX ...)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+   ]],
+   ["b) Event switches", "the calendar and the sessions", [
+    { key: "s5a", lg: "5a · Fed day New York", on: s5a, set: setS5a, li: 4, tip: "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s5b", lg: "5b · Day after Fed", on: s5b, set: setS5b, li: 5, tip: "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s4", lg: "4 · No Rebound 06:00 PKT", on: s4, set: setS4, li: 3, tip: "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "v1s", lg: "V1 Shanghai volume", on: v1s, set: setV1s, li: 10, tip: "Kaiser 17 Dec: direction = sign of the sum of sign(close - open) x tick volume of the 1-minute candles 01:00-01:14 UTC; a Bounce M1-M5 entered 01:15-02:14 UTC against it is skipped (Reclaim, Rebound, Break, M6+ not touched)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "n1", lg: "N1 New York lock", on: n1, set: setN1, li: 11, tip: "Kaiser 17 Dec: no new entry 08:00-17:00 New York while the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $100,000 or more", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "gbl", lg: "Give-back lock", on: gbl, set: setGbl, li: 14, tip: "Kaiser 18 Dec: the trading day's closed Golden Map result (lot used, after cost, trades taken that day and closed by the entry minute); its high starts at 0; when the high minus the present result is $30,000 or more, no new entry until the next trading day (skip reason Give-back lock); open trades run on", off: "Off", offTip: "off: as before (still shown below as paper)" },
+   ]],
+   ["c) Lot switches", "size only", [
+    { key: "s2", lg: "2 · Lot x1.3 aligned", on: s2, set: setS2, li: 1, tip: "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "s6b", lg: "6b · Tide 4 lot x1.13", on: s6b, set: setS6b, li: 7, tip: "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)", off: "Off", offTip: "off: as before (still shown below as paper)" },
+    { key: "zl", lg: "Reclaim lot by zone size", on: zl, set: setZl, li: null, tip: `Every Reclaim at the zone-size lot: ${ZL_K} / stop distance (entry to stop, USD), never above ${ZL_MAX}, rounded down to 0.01 (accounts 4-7 on the demo)`, off: "Off (lot used)", offTip: "the Reclaims at the lot used (Move score / EMA 50 cell), as in DEMO V1" },
+   ]],
+  ];
   const whatIf = (k: SwKey, on: boolean) => {
     if (demo) return null;
     const cur: WhatIf = { map: stMap.mapLotCost, n: stMap.n, dd: stDD.dd.usd }, other = flip.key === fKey ? flip.v[k] : undefined;
@@ -364,8 +400,8 @@ export default function GoldenDemosPage() {
   );
   return <main className="dark-theme gm-page">
     <SiteNav />
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · 4 STRATEGIES</p><h1>Golden Gate <span>Updated</span></h1>
-      <p className="subhead">The four Golden Gate strategies: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GRID · 4 STRATEGIES</p><h1>Golden <span>Grid</span></h1>
+      <p className="subhead">The Golden Grid (Kaiser, 18 Dec; formerly Golden Gate Updated): four strategies with the Gate as their entry filter: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
 
     {/* the time filter at the top (web and mobile); the other filters stay below the cards */}
     <fieldset className="time-filter gm-timebar" aria-label="Period"><legend>Period</legend><div className="time-filter-buttons gm-time-buttons">
@@ -474,42 +510,18 @@ export default function GoldenDemosPage() {
         <button type="button" className={demo ? "active" : ""} aria-pressed={demo} onClick={() => setDemo(true)}>Demo account (EA)</button>
       </div></fieldset>
       {/* the rule switches folded by default (they keep their settings); the summary says how many are on */}
-      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6c, s6b, t4r, v1s, n1, q1].filter(Boolean).length} of 17 on · click to change</summary>
+      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {[v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6c, s6b, t4r, v1s, n1, q1, dtp, gbl].filter(Boolean).length} of 19 on · click to change</summary>
+        {SW_FAMILIES.map(([fam, what, list]) => <section key={fam} className="gm-sw-family"><h3 className="gm-title">{fam} <small>· {what} · {list.filter((d) => d.on).length} of {list.length} on</small></h3>
         <div className="gm-switch-grid">
-        <fieldset className="time-filter"><legend>Golden Flow V1 (Reclaim)</legend><div className="time-filter-buttons">
-          <button type="button" className={v1 ? "active" : ""} aria-pressed={v1} onClick={() => setV1(true)} title="Golden Flow stops only the Reclaims AGAINST the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)">{v1 ? "✓ " : ""}On</button>
-          <button type="button" className={!v1 ? "active" : ""} aria-pressed={!v1} onClick={() => setV1(false)} title="Golden Flow as before: stops a Reclaim on either side">{!v1 ? "✓ " : ""}Off (as before)</button>
-        </div>{whatIf("v1", v1)}</fieldset>
-        <fieldset className="time-filter"><legend>New switches B / C / D / E</legend><div className="time-filter-buttons">
-          <button type="button" className={sw ? "active" : ""} aria-pressed={sw} onClick={() => setSw(true)} title="Release B (TOP inside), Release C (M20 / M30 with H4 ADX under 20), Skip D (Break against the daily reading in a full range), Release E (Golden Pulse exception)">{sw ? "✓ " : ""}On</button>
-          <button type="button" className={!sw ? "active" : ""} aria-pressed={!sw} onClick={() => setSw(false)} title="the Golden Gate without the 4 new switches">{!sw ? "✓ " : ""}Off</button>
-        </div>{whatIf("sw", sw)}</fieldset>
-        <fieldset className="time-filter"><legend>Reclaim lot by zone size</legend><div className="time-filter-buttons">
-          <button type="button" className={zl ? "active" : ""} aria-pressed={zl} onClick={() => setZl(true)} title={`Every Reclaim at the zone-size lot: ${ZL_K} / stop distance (entry to stop, USD), never above ${ZL_MAX}, rounded down to 0.01 (accounts 4-7 on the demo)`}>{zl ? "✓ " : ""}On</button>
-          <button type="button" className={!zl ? "active" : ""} aria-pressed={!zl} onClick={() => setZl(false)} title="the Reclaims at the lot used (Move score / EMA 50 cell), as in DEMO V1">{!zl ? "✓ " : ""}Off (lot used)</button>
-        </div>{whatIf("zl", zl)}</fieldset>
-        <fieldset className="time-filter"><legend>C1 trend day (Reclaim M1-M6)</legend><div className="time-filter-buttons">
-          <button type="button" className={c1 ? "active" : ""} aria-pressed={c1} onClick={() => setC1(true)} title="Golden Map: a Reclaim M1-M6 'Strike (quiet day)' is Run when the last closed H1 close at the entry is the trading day's lowest (sell) / highest (buy) H1 close, 3+ H1 candles of the day closed, and it lies 1 x H1 ATR(14) or more beyond the day's open">{c1 ? "✓ " : ""}On</button>
-          <button type="button" className={!c1 ? "active" : ""} aria-pressed={!c1} onClick={() => setC1(false)} title="the Golden Map as before">{!c1 ? "✓ " : ""}Off</button>
-        </div>{whatIf("c1", c1)}</fieldset>
-        {([["1 · No Reclaim H1-H4", s1, setS1, "s1", 0, "Switch 1: no Golden Reclaim on H1, H2, H3, H4 (skip reason Reclaim H1-H4)"],
-          ["2 · Lot x1.3 aligned", s2, setS2, "s2", 1, "Switch 2: lot x1.3 (0.01 steps, rounded down) when the trade is aligned: Bounce 9+ of 10 charts (M1-M6, M10, M15, M30, H1) with the last closed candle on the trade's side of EMA 50; Reclaim the M5 close on the trade's side of the M5 EMA 50"],
-          ["3 · Pause after a stalled move", s3, setS3, "s3", 2, "Switch 3: no Bounce or Reclaim with the day's move (day from 22:00 UTC) of 4.5 x H1 ATR(14) or more when the day's low (sell) / high (buy) was made 120+ minutes before entry (skip reason Pause: move stalled)"],
-          ["4 · No Rebound 06:00 PKT", s4, setS4, "s4", 3, "Switch 4: no Golden Rebound with entry 01:00-01:59 UTC (skip reason Rebound 06:00 PKT)"],
-          ["5a · Fed day New York", s5a, setS5a, "s5a", 4, "Switch 5a (Fed rule): on an FOMC decision day no new entry, any play or chart, from 08:00 New York to 17:00 New York (skip reason Fed day New York); a trade still open 10 minutes before the decision is closed then (closed before Fed)"],
-          ["5b · Day after Fed", s5b, setS5b, "s5b", 5, "Switch 5b (Fed rule): on the day after an FOMC decision no new entry, any play or chart, from 17:00 New York on the Fed day to 08:00 New York (skip reason Day after Fed)"],
-          ["6a · No Reclaim at tide 0", s6a, setS6a, "s6a", 6, "Switch 6a (tide): no Golden Reclaim when none of the four signs is on its side at the entry: daily trend (EMA 20 / 50), the day's run from the 18:05 New York open of 1 x H1 ATR or more, H1 close vs its EMA 50, M15 close vs its EMA 50 (skip reason Tide 0 Reclaim)"],
-          ["6c · 6a only when the day ran 2 ATR against", s6c, setS6c, "s6c", 8, "Switch 6c (Kaiser 17 Dec): 6a skips a Reclaim at tide 0 only when the day's run from the 18:05 New York open is 2.0 H1 ATR or more against the trade (day run x side <= -2.0); off = 6a skips every Reclaim at tide 0"],
-          ["6b · Tide 4 lot x1.13", s6b, setS6b, "s6b", 7, "Switch 6b (tide): a trade with all four signs on its side gets lot x1.13 on the lot after switch 2 (rounded down to 0.01, cap 3.9)"],
-          ["Tide 4 release", t4r, setT4r, "t4r", 9, "Kaiser 17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block is taken by the live rules and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); rule 'Tide 4 release'"],
-          ["V1 Shanghai volume", v1s, setV1s, "v1s", 10, "Kaiser 17 Dec: direction = sign of the sum of sign(close - open) x tick volume of the 1-minute candles 01:00-01:14 UTC; a Bounce M1-M5 entered 01:15-02:14 UTC against it is skipped (Reclaim, Rebound, Break, M6+ not touched)"],
-          ["N1 New York lock", n1, setN1, "n1", 11, "Kaiser 17 Dec: no new entry 08:00-17:00 New York while the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $100,000 or more"],
-          ["Q1 Quiet day holds Strike", q1, setQ1, "q1", 12, "Kaiser 17 Dec: once a taken Reclaim M1-M6 got Strike because the day is quiet (H1 ADX 15-25), every later Reclaim M1-M6 of that trading day keeps Strike instead of Run (H1 ADX ...)"]] as const).map(([lg, on, set, key, li, tip]) =>
-          <fieldset key={lg} className="time-filter"><legend>{lg}</legend><div className="time-filter-buttons">
-            <button type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => set(true)} title={tip}>{on ? "✓ " : ""}On</button>
-            <button type="button" className={!on ? "active" : ""} aria-pressed={!on} onClick={() => set(false)} title="off: as before (still shown below as paper)">{!on ? "✓ " : ""}Off</button>
-          </div>{swLine(li)}{whatIf(key, on)}</fieldset>)}
-        </div>
+        {list.map((d) => <fieldset key={d.key} className="time-filter"><legend>{d.lg}</legend><div className="time-filter-buttons">
+            <button type="button" className={d.on ? "active" : ""} aria-pressed={d.on} onClick={() => d.set(true)} title={d.tip}>{d.on ? "✓ " : ""}On</button>
+            <button type="button" className={!d.on ? "active" : ""} aria-pressed={!d.on} onClick={() => d.set(false)} title={d.offTip}>{!d.on ? "✓ " : ""}{d.off}</button>
+          </div>
+          {d.key === "dtp" && <label className="gm-dtn">H1 candles for the structure <input type="number" min={2} max={48} value={dtN} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (v >= 2 && v <= 48) setDtN(v); }} /></label>}
+          {d.li != null && swLine(d.li)}{whatIf(d.key, d.on)}
+          {d.key === "dtp" && !demo && fourTable.dtPaper.filter((x) => !x.live).map((x) => <small key={x.N} className="gm-swline"><i>paper · </i>With {x.N} candles: {x.n.toLocaleString("en-US")} {x.n === 1 ? "trade" : "trades"} held back, would have made <b className={x.usd >= 0 ? "positive" : "negative"}>{x.usd >= 0 ? "+" : "-"}{usd0(Math.abs(x.usd))}</b> (worst drawdown {x.dd < 0 ? usd0(x.dd) : "none"}, worst day {x.worstDay ? `${usd0(x.worstDay.usd)} ${dayName(x.worstDay.day)}` : "none"})</small>)}
+        </fieldset>)}
+        </div></section>)}
       </details>
       <fieldset className="time-filter"><legend>Timeframe (pick several)</legend><div className="time-filter-buttons">
         {["all", ...ALL_TFS].map((v) => { const on = v === "all" ? tf.length === 0 : tf.includes(v); return <button key={v} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleTf(v)}>{v === "all" ? "All" : tfLabel(v)}</button>; })}
@@ -535,7 +547,7 @@ export default function GoldenDemosPage() {
         <tbody>{shown.length === 0 ? <tr><td className="empty" colSpan={demo ? 8 : 11}>{loading ? "Loading…" : demo ? "No demo account trades yet - the EA sends its trades from the day it runs." : "No script results for these filters yet - they come when the strategy's TradingView alerts run."}</td></tr> : pageRows.map((r) => { const dm = demo ? [] : demoOf(r); return <tr key={r.key}>
           <td><b>{r.tLabel ? `${r.tLabel}: ` : ""}{pktText(r.t)}</b>{r.times.filter(([, v]) => v).map(([k, v]) => <span key={k} className="entry-sub tv-opened">{k}: {pktText(v)}</span>)}<span className="entry-sub">XAUUSD · {tfLabel(r.tf)}</span><span className="entry-sub tv-session">{SESSION_LABELS[sessionOf(r.t)]} session</span></td>
           <td><span className="entry-sub"><b>{PLAYS[r.play]}</b></span>{!demo && labelOf(r) && <span className="entry-sub tv-gate" title="Label: grade (Bounce), win rate of its group (closed trades with the rules since 2 Nov, after $17 cost, recalculated at 17:00 New York), recommended lot (paper)">{labelOf(r)}</span>}<span className={`pill ${r.side.toLowerCase() === "buy" ? "gain" : "loss"}`}>{r.side.toUpperCase()}</span><span className="cell-stack"><span className={`pill ${RES_TONE[r.res]}`}>{RES_LABEL[r.res]}</span></span>
-            {!demo && r.v1 && <span className="entry-sub tv-gate positive"><b>GOLDEN FLOW V1: WITH DAILY TREND</b></span>}{!demo && r.dtr && <span className="entry-sub">{r.dtr}</span>}{!demo && r.swTag && <span className={`entry-sub tv-gate ${r.swTag.startsWith("Release") ? "positive" : "negative"}`}><b>{r.swTag}</b></span>}{r.trend && <span className={`entry-sub ${r.trend === "with" ? "positive" : "negative"}`}>{r.trend === "with" ? "With trend" : "Against trend"}</span>}{r.market && <span className="entry-sub">{r.market}</span>}
+            {!demo && r.v1 && <span className="entry-sub tv-gate positive"><b>GOLDEN FLOW V1: WITH DAILY TREND</b></span>}{!demo && r.dtr && <span className="entry-sub">{r.dtr}</span>}{!demo && r.h1s && <span className="entry-sub" title={`Kaiser 18 Dec: the H1 structure (${dtN} H1 candles) at the entry and its last turn before the entry`}>H1 structure {r.h1s.st > 0 ? "UP" : r.h1s.st < 0 ? "DOWN" : "not yet"}{r.h1s.turnT ? ` · last turn to ${r.h1s.turnDir > 0 ? "UP" : "DOWN"} ${r.h1s.turnT.slice(8, 10)}-${r.h1s.turnT.slice(5, 7)} ${r.h1s.turnT.slice(11, 16)} UTC` : ""}{r.rl?.marks.includes("Double turn pause") ? " · held back by the Double turn pause" : ""}</span>}{!demo && r.swTag && <span className={`entry-sub tv-gate ${r.swTag.startsWith("Release") ? "positive" : "negative"}`}><b>{r.swTag}</b></span>}{r.trend && <span className={`entry-sub ${r.trend === "with" ? "positive" : "negative"}`}>{r.trend === "with" ? "With trend" : "Against trend"}</span>}{r.market && <span className="entry-sub">{r.market}</span>}
             {r.pot && <span className={`entry-sub tv-pot tv-pot-${r.pot.toLowerCase()}`}>{r.pot === "P1" ? "P1 · with trend" : r.pot === "P2" ? "P2 · fade weak trend" : r.pot === "P3" ? "P3 · exhaustion fade" : r.pot === "P4" ? "P4 · weak trend" : `Pot ${r.pot}`}</span>}{r.gate && <span className="entry-sub tv-gate">{r.gate}</span>}</td>
           <td className="tv-levels">{r.levels.filter(([, v]) => v).map(([k, v, on]) => <span key={k} className={`entry-sub ${on ? "tv-lvl-on" : k.startsWith("SL") || k.startsWith("Stop") || k === "Zone SL" ? "negative" : ""}`}>{on ? "✓ " : ""}{k} {v}</span>)}</td>
           <td className={`tv-tps ${r.tps.length ? "positive" : ""}`}>{r.tps.length ? r.tps.map((p) => <span key={p} className="entry-sub">{p}</span>) : "—"}</td>

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
 const ISO_T = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
@@ -349,11 +349,15 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const bs = (x: typeof bk.lots, d = 0) => { const q = (v: number) => (d ? Math.round(v * 100) / 100 : Math.round(v)); return { total: q(x.t), buy: q(x.buy), sell: q(x.sell), by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, q(x.play[i])])) }; };
   const openNow = { trades: bk.n, by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, bk.byPlay[i]])),
     note: "Kaiser 18 Dec open trades window: the trades taken with the rules that have no result yet, at the lot used (lot_final), after the $17 cost; price = the last 1-minute close; risk = (stop - entry) x lot x 100 - $17 x lot; risk_at_least = with the M5-close stops of Rebound / Reclaim M1-M6 at entry -/+ $10 (their row stop is the zone stop; an M5 close can end beyond the stop, so 'at least'); at_first_targets = every trade at its first target, one already past it at the price now",
+    banked_note: "Kaiser 18 Dec 22:07 item 1: past the first target, the part out there (Golden Map exit Run / Split 1/2, Guard 30 %) is banked; open_pl = the rest at the price now, after the $17 cost of the whole lot; banked + open_pl = the trades now. lots = the lots still open; lots_whole = with the part banked",
+    banked: bs(bk.banked, 2), banked_trades: bk.rows.filter((b) => b.f > 0).length, lots_whole: Math.round(bk.lotsAll.t * 100) / 100,
     lots: Math.round(bk.lots.t * 100) / 100, lots_buy: Math.round(bk.lots.buy * 100) / 100, lots_sell: Math.round(bk.lots.sell * 100) / 100, lots_net_sell_minus_buy: Math.round((bk.lots.sell - bk.lots.buy) * 100) / 100,
     lots_by_play: Object.fromEntries(GOLDEN_PLAYS.map((p, i) => [p, Math.round(bk.lots.play[i] * 100) / 100])),
     price: bk.px, price_utc: bk.pxT || null, open_pl: bs(bk.pl), risk_at_row_stops: bs(bk.risk), risk_at_least: bs(bk.riskMin), m5_close_stops: bk.m5n, without_stop_price: bk.noStop, at_first_targets: bs(bk.tgt), first_target_hit: bk.hitN,
     trades_list: bk.rows.map((b) => ({ strategy: GOLDEN_PLAYS[b.r.play], chart: gTf(b.r.tf), side: b.r.side, entry_utc: b.r.rl?.t0 ?? null, entry: b.e, stop: b.stop, stop_m5_at_10: b.m5 ? b.stopMin : null, lot_base: b.base, lot_final: b.lot,
-      open_pl: b.pl == null ? null : Math.round(b.pl * 100) / 100, first_target: b.t1, first_target_hit: b.hit, first_target_hit_utc: b.hitT || null, at_first_target: b.tgt == null ? null : Math.round(b.tgt * 100) / 100 })),
+      lot_still_open: Math.round(b.openLot * 100) / 100, banked: Math.round(b.banked * 100) / 100, banked_part: b.f || null,
+      open_pl: b.pl == null ? null : Math.round(b.pl * 100) / 100, open_before_cost: b.plGross == null ? null : Math.round(b.plGross * 100) / 100, cost: -Math.round(COST * b.lot * 100) / 100,
+      trade_now: b.pl == null ? null : Math.round((b.banked + b.pl) * 100) / 100, first_target: b.t1, first_target_hit: b.hit, first_target_hit_utc: b.hitT || null, at_first_target: b.tgt == null ? null : Math.round(b.tgt * 100) / 100 })),
     open_pl_today_by_minute_utc: bk.line.map(([t, v, bp, sp, bn, sn, bl, sl]) => [new Date(t).toISOString().slice(11, 16), Math.round(v), { buy: { trades: bn, lots: bl, pl: Math.round(bp) }, sell: { trades: sn, lots: sl, pl: Math.round(sp) } }]) };
   const cards = GOLDEN_PLAYS.map((p, i) => {
     const r = g.ruleStat(g.scriptRows(i)), d = g.statOf(g.demoRows(i));

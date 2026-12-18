@@ -1,7 +1,7 @@
 // The connector's golden_dashboard tool (Kaiser 18 Dec design, Part 6): the Golden Dashboard, the website's opening page, section by
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
+import { COST, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { resultsData, todayData, todayTiles } from "../../dashboard/data";
@@ -105,21 +105,25 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
     const days = todayData(prods, f, live, d0), D = days[f.product]!, T = todayTiles(D), bk = D.bk, adj = D.adj;
     const card = (k: Product) => { const d = days[k]!, b = d.bk, q = prods[k]!, parts: Record<string, number> = {};
       for (const t of d.closed) { const x = t.tier === "Grid" || !t.tier ? "golden_grid" : t.tier === "Test" ? "tests" : "signals"; parts[x] = (parts[x] ?? 0) + 1; }
-      return { open_now: { trades: b.n, lots: m2(b.lots.t), usd: m2(b.pl.t + d.adj * b.lots.t) }, closed_today: { trades: d.closed.length, won: d.won, usd: m2(d.usd) },
+      return { banked: { trades: b.rows.filter((x) => x.f > 0).length, usd: m2(b.banked.t) }, open_now: { trades: b.n, lots_still_open: m2(b.lots.t), lots_whole: m2(b.lotsAll.t), usd: m2(b.pl.t + d.adj * b.lotsAll.t) }, closed_today: { trades: d.closed.length, won: d.won, usd: m2(d.usd) },
         ...(k === "signals" ? { open_signals: b.rows.map((x) => ({ play: SHORT[x.r.play], chart: tfName(x.r.tf), side: x.r.side.toLowerCase(), tier: q.tier.get(x.r.tk ?? x.r.key) ?? null, lot: m2(x.lot), sent_utc: utc(Date.parse(x.r.rl!.t0)) })) } : {}),
         ...(k === "harvest" ? { closed_parts: parts, note: "Harvest's closed trades are Golden Grid trades plus signals (and tests), at its own lots, so its dollars are not compared with the Golden Grid" } : {}) }; };
     return { ...base, section: "today (A)", trading_day: tradingDayOf(Date.now()), trading_day_start_utc: utc(d0), price_now: bk.px, price_utc: bk.pxT || null,
       tiles: { closed_today: { usd: m2(D.usd), trades: D.closed.length, won: D.won, lost: D.lost, note: "closed since the start of the trading day, by exit time" },
-        open_now: { usd: m2(T.open), trades: bk.n, lots: m2(bk.lots.t) }, if_closed_now: m2(D.usd + T.open),
+        banked_today: { usd: m2(T.banked), trades: bk.rows.filter((b) => b.f > 0).length, note: "the parts of the open trades closed at their first target (Golden Map exit Run / Split 1/2, Guard 30 %), before cost" },
+        open_now: { usd: m2(T.open), trades: bk.n, lots_still_open: m2(bk.lots.t), lots_whole: m2(bk.lotsAll.t), note: "the rest of the open trades at the last 1-minute close, after the $17 cost of the whole lots" },
+        if_closed_now: m2(D.usd + T.banked + T.open),
         at_the_stops: { usd: m2(T.stops), at_least: bk.m5n > 0, m5_close_stops: bk.m5n, at_row_stops: m2(T.rowStops), without_stop: bk.noStop, note: "the loss if every open trade hits its stop; stops that act on an M5 close (M1-M6, Rebound / Reclaim at entry -/+ $10) can end beyond it" } },
       products: Object.fromEntries(PRODUCTS.map(([k, n]) => [n, card(k)])),
-      from_stops_to_targets: { at_the_stops: m2(T.stops), now: m2(T.open), at_first_targets: m2(T.tgt) },
+      from_stops_to_targets: { at_the_stops: m2(T.stops), now: m2(T.banked + T.open), at_first_targets: m2(T.tgt), note: "the open trades in all (banked + open)" },
       lots_open: { by_play: Object.fromEntries(SHORT.map((s, i) => [s, { lots: m2(bk.lots.play[i]), trades: bk.byPlay[i] }])), buy: { lots: m2(bk.lots.buy), trades: bk.rows.filter((b) => b.dir === 1).length },
         sell: { lots: m2(bk.lots.sell), trades: bk.rows.filter((b) => b.dir === -1).length }, past_first_target: bk.hitN },
-      open_trades: [...bk.rows].sort((x, y) => (y.pl ?? -Infinity) - (x.pl ?? -Infinity)).map((b) => ({ key: b.r.tk ?? b.r.key, play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
-        opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), open_usd: b.pl == null ? null : m2(b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null })),
+      open_trades: [...bk.rows].sort((x, y) => (y.pl == null ? -Infinity : y.pl + y.banked) - (x.pl == null ? -Infinity : x.pl + x.banked)).map((b) => ({ key: b.r.tk ?? b.r.key, play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
+        opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), banked_usd: m2(b.banked), open_usd: b.pl == null ? null : m2(b.pl + adj * b.lot),
+        open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null })),
       closed_today: D.closed.map(tradeJson),
-      open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], rows: bk.line.map((x) => [utc(x[0])!.slice(11), m2(x[1] + adj * (x[6] + x[7])), m2(x[2] + adj * x[6]), m2(x[3] + adj * x[7]), x[4], x[5]]) },
+      open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], note: "the open part only: a part banked at its first target leaves the line at that minute",
+        rows: bk.line.map((x) => [utc(x[0])!.slice(11), m2(x[1] + adj * (x[8] + x[9])), m2(x[2] + adj * x[8]), m2(x[3] + adj * x[9]), x[4], x[5]]) },
       dot_by_hour: grid.h1Dots(d0, Date.now()).map((x) => ({ h1_closed_utc: utc(x.e), dot: x.dot || null })) };
   }
 

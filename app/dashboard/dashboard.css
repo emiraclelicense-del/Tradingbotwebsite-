@@ -144,6 +144,7 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 
 /* section B */
 .gd-tiles-6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.gd-tiles-5{grid-template-columns:repeat(5,minmax(0,1fr))}
 .gd-tile-v small{font-size:13px;color:var(--gd-muted);font-weight:400}
 .gd-ring{display:inline-block;width:26px;height:26px;border-radius:50%;margin-right:8px;vertical-align:-4px;background:radial-gradient(circle at center,var(--gd-card) 55%,transparent 56%),conic-gradient(var(--gd-bar-pos) var(--p),var(--gd-bar-neg) 0)}
 .gd-squares,.gd-dots{display:flex;flex-wrap:wrap;gap:3px}.gd-squares i{width:12px;height:12px;border-radius:2px}.gd-dots i{width:8px;height:8px;border-radius:50%}
@@ -172,8 +173,8 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 .gd-cal-d{height:40px;border-radius:6px;border:1px solid var(--gd-border);background:var(--gd-card2);font-size:12px;padding:0}
 .gd-cal-d.pos{background:rgb(61 143 232 / calc(var(--a) * 100%));color:var(--gd-text)}.gd-cal-d.neg{background:rgb(229 72 77 / calc(var(--a) * 100%));color:var(--gd-text)}
 .gd-cal-d.none{color:var(--gd-muted)}
-@media (max-width:1100px){.gd-tiles-6{grid-template-columns:repeat(3,minmax(0,1fr))}.gd-plain,.gd-mult{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:640px){.gd-tiles-6{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-plain{grid-template-columns:1fr}.gd-cal-grid{grid-template-columns:repeat(5,36px)}.gd-cal-d{height:36px}}
+@media (max-width:1100px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(3,minmax(0,1fr))}.gd-plain,.gd-mult{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-plain{grid-template-columns:1fr}.gd-cal-grid{grid-template-columns:repeat(5,36px)}.gd-cal-d{height:36px}}
 /* Results: the total result card first */
 .gd-total{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 28px;padding:18px 22px;background:var(--gd-card);border:1px solid var(--gd-border);border-radius:14px}
 .gd-total-main{display:flex;flex-direction:column;gap:4px;min-width:0}

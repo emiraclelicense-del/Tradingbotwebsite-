@@ -72,11 +72,18 @@ export type Four4 = { dw?: Rule[]; w0?: Rule[]; t0x?: boolean; tide?: Tide; x113
 // Kaiser 18 Dec (open trades window): a live 1-minute candle (m = UTC minute, ms / 60000) and the book of the open trades
 export type LiveBar = { m: number; h: number; l: number; c: number };
 export type BookSum = { t: number; buy: number; sell: number; play: number[] };
-export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir: number; stop: number | null; stopMin: number | null; m5: boolean; pl: number | null; tgt: number | null; t1: number | null; hit: boolean; hitT: string };
-export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
+// Kaiser 18 Dec 22:07 (item 1): after the first target the part out there (Run / Split 1/2, Guard 30 %, as the Golden Map exit) is
+// BANKED, only the rest is open. lot = the whole lot; f = the part banked (0 before the target); banked = that part at the first
+// target (before cost); openLot = lot x (1 - f); pl = the open part at the price now, after the $17 cost of the WHOLE lot (the cost
+// stays with the trade until it closes), so banked + pl = the trade now, after cost
+export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir: number; stop: number | null; stopMin: number | null; m5: boolean; pl: number | null; tgt: number | null; t1: number | null; hit: boolean; hitT: string;
+  f: number; banked: number; openLot: number; plGross: number | null };
+// lots = the lots still open (after the part banked); lotsAll = the whole lots (the cost); banked = the parts banked at the first targets
+export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; lotsAll: BookSum; banked: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
   px: number | null; pxT: string; rows: BookRow[]; line: BookPt[] };
-// a minute of today's open P/L line: UTC ms, total P/L, then buy / sell: P/L, trades, lots open in that minute
-export type BookPt = [t: number, v: number, buyPl: number, sellPl: number, buyN: number, sellN: number, buyLots: number, sellLots: number];
+// a minute of today's open P/L line: UTC ms, total P/L, then buy / sell: P/L, trades, lots open in that minute (the open part only:
+// a part banked at the first target leaves at that minute); buyAll / sellAll = the whole lots of those trades (their cost)
+export type BookPt = [t: number, v: number, buyPl: number, sellPl: number, buyN: number, sellN: number, buyLots: number, sellLots: number, buyAll: number, sellAll: number];
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
 export const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9988": 0, "9992": 1, "9955": 1, "9990": 2, "9991": 3 };
@@ -1373,7 +1380,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const lb = lv[lv.length - 1]; if (lb && lb.m > pm) { pm = lb.m; px = lb.c; }
     const z = (): BookSum => ({ t: 0, buy: 0, sell: 0, play: [0, 0, 0, 0] });
     const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
-    const lots = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
+    const lots = z(), lotsAll = z(), banked = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
     let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
     const op = rows.filter((r) => r.rl && taken(r) && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
     const out = op.map((r): BookRow => {
@@ -1383,13 +1390,19 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const t1 = r.xp?.t1?.px ?? null, s0 = Math.floor(Date.parse(r.rl!.t0) / 60000);
       let hit = !!r.xp?.t1?.hit, hitT = r.xp?.t1?.t ?? "";
       if (!hit && t1 != null && lv.length) { const m = firstReach(s0, dir, t1, lv); if (m != null) { hit = true; hitT = new Date(m * 60000).toISOString(); } }
-      const c = (x: number) => (e == null ? null : (x - e) * dir * lot * 100 - COST * lot);
+      // the part out at the first target (Golden Map exit Run / Split 1/2, Guard 30 %), banked once the target is hit
+      const u = r.mx?.used ?? "Run", f = hit && t1 != null && e != null ? (u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0) : 0;
+      const banked = f && e != null ? (t1! - e) * dir * f * lot * 100 : 0, openLot = lot * (1 - f);
+      // the trade at a price: the part banked + the open part at that price - the cost of the whole lot
+      const c = (x: number) => (e == null ? null : banked + (x - e) * dir * openLot * 100 - COST * lot);
       const tx = t1 == null ? px : px != null && (px - t1) * dir > 0 ? px : t1;
-      return { r, lot, base: lotBase(r), e, dir, stop, stopMin, m5, pl: px == null ? null : c(px), tgt: tx == null ? null : c(tx), t1, hit, hitT };
+      const plGross = px == null || e == null ? null : (px - e) * dir * openLot * 100;
+      return { r, lot, base: lotBase(r), e, dir, stop, stopMin, m5, pl: plGross == null ? null : plGross - COST * lot, tgt: tx == null ? null : c(tx), t1, hit, hitT, f, banked, openLot, plGross };
     });
     for (const b of out) {
-      add(lots, b, b.lot); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null) noTgt++;
-      if (b.e == null || b.stop == null) noStop++; else { add(risk, b, (b.stop - b.e) * b.dir * b.lot * 100 - COST * b.lot); add(riskMin, b, (b.stopMin! - b.e) * b.dir * b.lot * 100 - COST * b.lot); }
+      add(lots, b, b.openLot); add(lotsAll, b, b.lot); add(banked, b, b.banked); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null) noTgt++;
+      // at the stops: the part banked stays; the open part at the stop; the cost of the whole lot
+      if (b.e == null || b.stop == null) noStop++; else { add(risk, b, b.banked + (b.stop - b.e) * b.dir * b.openLot * 100 - COST * b.lot); add(riskMin, b, b.banked + (b.stopMin! - b.e) * b.dir * b.openLot * 100 - COST * b.lot); }
       if (b.pl != null) add(pl, b, b.pl); if (b.tgt != null) add(tgt, b, b.tgt);
     }
     // today's line: from the start of the trading day (17:00 New York) to the last minute with a price
@@ -1397,17 +1410,22 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     if (pm > 0) {
       const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
       const lvAt = new Map(lv.map((b) => [b.m, b.c]));
-      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r) }))
+      // a part banked at the first target leaves the open line at that minute (the still-open trades: as in the book above)
+      const hitOf = new Map(out.filter((b) => b.f > 0).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
+      const partOf = (r: Row) => { const o = hitOf.get(r); if (o) return o; const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
+        const m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN; return f && Number.isFinite(m) ? { m, f } : { m: Infinity, f: 0 }; };
+      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r) }))
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
-        let bp = 0, sp = 0, bn = 0, sn = 0, bl = 0, sl = 0;
-        for (const x of cs) if (x.s0 <= m && x.end > m) { const v = (c - x.e) * x.dir * x.lot * 100 - COST * x.lot; if (x.dir === 1) { bp += v; bn++; bl += x.lot; } else { sp += v; sn++; sl += x.lot; } }
+        let bp = 0, sp = 0, bn = 0, sn = 0, bl = 0, sl = 0, ba = 0, sa = 0;
+        for (const x of cs) if (x.s0 <= m && x.end > m) { const ol = m >= x.p.m ? x.lot * (1 - x.p.f) : x.lot, v = (c - x.e) * x.dir * ol * 100 - COST * x.lot;
+          if (x.dir === 1) { bp += v; bn++; bl += ol; ba += x.lot; } else { sp += v; sn++; sl += ol; sa += x.lot; } }
         const r2 = (v: number) => Math.round(v * 100) / 100;
-        line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl)]);
+        line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl), r2(ba), r2(sa)]);
       }
     }
-    return { n: out.length, byPlay: [0, 1, 2, 3].map((k) => out.filter((b) => b.r.play === k).length), lots, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };
+    return { n: out.length, byPlay: [0, 1, 2, 3].map((k) => out.filter((b) => b.r.play === k).length), lots, lotsAll, banked, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };
   };
   // Kaiser 11 Dec evening (items 1, 2): the label of every order block. DOUBLE = in the 15 minutes before the entry the bot took
   // (with the rules) a trade on the same side that was a Bounce on M10+ or a Rebound on M15+, of another block (a block = trades

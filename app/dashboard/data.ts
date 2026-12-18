@@ -17,10 +17,11 @@ export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, liv
     out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd }; }
   return out;
 }
-// the tile values of one product today
+// the tile values of one product today (Kaiser 18 Dec 22:07, item 1: banked = the parts of the open trades closed at their first
+// targets; open = the rest at the price now, after the cost of the whole lots; stops / targets = the trades in all)
 export function todayTiles(D: Day) {
-  const bk = D.bk, back = D.adj * bk.lots.t;
-  return { open: bk.pl.t + back, stops: bk.riskMin.t + back, rowStops: bk.risk.t + back, tgt: bk.tgt.t + back };
+  const bk = D.bk, back = D.adj * bk.lotsAll.t;
+  return { banked: bk.banked.t, open: bk.pl.t + back, stops: bk.riskMin.t + back, rowStops: bk.risk.t + back, tgt: bk.tgt.t + back };
 }
 
 // ---- section B: results ----

@@ -15,24 +15,27 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
   const D = days[f.product];
   if (!D) return <p className="gd-empty">{loading ? "Loading today's trades…" : "No data."}</p>;
   const bk = D.bk, back = (l: number) => D.adj * l;   // cost off: the book is after cost, the $17 a lot is added back
-  const { open, stops, tgt, rowStops } = todayTiles(D);
+  const { banked, open, stops, tgt, rowStops } = todayTiles(D);
   const p = prods[f.product]!;
 
   return <div className="gd-sec">
-    <div className="gd-tiles gd-tiles-4">
+    <div className="gd-tiles gd-tiles-5">
       <Tile label="Closed today" value={<span className={tone(D.usd)}>{sg0(D.usd)}</span>} note={`${D.won} won · ${D.lost} lost`} tip="trades closed since the start of the trading day (17:00 New York), by their exit time" />
-      <Tile label="Open now" value={<span className={tone(open)}>{bk.n ? sg0(open) : "—"}</span>} note={`${bk.n} open · ${lots(bk.lots.t)} lots`} tip={bk.pxT ? `at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : "no price yet"} />
-      <Tile label="If closed now" value={<span className={tone(D.usd + open)}>{sg0(D.usd + open)}</span>} note="closed + open" />
+      <Tile label="Banked today" value={<span className={tone(banked)}>{bk.hitN ? sg0(banked) : "—"}</span>} note={`${bk.hitN} open trade${bk.hitN === 1 ? "" : "s"} past the first target`}
+        tip="The part of the open trades already closed at their first target (Golden Map exit Run / Split half, Guard 30 %); the rest is in Open now" />
+      <Tile label="Open now" value={<span className={tone(open)}>{bk.n ? sg0(open) : "—"}</span>} note={`${bk.n} open · ${lots(bk.lots.t)} lots still open`} tip={bk.pxT ? `at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : "no price yet"} />
+      <Tile label="If closed now" value={<span className={tone(D.usd + banked + open)}>{sg0(D.usd + banked + open)}</span>} note="closed + banked + open" />
       <Tile label="At the stops" value={<span className={tone(stops)}>{bk.n ? usd0(stops) : "—"}</span>} note={bk.m5n ? "at least; can be more" : "if every open trade hits its stop"}
         tip={`The loss if every open trade hits its stop. ${bk.m5n} of the open trades have a stop that acts on an M5 close (Bounce / Break M1-M6, Rebound / Reclaim M1-M6 at $10), so they can end beyond it: at least ${usd0(stops)}. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
     </div>
 
     <div className="gd-cards-3">
       {PRODUCTS.map(([k, name]) => { const d = days[k], q = prods[k]; if (!d || !q) return <Card key={k} title={name}><p className="gd-empty">Working out…</p></Card>;
-        const b = d.bk, o = b.pl.t + back(b.lots.t), parts = new Map<string, number>();
+        const b = d.bk, o = b.pl.t + back(b.lotsAll.t), parts = new Map<string, number>();
         for (const t of d.closed) { const x = t.tier === "Grid" || !t.tier ? "Grid" : t.tier === "Test" ? "tests" : "signals"; parts.set(x, (parts.get(x) ?? 0) + 1); }
         return <Card key={k} cls={k === f.product ? "gd-on" : ""} title={name} sub={q.note}>
           <dl className="gd-dl"><dt>Open now</dt><dd>{b.n} trades · {lots(b.lots.t)} lots · <b className={tone(o)}>{b.n ? sg0(o) : "$0"}</b></dd>
+            {b.hitN > 0 && <><dt>Banked</dt><dd>{b.hitN} past the first target · <b className={tone(b.banked.t)}>{sg0(b.banked.t)}</b></dd></>}
             <dt>Closed today</dt><dd>{d.closed.length} · {d.won} won · <b className={tone(d.usd)}>{sg0(d.usd)}</b></dd></dl>
           {k === "signals" && <div className="gd-mini">{b.rows.length === 0 ? <p className="gd-sub">No signal open now.</p> : b.rows.map((x) => <p key={x.r.tk ?? x.r.key}>
             <i className="gd-sq" style={{ background: PLAY_COL[x.r.play] }} />{SHORT[x.r.play]} {tfName(x.r.tf)} {x.r.side.toLowerCase()} · {q.tier.get(x.r.tk ?? x.r.key)} · lot {lots(x.lot)} · sent {when(Date.parse(x.r.rl!.t0), utc)}</p>)}</div>}
@@ -60,7 +63,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
 // the chart's markers: the open trades and the trades entered today that closed
 function marksOf(D: Day, p: Prod, d0: number): Mark[] {
   const out: Mark[] = [];
-  for (const b of D.bk.rows) if (b.e != null) out.push({ id: `o|${b.r.tk ?? b.r.key}`, play: b.r.play, tf: b.r.tf, dir: b.dir, t0: Date.parse(b.r.rl!.t0), e: b.e, open: true, won: null, stop: b.stopMin ?? b.stop, t1: b.t1, lot: b.lot, v: b.pl == null ? null : b.pl + D.adj * b.lot, tier: p.tier.get(b.r.tk ?? b.r.key) });
+  for (const b of D.bk.rows) if (b.e != null) out.push({ id: `o|${b.r.tk ?? b.r.key}`, play: b.r.play, tf: b.r.tf, dir: b.dir, t0: Date.parse(b.r.rl!.t0), e: b.e, open: true, won: null, stop: b.stopMin ?? b.stop, t1: b.t1, lot: b.lot, v: b.pl == null ? null : b.banked + b.pl + D.adj * b.lot, tier: p.tier.get(b.r.tk ?? b.r.key) });
   for (const t of D.closed) { const e = leadNum(t.r.entry); if (e == null || t.t0 < d0) continue;
     out.push({ id: `c|${t.r.tk ?? t.r.key}`, play: t.play, tf: t.tf, dir: t.dir, t0: t.t0, e, open: false, won: t.won, stop: leadNum(t.r.stop), t1: t.r.xp?.t1?.px ?? null, lot: t.lot, v: t.v, tier: t.tier }); }
   return out;
@@ -69,7 +72,8 @@ function marksOf(D: Day, p: Prod, d0: number): Mark[] {
 function PlLine({ line, adj, utc }: { line: OpenBook["line"]; adj: number; utc: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
-  const L = line.map((x) => [x[0], x[1] + adj * (x[6] + x[7]), x[2] + adj * x[6], x[3] + adj * x[7], x[4], x[5]] as const);
+  // cost off: the $17 of the whole lots added back (the line is the open part, after the cost of the whole lot)
+  const L = line.map((x) => [x[0], x[1] + adj * (x[8] + x[9]), x[2] + adj * x[8], x[3] + adj * x[9], x[4], x[5]] as const);
   if (L.length < 2) return <div ref={ref}><p className="gd-empty">No open trade today yet.</p></div>;
   const H = W <= 640 ? 150 : 180, P = 6, B = 20, vs = L.map((x) => x[1]), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs), sp = hi - lo || 1;
   const X = (k: number) => P + (k / (L.length - 1)) * (W - 2 * P), Y = (v: number) => P + (1 - (v - lo) / sp) * (H - B - 2 * P);
@@ -114,20 +118,21 @@ function LotsBox({ bk }: { bk: OpenBook }) {
 
 function OpenTable({ bk, adj, utc, tier }: { bk: OpenBook; adj: number; utc: boolean; tier: Map<string, string> }) {
   const [all, setAll] = useState(false);
-  const rows = [...bk.rows].sort((a, b) => (b.pl ?? -Infinity) - (a.pl ?? -Infinity)), shown = all ? rows : rows.slice(0, 8);
-  const pl = (b: (typeof rows)[number]) => (b.pl == null ? null : b.pl + adj * b.lot);
-  const csv = () => csvDownload("open-trades", ["play", "chart", "side", "tier", "opened_pkt", "opened_utc", "entry", "stop", "first_target", "lot", "open_usd", "past_first_target"],
-    rows.map((b) => { const t = Date.parse(b.r.rl!.t0); return [SHORT[b.r.play], tfName(b.r.tf), b.r.side.toLowerCase(), tier.get(b.r.tk ?? b.r.key) ?? "", `${dayP(t)} ${hmP(t)}`, new Date(t).toISOString().slice(0, 16).replace("T", " "), b.e, b.stopMin ?? b.stop, b.t1, lots(b.lot), pl(b)?.toFixed(2) ?? "", b.hit ? "yes" : "no"]; }));
-  return <Card title={`Open trades: ${bk.n}`} sub="Best first, at the last 1-minute close" right={bk.n ? <CsvButton onClick={csv} /> : null}>
+  // open = the part still open, after the cost of the whole lot; banked = the part closed at the first target; all = banked + open
+  const pl = (b: OpenBook["rows"][number]) => (b.pl == null ? null : b.pl + adj * b.lot), tot = (b: OpenBook["rows"][number]) => { const v = pl(b); return v == null ? null : v + b.banked; };
+  const rows = [...bk.rows].sort((a, b) => (tot(b) ?? -Infinity) - (tot(a) ?? -Infinity)), shown = all ? rows : rows.slice(0, 8);
+  const csv = () => csvDownload("open-trades", ["play", "chart", "side", "tier", "opened_pkt", "opened_utc", "entry", "stop", "first_target", "lot", "lot_still_open", "banked_usd", "open_usd", "trade_usd", "past_first_target"],
+    rows.map((b) => { const t = Date.parse(b.r.rl!.t0); return [SHORT[b.r.play], tfName(b.r.tf), b.r.side.toLowerCase(), tier.get(b.r.tk ?? b.r.key) ?? "", `${dayP(t)} ${hmP(t)}`, new Date(t).toISOString().slice(0, 16).replace("T", " "), b.e, b.stopMin ?? b.stop, b.t1, lots(b.lot), lots(b.openLot), b.banked.toFixed(2), pl(b)?.toFixed(2) ?? "", tot(b)?.toFixed(2) ?? "", b.hit ? "yes" : "no"]; }));
+  return <Card title={`Open trades: ${bk.n}`} sub="Best first, at the last 1-minute close; past the first target, its part there is banked and only the rest is open (the $17 cost of the whole lot is in Open)" right={bk.n ? <CsvButton onClick={csv} /> : null}>
     {bk.n === 0 ? <p className="gd-empty">No open trade right now.</p> : <>
-      <div className="gd-table-wrap gd-desk"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Opened</th><th>Entry</th><th>Stop</th><th>First target</th><th>Lot</th><th>Open</th><th>Past T1</th></tr></thead>
-        <tbody>{shown.map((b) => { const t = Date.parse(b.r.rl!.t0), v = pl(b);
+      <div className="gd-table-wrap gd-desk"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Opened</th><th>Entry</th><th>Stop</th><th>First target</th><th>Lot</th><th>Banked</th><th>Open</th><th>Trade</th></tr></thead>
+        <tbody>{shown.map((b) => { const t = Date.parse(b.r.rl!.t0), v = pl(b), w = tot(b);
           return <tr key={b.r.tk ?? b.r.key}><td><i className="gd-sq" style={{ background: PLAY_COL[b.r.play] }} />{SHORT[b.r.play]}</td><td>{tfName(b.r.tf)}</td><td><i className="gd-dot" style={{ background: b.dir === 1 ? BUY_COL : SELL_COL }} />{b.dir === 1 ? "buy" : "sell"}</td>
-            <td>{when(t, utc)}</td><td>{b.e?.toFixed(2) ?? "—"}</td><td>{(b.stopMin ?? b.stop)?.toFixed(2) ?? "—"}{b.m5 ? <small className="gd-sub"> M5 close</small> : null}</td><td>{b.t1?.toFixed(2) ?? "—"}</td><td>{lots(b.lot)}</td>
-            <td className={v == null ? "" : tone(v)}>{v == null ? "—" : sg0(v)}</td><td>{b.hit ? "yes" : "not yet"}</td></tr>; })}</tbody></table></div>
-      <div className="gd-phone gd-tcards">{shown.map((b) => { const t = Date.parse(b.r.rl!.t0), v = pl(b);
+            <td>{when(t, utc)}</td><td>{b.e?.toFixed(2) ?? "—"}</td><td>{(b.stopMin ?? b.stop)?.toFixed(2) ?? "—"}{b.m5 ? <small className="gd-sub"> M5 close</small> : null}</td><td>{b.t1?.toFixed(2) ?? "—"}{b.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{lots(b.lot)}{b.f ? <small className="gd-sub"> · {lots(b.openLot)} open</small> : null}</td>
+            <td className={b.f ? tone(b.banked) : ""}>{b.f ? sg0(b.banked) : "—"}</td><td className={v == null ? "" : tone(v)}>{v == null ? "—" : sg0(v)}</td><td className={w == null ? "" : tone(w)}><b>{w == null ? "—" : sg0(w)}</b></td></tr>; })}</tbody></table></div>
+      <div className="gd-phone gd-tcards">{shown.map((b) => { const t = Date.parse(b.r.rl!.t0), v = pl(b), w = tot(b);
         return <div key={b.r.tk ?? b.r.key} className="gd-tcard"><div><p><i className="gd-sq" style={{ background: PLAY_COL[b.r.play] }} /><b>{SHORT[b.r.play]} {tfName(b.r.tf)}</b> · <i className="gd-dot" style={{ background: b.dir === 1 ? BUY_COL : SELL_COL }} />{b.dir === 1 ? "buy" : "sell"} · lot {lots(b.lot)}</p>
-          <p className="gd-sub">{when(t, utc)} · entry {b.e?.toFixed(2) ?? "—"} · stop {(b.stopMin ?? b.stop)?.toFixed(2) ?? "—"}{b.hit ? " · past T1" : ""}</p></div><b className={v == null ? "" : tone(v)}>{v == null ? "—" : sg0(v)}</b></div>; })}</div>
+          <p className="gd-sub">{when(t, utc)} · entry {b.e?.toFixed(2) ?? "—"} · stop {(b.stopMin ?? b.stop)?.toFixed(2) ?? "—"}{b.f ? ` · banked ${sg0(b.banked)} · open ${v == null ? "—" : sg0(v)}` : ""}</p></div><b className={w == null ? "" : tone(w)}>{w == null ? "—" : sg0(w)}</b></div>; })}</div>
       {rows.length > 8 && <button type="button" className="gd-more" onClick={() => setAll(!all)}>{all ? "Show the best 8" : `Show all ${rows.length}`}</button>}
     </>}
   </Card>;

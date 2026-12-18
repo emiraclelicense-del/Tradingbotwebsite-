@@ -594,6 +594,23 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     if (strike != null) out.strike = hit ? { t: t1T, px: t1 } : { t: runT, px: at(strike) };
     return out;
   };
+  // Kaiser 17 Dec D5 / 18 Dec item 11: a runner without its own exit time (the script sends the all-parts time) - the M5 close it
+  // left on, found on the 1-minute candles: the first M5 candle after the first target (to the all-parts time) that closed beyond
+  // its EMA50 against the trade at the runner's price (to the cent); its close minute is the runner's exit. None = stays "late".
+  const PXr = minutePx(data.four);
+  const m5RunAt = (dir: number, X: number, fromIso: string, toIso: string) => {
+    const f = data.four; if (!PXr || !f?.m5) return null;
+    const a = Math.floor(Date.parse(fromIso) / 60000), z = Math.floor(Date.parse(toIso) / 60000);
+    if (!Number.isFinite(a) || !Number.isFinite(z)) return null;
+    for (let m = a; m < z; m++) {
+      if ((m + 1) % 5) continue;
+      const i = m - PXr.pb, c = i >= 0 && i < PXr.c.length ? PXr.c[i] : NaN;
+      if (!(Math.abs(c - X) <= 0.0101)) continue;
+      const sg = f.m5[m + 1 - f.base / 60];
+      if (dir === 1 ? sg === "-" : sg === "+") return (m + 1) * 60000;
+    }
+    return null;
+  };
   const bounceXp = (z: ScriptZone, runT: string): ExitPts => {
     const e = num(z.entry), dir = z.side.toLowerCase() === "buy" ? 1 : -1, tp1 = num(String(z.tp).split("/")[0]?.trim());
     if (e == null) return {};
@@ -616,7 +633,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const tpU = (t1 - e) * dir * 100, Y = z.split != null ? r3(e + (dir * (2 * z.split - tpU)) / 100) : null, X = p.run.px;
       const apart = Math.abs(X - r3(e + dir * 1.0)) >= 0.02 && z.vres !== "CLOSED 02:45" && !(Y != null && Math.abs(Y - X) < 0.02);
       const rf = EXITS.run.bounce[z.key];
-      if (apart) p.run = gHit && z.guard != null && z.guard > 0 && gT ? { ...p.run, t: gT } : rf != null ? { ...p.run, t: new Date(rf * 1000).toISOString(), fix: true } : { ...p.run, late: true };
+      const m5t = !apart || rf != null || !t1T ? null : m5RunAt(dir, X, t1T, runT);
+      if (apart) p.run = gHit && z.guard != null && z.guard > 0 && gT ? { ...p.run, t: gT } : rf != null ? { ...p.run, t: new Date(rf * 1000).toISOString(), fix: true } : m5t != null ? { ...p.run, t: new Date(m5t).toISOString(), fix: true } : { ...p.run, late: true };
     }
     if (z.guard != null) p.guard = { t: gT, px: gHit == null ? null : gHit && z.guard > 0 && t1 != null ? r3(e + (dir * (z.guard - 0.3 * (t1 - e) * dir * 100)) / 70) : r3(e + (dir * z.guard) / 100) };
     return p;

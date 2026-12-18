@@ -378,7 +378,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     price: bk.px, price_utc: bk.pxT || null, open_pl: bs(bk.pl), risk_at_row_stops: bs(bk.risk), risk_at_least: bs(bk.riskMin), m5_close_stops: bk.m5n, without_stop_price: bk.noStop, at_first_targets: bs(bk.tgt), first_target_hit: bk.hitN,
     trades_list: bk.rows.map((b) => ({ strategy: GOLDEN_PLAYS[b.r.play], chart: gTf(b.r.tf), side: b.r.side, entry_utc: b.r.rl?.t0 ?? null, entry: b.e, stop: b.stop, stop_m5_at_10: b.m5 ? b.stopMin : null, lot_base: b.base, lot_final: b.lot,
       open_pl: b.pl == null ? null : Math.round(b.pl * 100) / 100, first_target: b.t1, first_target_hit: b.hit, first_target_hit_utc: b.hitT || null, at_first_target: b.tgt == null ? null : Math.round(b.tgt * 100) / 100 })),
-    open_pl_today_by_minute_utc: bk.line.map(([t, v]) => [new Date(t).toISOString().slice(11, 16), Math.round(v)]) };
+    open_pl_today_by_minute_utc: bk.line.map(([t, v, bp, sp, bn, sn, bl, sl]) => [new Date(t).toISOString().slice(11, 16), Math.round(v), { buy: { trades: bn, lots: bl, pl: Math.round(bp) }, sell: { trades: sn, lots: sl, pl: Math.round(sp) } }]) };
   const cards = GOLDEN_PLAYS.map((p, i) => {
     const r = g.ruleStat(g.scriptRows(i)), d = g.statOf(g.demoRows(i));
     return { strategy: p, script_with_rules: { trades: r.n, wins: r.wins, be: r.be, losses: r.losses, win_rate_pct: r.n ? Math.round((r.wins / r.n) * 100) : null, usd: r.usd, after_cost: r.cost, not_taken: r.notTaken,

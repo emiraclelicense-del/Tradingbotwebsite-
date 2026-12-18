@@ -73,7 +73,9 @@ export type LiveBar = { m: number; h: number; l: number; c: number };
 export type BookSum = { t: number; buy: number; sell: number; play: number[] };
 export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir: number; stop: number | null; stopMin: number | null; m5: boolean; pl: number | null; tgt: number | null; t1: number | null; hit: boolean; hitT: string };
 export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
-  px: number | null; pxT: string; rows: BookRow[]; line: [number, number][] };
+  px: number | null; pxT: string; rows: BookRow[]; line: BookPt[] };
+// a minute of today's open P/L line: UTC ms, total P/L, then buy / sell: P/L, trades, lots open in that minute
+export type BookPt = [t: number, v: number, buyPl: number, sellPl: number, buyN: number, sellN: number, buyLots: number, sellLots: number];
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
 export const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9988": 0, "9992": 1, "9955": 1, "9990": 2, "9991": 3 };
@@ -1362,7 +1364,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (b.pl != null) add(pl, b, b.pl); if (b.tgt != null) add(tgt, b, b.tgt);
     }
     // today's line: from the start of the trading day (17:00 New York) to the last minute with a price
-    const line: [number, number][] = [];
+    const line: BookPt[] = [];
     if (pm > 0) {
       const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
       const lvAt = new Map(lv.map((b) => [b.m, b.c]));
@@ -1370,8 +1372,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
-        let v = 0; for (const x of cs) if (x.s0 <= m && x.end > m) v += (c - x.e) * x.dir * x.lot * 100 - COST * x.lot;
-        line.push([m * 60000, Math.round(v * 100) / 100]);
+        let bp = 0, sp = 0, bn = 0, sn = 0, bl = 0, sl = 0;
+        for (const x of cs) if (x.s0 <= m && x.end > m) { const v = (c - x.e) * x.dir * x.lot * 100 - COST * x.lot; if (x.dir === 1) { bp += v; bn++; bl += x.lot; } else { sp += v; sn++; sl += x.lot; } }
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl)]);
       }
     }
     return { n: out.length, byPlay: [0, 1, 2, 3].map((k) => out.filter((b) => b.r.play === k).length), lots, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };

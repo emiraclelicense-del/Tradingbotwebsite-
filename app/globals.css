@@ -287,3 +287,6 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .gm-sw-family{margin-top:10px}.gm-sw-family>.gm-title{margin:8px 0 0}.gm-sw-family>.gm-title small{font-weight:400;color:#9caaa6;font-size:12px}
 .gm-dtn{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#c4d0cc}
 .gm-dtn input{width:64px;padding:4px 6px;border:1px solid #253238;border-radius:6px;background:#0b1215;color:#dfe9e6}
+/* Kaiser 18 Dec v2: the Double turn pause length buttons */
+.gm-dtm { margin-top: 6px; }
+.gm-dtm button { font-size: 0.78rem; padding: 3px 8px; }

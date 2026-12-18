@@ -10,7 +10,7 @@
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
 //  - Switch 6 (tide), Kaiser 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
 //    minute like m5 (+, -, 0, ?); the day's run uses the same day open, high / low and H1 ATR as switch 3.
-export type FourData = { pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
+export type FourData = { hb0?: number; hb?: string; pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
 import { beforeDayOpen, tradingDayOf } from "../trading-day";
 
 const TFS = [1, 2, 3, 4, 5, 6, 10, 15, 30, 60];
@@ -81,7 +81,28 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       const H = Math.round(h[i] * 100), L = Math.round(l[i] * 100), C = Math.round(c[i] * 100);
       px.push(`${H - prev},${L - prev},${C - prev}`); prev = C; m = tm + 1;
     } }
-  return { base, up, dn, m5, h1, m15, atr, days, pb, px: px.join(";") };
+  // Kaiser 18 Dec v2 (the dot of every H1 candle): the closed H1 candles (UTC hours) from 1 Oct, one item per hour from hb0 (unix
+  // hour), "" = no candle, else high, low, close in cents minus the previous close (cents), separated by ";"
+  const hb0 = Math.floor(HB_FROM / 3600), hb: string[] = [];
+  { let prev = 0, k = hb0, bs = -1, bh = 0, bl = 0, bc = 0;
+    const put = () => { while (k < bs) { hb.push(""); k++; } const H = Math.round(bh * 100), L = Math.round(bl * 100), C = Math.round(bc * 100); hb.push(`${H - prev},${L - prev},${C - prev}`); prev = C; k = bs + 1; };
+    for (let i = 0; i < t.length; i++) {
+      const s = Math.floor(t[i] / 3600); if (s < hb0) continue;
+      if (s !== bs) { if (bs >= 0) put(); bs = s; bh = h[i]; bl = l[i]; } else { if (h[i] > bh) bh = h[i]; if (l[i] < bl) bl = l[i]; }
+      bc = c[i];
+    }
+    if (bs >= 0 && (bs + 1) * 3600 <= lastT + 60) put(); }
+  return { base, up, dn, m5, h1, m15, atr, days, pb, px: px.join(";"), hb0, hb: hb.join(";") };
+}
+const HB_FROM = Date.parse("2026-10-01T00:00:00Z") / 1000;
+// the decoded closed H1 candles from 1 Oct: start (unix minute), high, low, close
+const hbCache = new WeakMap<FourData, { t: number; h: number; l: number; c: number }[]>();
+export function hourBars(f: FourData | null | undefined) {
+  if (!f?.hb || f.hb0 == null) return null;
+  const hit = hbCache.get(f); if (hit) return hit;
+  const out: { t: number; h: number; l: number; c: number }[] = []; let prev = 0;
+  f.hb.split(";").forEach((s, i) => { if (!s) return; const [a, b, d] = s.split(",").map(Number); const h = (a + prev) / 100, l = (b + prev) / 100; prev += d; out.push({ t: (f.hb0! + i) * 60, h, l, c: prev / 100 }); });
+  hbCache.set(f, out); return out;
 }
 const PX_FROM = Date.parse("2026-10-25T00:00:00Z") / 1000;
 // the decoded 1-minute candles (high, low, close by minute from pb; NaN = no candle), worked out once per FourData

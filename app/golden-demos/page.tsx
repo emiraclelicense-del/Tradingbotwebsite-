@@ -411,6 +411,7 @@ export default function GoldenDemosPage() {
   const lt = (v: number) => v.toFixed(2);
   const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
   const hm = (iso: string) => (iso ? iso.slice(11, 16) : "");
+  const nBuy = bk.rows.filter((b) => b.dir === 1).length, nSell = bk.rows.length - nBuy;
   const hmP = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t + PKT).toISOString().slice(11, 16) : ""; };
   // Kaiser 18 Dec (open trades window): today's open P/L minute by minute (UTC), with the hovered minute
   const sparkEl = () => {
@@ -435,7 +436,7 @@ export default function GoldenDemosPage() {
         return { n: x.length, lots: s0((b) => b.lot), pl: s0((b) => b.pl), risk: s0((b) => (b.e == null || b.stop == null ? null : (b.stop - b.e) * b.dir * b.lot * 100 - COST * b.lot)), riskMin: s0((b) => (b.e == null || b.stopMin == null ? null : (b.stopMin - b.e) * b.dir * b.lot * 100 - COST * b.lot)), tgt: s0((b) => b.tgt) }; };
       const groups: [string, ReturnType<typeof part>][] = [["All", part(() => true)], ["Buy", part((b) => b.dir === 1)], ["Sell", part((b) => b.dir === -1)], ...[0, 1, 2, 3].map((k) => [PLAYS[k], part((b) => b.r.play === k)] as [string, ReturnType<typeof part>])];
       return <section className={`table-card tv-open-list ${cls2}`}>
-        <div className="table-title"><h2>Open trades now: {bk.n} {bk.n === 1 ? "trade" : "trades"} open · {lt(bk.lots.t)} lots</h2><span className="tv-title-right">taken with the skips on, no result yet · lot used · after the $17 cost · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC · {hmP(bk.pxT)} PKT (last 1-minute close, read every minute) · follows the time / chart / session / side filters</span></div>
+        <div className="table-title"><h2>Open trades now: {bk.n} {bk.n === 1 ? "trade" : "trades"} open · {lt(bk.lots.t)} lots · {nSell} sell · {nBuy} buy</h2><span className="tv-title-right">taken with the skips on, no result yet · lot used · after the $17 cost · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC · {hmP(bk.pxT)} PKT (last 1-minute close, read every minute) · follows the time / chart / session / side filters</span></div>
         <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th></th><th>Trades</th><th>Lots</th><th>Open P/L now</th><th>Risk at the row stops</th><th>Risk, M5-close stops at $10</th><th>At the first targets</th></tr></thead>
           <tbody>{groups.map(([name, x]) => <tr key={name} className={name === "All" ? "gm-book-all" : ""}><td><b>{name}</b></td><td>{x.n}</td><td>{lt(x.lots)}</td>
             <td className={cls(x.pl)}>{x.n ? sg0(x.pl) : "—"}</td><td className={cls(x.risk)}>{x.n ? usd0(x.risk) : "—"}</td><td className={cls(x.riskMin)}>{x.n ? `${bk.m5n ? "at least " : ""}${usd0(x.riskMin)}` : "—"}</td><td className={cls(x.tgt)}>{x.n ? sg0(x.tgt) : "—"}</td></tr>)}</tbody></table></div>
@@ -520,9 +521,9 @@ export default function GoldenDemosPage() {
           <dl><dt>Worst day</dt><dd className={stDD.worstDay ? "negative" : ""}>{stDD.worstDay ? usd0(stDD.worstDay.usd) : "none"}</dd></dl>
           {stDD.worstDay && <small className="gm-sub">{dayName(stDD.worstDay.day)}</small>}
           <dl><dt>Losing days</dt><dd>{stDD.losingDays} of {stDD.days}</dd><dt>Profit ÷ drawdown</dt><dd>{stDD.ratio == null ? "—" : stDD.ratio.toFixed(1)}</dd></dl></article>
-        <article><div className="gm-head"><span>Open now</span><strong className={bk.n ? "positive" : ""}>{bk.n}<small className="gm-lots"> {bk.n === 1 ? "trade" : "trades"} open{bk.n ? ` · ${lt(bk.lots.t)} lots` : ""}</small></strong></div>
+        <article><div className="gm-head"><span>Open now</span><strong className={bk.n ? "positive" : ""}>{bk.n}<small className="gm-lots"> {bk.n === 1 ? "trade" : "trades"} open{bk.n ? ` · ${lt(bk.lots.t)} lots · ${nSell} sell · ${nBuy} buy` : ""}</small></strong></div>
           {/* Kaiser 18 Dec (open trades window): lots buy / sell / net, by play beside the trades; open P/L, risk, at the targets */}
-          <dl><dt>Buy</dt><dd>{bk.rows.filter((b) => b.dir === 1).length} · {lt(bk.lots.buy)} lots</dd><dt>Sell</dt><dd>{bk.rows.filter((b) => b.dir === -1).length} · {lt(bk.lots.sell)} lots</dd>
+          <dl><dt>Buy</dt><dd>{nBuy} · {lt(bk.lots.buy)} lots</dd><dt>Sell</dt><dd>{nSell} · {lt(bk.lots.sell)} lots</dd>
             <dt>Net (sell − buy)</dt><dd>{lt(Math.abs(bk.lots.sell - bk.lots.buy))}{bk.lots.sell !== bk.lots.buy ? (bk.lots.sell > bk.lots.buy ? " sell" : " buy") : ""}</dd></dl>
           <dl className="gm-sep">{PLAYS.map((p, i) => [p, bk.byPlay[i] ?? 0, bk.lots.play[i] ?? 0] as const).sort((a, b) => b[1] - a[1]).map(([p, n, l]) => <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{n}{n ? ` · ${lt(l)} lots` : ""}</dd></Fragment>)}</dl>
           {bk.n > 0 && <dl className="gm-sep"><dt>Open P/L</dt><dd className={cls(bk.pl.t)}>{sg0(bk.pl.t)}</dd>

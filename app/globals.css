@@ -291,3 +291,13 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .gm-dtm { margin-top: 6px; }
 .gm-dtm button { font-size: 0.78rem; padding: 3px 8px; }
 .gs-table .gs-paper{display:block;white-space:normal;min-width:380px;max-width:560px;margin-top:4px;line-height:1.35}.gs-paper i{color:#e0b04a;font-style:normal}
+/* Kaiser 18 Dec: open trades window (lots, open P/L line, totals table) */
+.gm-head strong .gm-lots{font-size:14px;color:#c4d0cc;font-weight:600}
+.gm-spark{margin-top:8px}
+.gm-spark svg{display:block;width:100%;height:56px;cursor:crosshair}
+.gm-spark-line{fill:none;stroke:#5fb3f0;stroke-width:2;stroke-linejoin:round}
+.gm-spark-zero{stroke:#3a4a50;stroke-width:1;stroke-dasharray:3 3}
+.gm-spark-x{stroke:#9caaa6;stroke-width:1}
+.gm-book td:not(:first-child),.gm-book th:not(:first-child){text-align:right}
+.gm-book tr.gm-book-all td{border-bottom:1px solid #35434a}
+.gm-book-note{display:block;margin:6px 14px 12px;white-space:normal;font-size:12px;line-height:1.5;color:#9caaa6}

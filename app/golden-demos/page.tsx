@@ -4,7 +4,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
-import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule } from "./engine";
+import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
+import { tradingDayOf, tradingDayStart } from "../trading-day";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
 // "16 Dec 2026 06:50" (UTC)
@@ -86,9 +87,29 @@ export default function GoldenDemosPage() {
       .then((j: { trades?: number } | null) => (alive && (j?.trades ?? 1) > 0 ? load(true) : undefined));
     return () => { alive = false; };
   }, []);
+  // Kaiser 18 Dec (open trades window, item 7): the 1-minute candles of today's trading day, read again every minute, for the open
+  // P/L at the last close (the stored candles of the page load + these)
+  const [live, setLive] = useState<LiveBar[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const read = async () => {
+      const from = new Date(tradingDayStart(tradingDayOf(Date.now()))).toISOString(), out: LiveBar[] = [];
+      for (let k = 0; k < 3; k++) {
+        const { data: rows, error: e } = await supabase.from("m1_candles").select("t,h,l,c").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
+        if (e || !rows) return;
+        for (const x of rows as { t: string; h: number; l: number; c: number }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), h: Number(x.h), l: Number(x.l), c: Number(x.c) });
+        if (rows.length < 1000) break;
+      }
+      if (alive) setLive(out);
+    };
+    read(); const id = setInterval(read, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  const [hv, setHv] = useState<number | null>(null);   // the hovered minute of the open P/L line
   const { rr, hidden } = data;
   const g = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24 }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b]);
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
+  const bk = useMemo(() => g.book(g.all, live), [g, live]);
   const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24]);
   useEffect(() => {
     if (!swOpen || loading || demo) return;
@@ -382,14 +403,44 @@ export default function GoldenDemosPage() {
       <dt>Losing days</dt><dd>{d.losingDays} of {d.days}</dd><dt>Profit ÷ drawdown</dt><dd>{d.ratio == null ? "—" : d.ratio.toFixed(1)}</dd>
       {vsMap && d.n > 0 && <><dt>vs Golden Map</dt><dd className={cls(d.profit - stDD.profit)}>{d.profit - stDD.profit >= 0 ? "+" : ""}{usd0(d.profit - stDD.profit)}</dd></>}</dl></article>;
   // the list of the open trades (Open card): one for the desktop cards, one inside the mobile cards
+  const lt = (v: number) => v.toFixed(2);
+  const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
+  const hm = (iso: string) => (iso ? iso.slice(11, 16) : "");
+  // Kaiser 18 Dec (open trades window): today's open P/L minute by minute (UTC), with the hovered minute
+  const sparkEl = () => {
+    const L = bk.line; if (L.length < 2) return null;
+    const W = 300, H = 56, vs = L.map((x) => x[1]), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs), sp = hi - lo || 1;
+    const X = (k: number) => (k / (L.length - 1)) * W, Y = (v: number) => H - 3 - ((v - lo) / sp) * (H - 6);
+    const k = hv == null ? L.length - 1 : hv, pt = L[k];
+    return <div className="gm-spark">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Open P/L today, minute by minute"
+        onMouseMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHv(Math.max(0, Math.min(L.length - 1, Math.round(((e.clientX - b.left) / b.width) * (L.length - 1))))); }} onMouseLeave={() => setHv(null)}>
+        <line x1="0" x2={W} y1={Y(0)} y2={Y(0)} className="gm-spark-zero" vectorEffect="non-scaling-stroke" />
+        <polyline points={L.map((x, n) => `${X(n).toFixed(1)},${Y(x[1]).toFixed(1)}`).join(" ")} className="gm-spark-line" vectorEffect="non-scaling-stroke" />
+        {hv != null && <line x1={X(k)} x2={X(k)} y1="0" y2={H} className="gm-spark-x" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      <small className="gm-sub">Open P/L today · {new Date(pt[0]).toISOString().slice(11, 16)} UTC <b className={cls(pt[1])}>{sg0(pt[1])}</b> · low {usd0(Math.min(...vs))} · high {sg0(Math.max(...vs))}</small>
+    </div>;
+  };
+  // the list of the open trades (Open card): the totals by side and by play, then the trades
   const openListEl = (cls2: string) => {
-      const op = all.filter((r) => r.rl?.inR && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
+      const B = bk.rows, part = (f: (b: (typeof B)[number]) => boolean) => { const x = B.filter(f), s0 = (k: (b: (typeof B)[number]) => number | null) => x.reduce((a, b) => a + (k(b) ?? 0), 0);
+        return { n: x.length, lots: s0((b) => b.lot), pl: s0((b) => b.pl), risk: s0((b) => (b.e == null || b.stop == null ? null : (b.stop - b.e) * b.dir * b.lot * 100 - COST * b.lot)), riskMin: s0((b) => (b.e == null || b.stopMin == null ? null : (b.stopMin - b.e) * b.dir * b.lot * 100 - COST * b.lot)), tgt: s0((b) => b.tgt) }; };
+      const groups: [string, ReturnType<typeof part>][] = [["All", part(() => true)], ["Buy", part((b) => b.dir === 1)], ["Sell", part((b) => b.dir === -1)], ...[0, 1, 2, 3].map((k) => [PLAYS[k], part((b) => b.r.play === k)] as [string, ReturnType<typeof part>])];
       return <section className={`table-card tv-open-list ${cls2}`}>
-        <div className="table-title"><h2>Open trades now ({op.length})</h2><span className="tv-title-right">taken with the skips on, no result yet · follows the time / chart / session / side filters</span></div>
-        <div className="table-wrap"><table className="entries-table"><thead><tr><th>Strategy</th><th>Chart</th><th>Side</th><th>Opened (UTC)</th><th>Opened (PKT)</th><th>Entry</th><th>Stop</th><th>Lot</th><th>Stop type / status</th></tr></thead>
-          <tbody>{op.length === 0 ? <tr><td className="empty" colSpan={9}>No open trade right now.</td></tr> : op.map((r) => <tr key={`${r.play}|${r.tk ?? r.key}|${r.tf}`}>
-            <td><b>{PLAYS[r.play]}</b></td><td>{tfLabel(r.tf)}</td><td className={r.side.toLowerCase() === "buy" ? "positive" : "negative"}>{r.side.toUpperCase()}</td>
-            <td>{utc(r.rl!.t0)}</td><td>{pktText(r.rl!.t0)}</td><td>{r.entry || "—"}</td><td>{r.stop || "—"}</td><td>{lotOf(r).toFixed(2)}</td><td>{r.exit || "open"}</td></tr>)}</tbody></table></div>
+        <div className="table-title"><h2>Open trades now ({bk.n} · {lt(bk.lots.t)} lots)</h2><span className="tv-title-right">taken with the skips on, no result yet · lot used · after the $17 cost · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC (last 1-minute close, read every minute) · follows the time / chart / session / side filters</span></div>
+        <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th></th><th>Trades</th><th>Lots</th><th>Open P/L now</th><th>Risk at the row stops</th><th>Risk, M5-close stops at $10</th><th>At the first targets</th></tr></thead>
+          <tbody>{groups.map(([name, x]) => <tr key={name} className={name === "All" ? "gm-book-all" : ""}><td><b>{name}</b></td><td>{x.n}</td><td>{lt(x.lots)}</td>
+            <td className={cls(x.pl)}>{x.n ? sg0(x.pl) : "—"}</td><td className={cls(x.risk)}>{x.n ? usd0(x.risk) : "—"}</td><td className={cls(x.riskMin)}>{x.n ? `${bk.m5n ? "at least " : ""}${usd0(x.riskMin)}` : "—"}</td><td className={cls(x.tgt)}>{x.n ? sg0(x.tgt) : "—"}</td></tr>)}</tbody></table></div>
+        <p className="gm-book-note">Risk = (stop − entry) × lot × 100 − $17 × lot. The M5-close stops (Bounce / Break M1-M6: entry ∓ $10; Rebound / Reclaim M1-M6: the row stop is the zone stop, here at entry ∓ $10) close on an M5 candle, so the loss can be larger: &quot;at least&quot;. At the first targets = every trade at its first target, a trade already past it at the price now.{bk.noStop ? ` ${bk.noStop} without a stop price (not in the risk).` : ""}</p>
+        <div className="table-wrap"><table className="entries-table"><thead><tr><th>Strategy</th><th>Chart</th><th>Side</th><th>Opened (UTC)</th><th>Opened (PKT)</th><th>Entry</th><th>Stop</th><th>Lot</th><th>Stop type / status</th><th>Risk</th><th>Open P/L</th><th>First target</th><th>Target hit (UTC)</th></tr></thead>
+          <tbody>{B.length === 0 ? <tr><td className="empty" colSpan={13}>No open trade right now.</td></tr> : B.map((b) => { const r = b.r, rk = b.e == null || b.stopMin == null ? null : (b.stopMin - b.e) * b.dir * b.lot * 100 - COST * b.lot;
+            return <tr key={`${r.play}|${r.tk ?? r.key}|${r.tf}`}>
+            <td><b>{PLAYS[r.play]}</b></td><td>{tfLabel(r.tf)}</td><td className={b.dir === 1 ? "positive" : "negative"}>{r.side.toUpperCase()}</td>
+            <td>{utc(r.rl!.t0)}</td><td>{pktText(r.rl!.t0)}</td><td>{r.entry || "—"}</td><td>{r.stop || "—"}{b.stopMin != null && b.stop != null && Math.abs(b.stopMin - b.stop) > 0.005 ? <span className="entry-sub">M5 close at $10: {b.stopMin.toFixed(2)}</span> : null}</td>
+            <td title="lot before the multipliers → lot used">{Math.abs(b.base - b.lot) > 0.001 ? `${lt(b.base)} → ${lt(b.lot)}` : lt(b.lot)}</td><td>{r.exit || "open"}</td>
+            <td className={rk == null ? "" : cls(rk)}>{rk == null ? "—" : `${b.m5 ? "≥ " : ""}${usd0(rk)}`}</td><td className={b.pl == null ? "" : cls(b.pl)}>{b.pl == null ? "—" : sg0(b.pl)}</td>
+            <td>{b.t1 ?? "—"}</td><td>{b.hit ? (b.hitT ? utc(b.hitT) : "yes") : "not yet"}</td></tr>; })}</tbody></table></div>
       </section>;
   };
 
@@ -452,8 +503,16 @@ export default function GoldenDemosPage() {
           <dl><dt>Worst day</dt><dd className={stDD.worstDay ? "negative" : ""}>{stDD.worstDay ? usd0(stDD.worstDay.usd) : "none"}</dd></dl>
           {stDD.worstDay && <small className="gm-sub">{dayName(stDD.worstDay.day)}</small>}
           <dl><dt>Losing days</dt><dd>{stDD.losingDays} of {stDD.days}</dd><dt>Profit ÷ drawdown</dt><dd>{stDD.ratio == null ? "—" : stDD.ratio.toFixed(1)}</dd></dl></article>
-        <article><div className="gm-head"><span>Open now</span><strong className={stR.openN ? "positive" : ""}>{stR.openN}</strong></div>
-          <dl>{PLAYS.map((p, i) => [p, stR.openBy[i] ?? 0] as const).sort((a, b) => b[1] - a[1]).map(([p, n]) => <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{n}</dd></Fragment>)}</dl>
+        <article><div className="gm-head"><span>Open now</span><strong className={bk.n ? "positive" : ""}>{bk.n}{bk.n ? <small className="gm-lots"> · {lt(bk.lots.t)} lots</small> : null}</strong></div>
+          {/* Kaiser 18 Dec (open trades window): lots buy / sell / net, by play beside the trades; open P/L, risk, at the targets */}
+          <dl><dt>Buy lots</dt><dd>{lt(bk.lots.buy)}</dd><dt>Sell lots</dt><dd>{lt(bk.lots.sell)}</dd>
+            <dt>Net (sell − buy)</dt><dd>{lt(Math.abs(bk.lots.sell - bk.lots.buy))}{bk.lots.sell !== bk.lots.buy ? (bk.lots.sell > bk.lots.buy ? " sell" : " buy") : ""}</dd></dl>
+          <dl className="gm-sep">{PLAYS.map((p, i) => [p, bk.byPlay[i] ?? 0, bk.lots.play[i] ?? 0] as const).sort((a, b) => b[1] - a[1]).map(([p, n, l]) => <Fragment key={p}><dt>{p.replace("Golden ", "")}</dt><dd>{n}{n ? ` · ${lt(l)} lots` : ""}</dd></Fragment>)}</dl>
+          {bk.n > 0 && <dl className="gm-sep"><dt>Open P/L</dt><dd className={cls(bk.pl.t)}>{sg0(bk.pl.t)}</dd>
+            <dt>Risk at stops</dt><dd className="negative">{bk.m5n ? "at least " : ""}{usd0(bk.riskMin.t)}</dd>
+            <dt>At 1st targets</dt><dd className={cls(bk.tgt.t)}>{sg0(bk.tgt.t)}</dd></dl>}
+          {bk.n > 0 && <small className="gm-sub">Buy {sg0(bk.pl.buy)} · Sell {sg0(bk.pl.sell)} · price {bk.px ?? "—"} at {hm(bk.pxT)} UTC</small>}
+          {sparkEl()}
           <button type="button" className="gm-link" aria-expanded={openList} onClick={() => setOpenList(!openList)}>{openList ? "▴ Hide the list" : "▾ Show the list"}</button></article>
       </section>
       {openList && openListEl("")}

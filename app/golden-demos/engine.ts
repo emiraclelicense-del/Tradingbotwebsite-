@@ -49,7 +49,7 @@ export const RES_LABEL: Record<Res, string> = { win: "WIN", be: "BREAKEVEN", los
 export const RES_TONE: Record<Res, string> = { win: "gain", be: "open", loss: "loss", open: "be", notraded: "be" };
 export const resOf = (v: number | null): Res => (v == null ? "open" : v > 0.5 ? "win" : v < -0.5 ? "loss" : "be");
 export type ExitPt = { t: string; px: number | null; fix?: boolean; late?: boolean };   // fix = time recalculated on 1-minute candles; late = see RUN_LATE_NOTE   // Kaiser 16 Dec "exit point": exit time (ISO UTC) and price
-export type ExitPts = { run?: ExitPt; strike?: ExitPt; guard?: ExitPt; t1?: { px: number | null; t: string; hit: boolean | null } };   // t1 = the script's first target, its hit time (Kaiser 17 Dec A6b)
+export type ExitPts = { run?: ExitPt; strike?: ExitPt; guard?: ExitPt; t1?: { px: number | null; t: string; hit: boolean | null; fill?: boolean } };   // fill = an open trade's hit found on the 1-minute candles (Kaiser 18 Dec, open trades item 9)   // t1 = the script's first target, its hit time (Kaiser 17 Dec A6b)
 export type MapExit = ExitPt & { used: string };   // the exit point of the Golden Map's exit (Run without a Golden Map choice) and which exit it is
 // Kaiser DEMO V1 addendum (16 Dec) "Reclaim lot by zone size": zone-size lot = ZL_K / stop distance (entry to the row's stop, USD),
 // never above ZL_MAX, rounded down to 0.01. Replaces the lot used of every Reclaim when the switch is on (accounts 4-7 on the demo).
@@ -68,6 +68,12 @@ export type Row = { b24?: { p: number; m: number }; h1s?: { st: number; dot: str
 // run = the day's run in H1 ATRs (+ up, - down); x113 = lot x1.13 (switch 6b on, tide 4, taken)
 export type Tide = { n: number; daily: boolean | null; dayRun: boolean | null; h1: boolean | null; m15: boolean | null; run: number | null };
 export type Four4 = { dw?: Rule[]; w0?: Rule[]; t0x?: boolean; tide?: Tide; x113?: boolean; fedClose?: number | null; pre: boolean; hit: Rule[]; would: Rule[]; al: number | null; m5: boolean | null; aligned: boolean; x13: boolean; move: number | null; mins: number | null };
+// Kaiser 18 Dec (open trades window): a live 1-minute candle (m = UTC minute, ms / 60000) and the book of the open trades
+export type LiveBar = { m: number; h: number; l: number; c: number };
+export type BookSum = { t: number; buy: number; sell: number; play: number[] };
+export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir: number; stop: number | null; stopMin: number | null; m5: boolean; pl: number | null; tgt: number | null; t1: number | null; hit: boolean; hitT: string };
+export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
+  px: number | null; pxT: string; rows: BookRow[]; line: [number, number][] };
 export const BLANK = { tLabel: "", times: [] as [string, string][], trend: null, market: "", pot: "", gate: "", levels: [] as [string, string, boolean][], exitSub: [] as string[], moveFor: "", moveAgainst: "", details: [] as string[], zid: "", strike: null as number | null, split: null as number | null };
 // EA magic -> strategy (Bounce 9983 + the old Strike / Split / Gate builds, Break 9992 + the old Breaker build, Rebound 9990, Reclaim 9991)
 export const MAGIC_PLAY: Record<string, number> = { "9983": 0, "9981": 0, "9982": 0, "9988": 0, "9992": 1, "9955": 1, "9990": 2, "9991": 3 };
@@ -1013,7 +1019,26 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const gdAll = (r: Row) => r.rl?.gd ?? r.gdx?.v ?? null;
   // the Split of a row for the cards: the script's, else worked out on the 1-minute candles (Rebound / Reclaim live rows)
   const spAll = (r: Row) => r.rl?.sp ?? r.spx?.v ?? null;
-  const fin = (r: Row) => spOf(gdOf(zlOf(mxOf(mapOf(selOf(fourOf(swOf(r))))))));
+  // Kaiser 18 Dec (open trades window, item 9): the first minute from the entry minute s0 whose price reached px (the entry minute
+  // on its close, later minutes on the high / low), on the stored 1-minute candles, then on the live ones that came after them
+  const firstReach = (s0: number, dir: number, px: number, live: LiveBar[] = []): number | null => {
+    if (PX && s0 >= PX.pb) for (let m = s0; m - PX.pb < PX.c.length; m++) {
+      const i = m - PX.pb, c = PX.c[i]; if (Number.isNaN(c)) continue;
+      if ((m === s0 ? c : dir === 1 ? PX.h[i] : PX.l[i]) * dir >= px * dir) return m;
+    }
+    const end = PX ? PX.pb + PX.c.length : -Infinity;
+    for (const b of live) { if (b.m < s0 || b.m < end) continue; if ((b.m === s0 ? b.c : dir === 1 ? b.h : b.l) * dir >= px * dir) return b.m; }
+    return null;
+  };
+  // an open trade (no result yet) whose first target was reached on the 1-minute candles: hit, at that minute (the script sends
+  // the hit with the result only, so first_target_hit stayed empty on the open trades)
+  const t1f = (r: Row): Row => {
+    const x = r.rl, t1 = r.xp?.t1; if (!x || x.pl != null || !t1 || t1.px == null || t1.hit) return r;
+    const e = num(r.entry), s0 = Math.floor(Date.parse(x.t0) / 60000); if (e == null || !Number.isFinite(s0)) return r;
+    const m = firstReach(s0, r.side.toLowerCase() === "buy" ? 1 : -1, t1.px);
+    return m == null ? r : { ...r, xp: { ...r.xp, t1: { ...t1, hit: true, t: new Date(m * 60000).toISOString(), fill: true } } };
+  };
+  const fin = (r: Row) => t1f(spOf(gdOf(zlOf(mxOf(mapOf(selOf(fourOf(swOf(r)))))))));
   const rowsAll = (i: number): Built[] => {
     if (!built.has(i)) {
       const P = [0, 1, 2, 3].map((k) => k === 0 ? [...script.map((z) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(bounceRow(z)) })), ...skipped.flatMap((z) => bounceSkRow(z).map((r) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(r) })))]
@@ -1242,6 +1267,55 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // a chart cell / total: the script WITH the rules (the skips on), the demo account as traded
   const cellOf = (rows: Row[]) => { if (demo) return statOf(rows); const r = ruleStat(rows); return { ...r, closed: r.n, skipped: r.notTaken }; };
   const stR = ruleStat(all);
+  // Kaiser 18 Dec (open trades window, items 1-8): the trades taken with the rules that are still open, at the lot used (lot_final):
+  // lots (buy / sell / net = sell - buy, by play); the risk at the stops, (stop - entry) x lot x 100 - $17 x lot: at the row's stop,
+  // and "at least" with the M5-close stops of Rebound / Reclaim at entry -/+ $10 (their row stop is the zone stop; an M5 close can
+  // end beyond it); the open P/L at the last 1-minute close (after the $17 cost); the best case at the first targets (a trade
+  // already past its target at the price now); and today's open P/L minute by minute (trades open in that minute, at its close).
+  // live = 1-minute candles newer than the stored ones (the page reads them every minute).
+  const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
+  const closeMin = (r: Row) => { const c = r.times.find(([k]) => k.startsWith("Closed"))?.[1]; const m = Date.parse(c || r.xp?.run?.t || ""); return Number.isFinite(m) ? Math.floor(m / 60000) : Infinity; };
+  const book = (rows: Row[], live: LiveBar[] = []): OpenBook => {
+    const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
+    let pm = -1, px: number | null = null;
+    if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
+    const lb = lv[lv.length - 1]; if (lb && lb.m > pm) { pm = lb.m; px = lb.c; }
+    const z = (): BookSum => ({ t: 0, buy: 0, sell: 0, play: [0, 0, 0, 0] });
+    const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
+    const lots = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
+    let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
+    const op = rows.filter((r) => r.rl?.inR && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
+    const out = op.map((r): BookRow => {
+      const lot = lotOf(r), e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
+      const m5 = /M5 close/.test(r.stop) || r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)");
+      const stopMin = (r.play === 2 || r.play === 3) && m5 && e != null ? e - dir * 10 : stop;
+      const t1 = r.xp?.t1?.px ?? null, s0 = Math.floor(Date.parse(r.rl!.t0) / 60000);
+      let hit = !!r.xp?.t1?.hit, hitT = r.xp?.t1?.t ?? "";
+      if (!hit && t1 != null && lv.length) { const m = firstReach(s0, dir, t1, lv); if (m != null) { hit = true; hitT = new Date(m * 60000).toISOString(); } }
+      const c = (x: number) => (e == null ? null : (x - e) * dir * lot * 100 - COST * lot);
+      const tx = t1 == null ? px : px != null && (px - t1) * dir > 0 ? px : t1;
+      return { r, lot, base: lotBase(r), e, dir, stop, stopMin, m5, pl: px == null ? null : c(px), tgt: tx == null ? null : c(tx), t1, hit, hitT };
+    });
+    for (const b of out) {
+      add(lots, b, b.lot); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null) noTgt++;
+      if (b.e == null || b.stop == null) noStop++; else { add(risk, b, (b.stop - b.e) * b.dir * b.lot * 100 - COST * b.lot); add(riskMin, b, (b.stopMin! - b.e) * b.dir * b.lot * 100 - COST * b.lot); }
+      if (b.pl != null) add(pl, b, b.pl); if (b.tgt != null) add(tgt, b, b.tgt);
+    }
+    // today's line: from the start of the trading day (17:00 New York) to the last minute with a price
+    const line: [number, number][] = [];
+    if (pm > 0) {
+      const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
+      const lvAt = new Map(lv.map((b) => [b.m, b.c]));
+      const cs = rows.filter((r) => r.rl?.inR && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotOf(r) }))
+        .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
+      for (let m = d0; m <= pm; m++) {
+        const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
+        let v = 0; for (const x of cs) if (x.s0 <= m && x.end > m) v += (c - x.e) * x.dir * x.lot * 100 - COST * x.lot;
+        line.push([m * 60000, Math.round(v * 100) / 100]);
+      }
+    }
+    return { n: out.length, byPlay: [0, 1, 2, 3].map((k) => out.filter((b) => b.r.play === k).length), lots, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };
+  };
   // Kaiser 11 Dec evening (items 1, 2): the label of every order block. DOUBLE = in the 15 minutes before the entry the bot took
   // (with the rules) a trade on the same side that was a Bounce on M10+ or a Rebound on M15+, of another block (a block = trades
   // of one play and side within 5 minutes of each other). GRADE (Bounce) = TOP on M20+ or with a double, else STANDARD. Seven
@@ -1428,5 +1502,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { ps, rows: tfs.map((t) => ({ tf: t, cells: per.map((rows) => cellOf(rows.filter((r) => r.tf === t))) })), total: per.map((rows) => cellOf(rows)) };
   })();
   // Kaiser 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
-  return { calculatedAt: new Date().toISOString(), exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { calculatedAt: new Date().toISOString(), book, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

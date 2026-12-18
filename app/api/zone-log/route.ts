@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     if (id === null || id < 1e9 || (dir !== 1 && dir !== -1) || top === null || bottom === null || top < bottom) continue;
     const zid = id * 1000, k = `${symbol}|${tf}|${zid}`;
     const tn = num(p[9]), touches = (p[10] ?? "").split("|").map((x) => at(x, now)).filter((x): x is string => !!x).slice(0, 20);
-    seen.set(k, { key: k, symbol, tf, zid, dir, top, bottom, sl: num(p[4]), marked_at: at(p[5], now), touched_at: at(p[6], now), out_at: at(p[7], now), mitigated_at: at(p[8], now), updated_at: new Date(now).toISOString(),
+    seen.set(k, { key: k, symbol, tf, zid, dir, top, bottom, sl: num(p[4]), marked_at: at(p[5], now), touched_at: at(p[6], now), out_at: at(p[7], now), mitigated_at: at(p[8], now), updated_at: new Date(now).toISOString(), src: null,
       ...(tn !== null ? { touch_n: Math.max(0, Math.round(tn)), touches: touches.join(",") } : {}) });
   }
   const rows = [...seen.values()];
@@ -52,7 +52,10 @@ export async function POST(request: Request) {
   const db = createClient(url, key, { auth: { persistSession: false } });
   let { error } = await db.from("zone_log").upsert(rows, { onConflict: "key" });
   // the touch columns (18 Dec) not added to the table yet: store the zones without them, so no zone is lost
-  if (error && /touch_n|touches/.test(error.message)) ({ error } = await db.from("zone_log").upsert(rows.map(({ touch_n: _n, touches: _t, ...r }) => r), { onConflict: "key" }));
+  // a zone TradingView sends is its own (src null), also when the row was rebuilt from the 1-minute candles before (18 Dec);
+  // a table without the src column (the rebuild SQL not run) is written without it
+  if (error && /\bsrc\b/.test(error.message)) ({ error } = await db.from("zone_log").upsert(rows.map(({ src: _s, ...r }) => r), { onConflict: "key" }));
+  if (error && /touch_n|touches/.test(error.message)) ({ error } = await db.from("zone_log").upsert(rows.map(({ touch_n: _n, touches: _t, src: _s, ...r }) => r), { onConflict: "key" }));
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ ok: true, stored: rows.length });
 }

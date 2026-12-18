@@ -497,7 +497,8 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
   const stName = stW === "all" ? null : stW.toUpperCase().replace(/_/g, " ");
   const onlyActive = a.active === true || String(a.active ?? "").toLowerCase() === "true";
   // v1.01 (18 Dec): touch_n / touches; an older table without these columns is read without them
-  let cols = "key,symbol,tf,zid,dir,top,bottom,sl,marked_at,touched_at,out_at,mitigated_at,updated_at,touch_n,touches";
+  // 18 Dec (Kaiser item 4): src = 'rebuilt' on the zones before 15 Dec rebuilt from the 1-minute candles (null = sent by TradingView)
+  let cols = "key,symbol,tf,zid,dir,top,bottom,sl,marked_at,touched_at,out_at,mitigated_at,updated_at,touch_n,touches,src";
   const build = () => {
     let q = db.from("zone_log").select(cols).eq("symbol", "XAUUSD");
     if (tfs.length) q = q.in("tf", tfs);
@@ -505,7 +506,7 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
     if (t) q = q.lt("marked_at", t);
     return q.order("zid", { ascending: false });
   };
-  const got = await paged(build, 60000).catch(async (e: Error) => { if (!/touch_n|touches/.test(e.message)) throw e; cols = cols.replace(",touch_n,touches", ""); return paged(build, 60000); });
+  const got = await paged(build, 60000).catch(async (e: Error) => { if (!/touch_n|touches|src/.test(e.message)) throw e; cols = /touch_n|touches/.test(e.message) ? cols.replace(",touch_n,touches,src", "") : cols.replace(",src", ""); return paged(build, 60000); });
   const { rows: zr, more } = got;
   const zones = (zr as ZoneRow[]).map((z) => ({ ...z, zid: Number(z.zid), dir: Number(z.dir), top: Number(z.top), bottom: Number(z.bottom), sl: z.sl == null ? null : Number(z.sl) }));
   const data = await loadGolden(pub);
@@ -517,9 +518,10 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
   const chart = (tf: string) => gTf(tf);
   return r2({
     tool: "zones (Kaiser 17 Dec item 1: missed zones)",
-    basis: "zones from the TradingView 'Golden Zones Log' script (the same LuxAlgo internal OB engine, live list of 5, zone SL as the Golden scripts); Golden rows with the rules and switches at the page defaults; entry / stop: the row's when the play has a row, else the script levels (Bounce E1 / zone SL; Break stop entry 8 pips beyond the zone SL, stop 100 pips; Rebound level 125% / stop 225% of d from the zone SL; Reclaim 75% / -25%); closest approach and 4-hour move from the site's 1-minute candles",
+    basis: "zones from the TradingView 'Golden Zones Log' script (the same LuxAlgo internal OB engine, live list of 5, zone SL as the Golden scripts; the zones before a chart's first TradingView zone rebuilt from the 1-minute candles with the same engine, source = rebuilt); Golden rows with the rules and switches at the page defaults; entry / stop: the row's when the play has a row, else the script levels (Bounce E1 / zone SL; Break stop entry 8 pips beyond the zone SL, stop 100 pips; Rebound level 125% / stop 225% of d from the zone SL; Reclaim 75% / -25%); closest approach and 4-hour move from the site's 1-minute candles",
     filters: { charts: tfs.length ? tfs.map(chart) : "all", marked_from: f, marked_before: t, play: pl, status: stW, active_only: onlyActive },
     zones_logged: zones.length, ...(more ? { more: true, note: "more than 60000 zones: narrow the dates or charts" } : {}),
+    zones_by_source: { tradingview: zones.filter((z) => (z as { src?: string | null }).src !== "rebuilt").length, rebuilt_from_1_minute_candles: zones.filter((z) => (z as { src?: string | null }).src === "rebuilt").length },
     zones_by_chart: Object.fromEntries([...new Set(zones.map((z) => z.tf))].sort((x, y) => Number(x) - Number(y)).map((tf) => [chart(tf), zones.filter((z) => z.tf === tf).length])),
     first_zone_marked_utc: zones.length ? zones[zones.length - 1].marked_at : null, last_zone_marked_utc: zones.length ? zones[0].marked_at : null,
     status_by_play: rep.counts,
@@ -528,6 +530,7 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
     prices_to_utc: rep.pricesTo,
     rows_total: sel.length,
     rows: sel.slice(0, n).map(({ z }) => ({ key: z.key, chart: chart(z.tf), side: z.dir === 1 ? "buy zone" : "sell zone", zone_top: z.top, zone_bottom: z.bottom, e1: z.dir === 1 ? z.top : z.bottom, zone_sl: z.sl,
+      source: (z as { src?: string | null }).src === "rebuilt" ? "rebuilt from the 1-minute candles (before the chart's TradingView log)" : "TradingView",
       ob_candle_utc: new Date(z.zid).toISOString(), marked_utc: z.marked_at, first_touch_utc: z.touched_at, touch_count: z.touch_n ?? null, touches_utc: z.touches ? z.touches.split(",") : [], left_list_utc: z.out_at, mitigated_utc: z.mitigated_at, ...zoneEnd(z), active: !z.out_at && !z.mitigated_at,
       plays: Object.fromEntries(rep.full(z).map(([p, o]) => [ZONE_PLAYS[p], o])) })),
     statuses: ZONE_STATUS,

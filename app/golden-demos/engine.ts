@@ -262,7 +262,7 @@ export function sweepOf(key: string, p: string[]) {
   const hs = v[0] === 1, ls = v[1] === 1, buy = p[1] === "1";
   return { hs, ls, sw: (buy ? ls && !hs : hs && !ls) ? "1" : "0", swSrc: "recalculated (OANDA 1-minute)" };
 }
-export type RrRow = { minFix?: string; t1x?: string; exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null; fl: boolean | null; eff: number | null; drr: number | null; pu: boolean | null; fpSrc: string; fed: boolean; nowWhy: string; brkU?: number | null };
+export type RrRow = { m5x?: string; minFix?: string; t1x?: string; exitT?: string; exitU?: number | null; key: string; tf: string; side: string; trig: string; traded: boolean; why: string; gate: string; lvl: string; stp: string; d: number | null; own: number | null; v: (number | null)[]; mfe: number | null; mae: number | null; m5: boolean; beyond: string; brk: string; touch: string; ginp: string; zid: string; e1: string; sl0: string; strike: number | null; split: number | null; fl: boolean | null; eff: number | null; drr: number | null; pu: boolean | null; fpSrc: string; fed: boolean; nowWhy: string; brkU?: number | null };
 export const RR_V = ["own runner (zone stop)", "other runner", "all out 1 zone", "all out 3 zones", "all out 4 zones", "100-pip stop on M5 close", "100-pip stop on touch"];
 // Golden Break Script result of one breaker (tv_trades GBRK|...)
 export type BrRow = { minFix?: string; ny?: string; lh?: string; ga?: string; gb?: string; gw?: string; t1x?: string; fed?: boolean; nowWhy?: string; hs?: boolean | null; ls?: boolean | null; sw?: string; swSrc?: string; paperTrig?: boolean; dop?: string; r2?: string; recalc?: string; recalcGap?: number; key: string; tf: string; side: string; t: string; trig: boolean; why: string; entry: string; stp: string; tp: string; res: number | null; exit: string; size: string; speed: string; adx: string; v100c: number | null; v100t: number | null; mfe: number | null; mae: number | null; beyond: string; sess: string; touch: string; d: number | null; v1: number | null; zid: string; e1: string; sl0: string; exitPx: string; trend: string; strike: number | null; split: number | null; runE4: number | null; m5stop: boolean };
@@ -639,6 +639,35 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     if (z.guard != null) p.guard = { t: gT, px: gHit == null ? null : gHit && z.guard > 0 && t1 != null ? r3(e + (dir * (z.guard - 0.3 * (t1 - e) * dir * 100)) / 70) : r3(e + (dir * z.guard) / 100) };
     return p;
   };
+  // Kaiser 18 Dec item 5: the 100-pip stop on the M5 close (Rebound / Reclaim M1-M6). On M2-M4 the script builds the M5 closes from
+  // the 1-minute bars of its own chart; when the last of them was not in the realtime list yet, that M5 close was missed and the trade
+  // stayed open to a later close. Checked here on the 1-minute candles: the first M5 close after the entry, before the first target,
+  // at or beyond level -/+ $10; when it came before the script's exit, the trade (all parts: before the first target nothing is out)
+  // exits there at that close. Only from 16 Nov (before it the M5 charts had no 1-minute data on TradingView and our older candles may
+  // differ by a few cents) and only for a close at least 5 cents beyond the stop (a cent of feed difference changes nothing).
+  const RR_M5_FROM = Date.UTC(2026, 10, 16);
+  const rrM5 = (x: RrRow): RrRow => {
+    const l = num(x.lvl), f = data.four;
+    const xu = x.exitU ?? EXITS.rr[x.key] ?? null;
+    if (!x.m5 || l == null || !PXr || !f || xu == null || !(Date.parse(x.trig) >= RR_M5_FROM)) return x;
+    const dir = x.side.toLowerCase() === "buy" ? 1 : -1, s100 = l - dir * 10;
+    const a = Math.floor(Date.parse(x.trig) / 60000), z = Math.floor(xu / 60);
+    const fx = EXITS.tp1.rr[x.key], t1s = x.t1x ? Date.parse(isoUtc(x.t1x)) / 1000 : fx ?? null;
+    if (t1s == null && x.strike != null && x.strike > 0) return x;   // first target reached, its minute not known: left as sent
+    const t1 = t1s == null ? Infinity : Math.floor(t1s / 60);
+    if (!Number.isFinite(a) || !Number.isFinite(z)) return x;
+    for (let m = a; m + 1 < Math.min(z, t1); m++) {
+      if ((m + 1) % 5) continue;
+      const i = m - PXr.pb, c = i >= 0 && i < PXr.c.length ? PXr.c[i] : NaN;
+      if (!Number.isFinite(c)) continue;
+      if ((s100 - c) * dir < 0.05) continue;
+      const pl = Math.round((c - l) * dir * 100 * 100) / 100, t = new Date((m + 1) * 60000).toISOString();
+      const v = [...x.v]; v[5] = pl;
+      return { ...x, own: pl, v, strike: x.strike == null ? null : pl, split: x.split == null ? null : pl, exitT: t.slice(0, 19).replace("T", " "), exitU: (m + 1) * 60,
+        m5x: `Exit on the 1-minute candles: the M5 candle closed at ${t.slice(11, 16)} UTC at ${c.toFixed(3)}, beyond the 100-pip stop ${s100.toFixed(3)}; the script missed that M5 close and closed at ${new Date(xu * 1000).toISOString().slice(11, 16)} UTC (was ${money(x.own)}, now ${money(pl)} at 1 lot)` };
+    }
+    return x;
+  };
   const rrXp = (x: RrRow, i: number, runT: string): ExitPts => {
     const l = num(x.lvl), dir = x.side.toLowerCase() === "buy" ? 1 : -1;
     // Kaiser 17 Dec (data fixes item 5): d is sent to 2 decimals; the exact zone size is |level - stop| (3 decimals). The first target
@@ -701,7 +730,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // day: EMA 20 vs EMA 50 of the daily closes, last completed day); any other rule that stops it still stops it. The script's own
   // "SKIP: GOLDEN FLOW" rows (Flow came first in the script, their paper result kept) are then taken with their paper result.
   const dayTrend = (iso: string) => quiet[tradingDayOf(Date.parse(iso))];
-  const rrRow = (x: RrRow, i: number): Row => { const g = gin(x.ginp);
+  const rrRow = (x0: RrRow, i: number): Row => { const x = rrM5(x0), g = gin(x.ginp);
     const dt = i === 3 ? dayTrend(x.trig) : undefined, dtr = dt?.t == null ? "" : `Daily trend ${dt.t > 0 ? "bullish" : dt.t < 0 ? "bearish" : "equal"} (EMA 20 ${dt.e20} / EMA 50 ${dt.e50})`;
     const rlive = x.traded || /^(SKIP|PAUSE): /.test(x.why);
     const rxFix = x.exitT ? undefined : EXITS.rr[x.key];
@@ -718,7 +747,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
       levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
       exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,
-      details: [...(x.minFix ? [minNote(x.minFix)] : []), ...(rxFix ? [EXIT_FIX_NOTE] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
+      details: [...(x.m5x ? [x.m5x] : []), ...(x.minFix ? [minNote(x.minFix)] : []), ...(rxFix && !x.m5x ? [EXIT_FIX_NOTE] : []), ...(x.beyond ? [`M5 close beyond the stop: ${x.beyond}p`] : []), ...(g.sess ? [`Session (script): ${g.sess}`] : []), ...(x.ginp ? [`Gate inputs: ${x.ginp}`] : [])], zid: x.zid,
       rl: (() => { const live = x.traded || /^(SKIP|PAUSE): /.test(x.why), h = i === 3 ? oldH(x) : null, rc = i === 3;
         return rlMake([(x.traded || x.why.startsWith("NEWS")) && x.fed && "News rule", rc && live && !!x.fl && "Golden Flow", rel && "Golden Flow V1 released", rc && live && !!x.pu && "Golden Pulse", rc && live && h != null && h > 72 && "Old trigger",
           rc && live && nyFirst(x.trig) && "New York first hour", !rc && live && lateHours(x.trig) && "Late hours"], x.traded, x.traded || (rel && x.why === "SKIP: GOLDEN FLOW"), live ? x.own : paper, x.trig, [x.strike, x.split], kOf(x.key, x.side, i), x.why.startsWith("PAUSE: LATE")); })() };

@@ -287,7 +287,7 @@ export default function NewsPage() {
                 <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>
                 {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>
-      <p className="news-source">Source: ForexFactory economic calendar (weekly feed, no actual figures; older weeks and actual figures from imported calendar files) and the news added by hand. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
+      <p className="news-source">Source: ForexFactory economic calendar (weekly feed) and the news added by hand; actual figures from the FXStreet calendar (filled by themselves when the release is surely the same one; speeches, statements and unsure ones by hand) and from imported calendar files. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
     </section>
   </main>;
 }

@@ -1,9 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
+import { fillActuals } from "./actuals";
 
 // News (/news): copies the economic calendar of the current week (ForexFactory's public weekly feed) into news_events.
 // The feed only holds the current week (Sunday - Saturday, New York) - every week is kept here, so older weeks stay
 // and the next week appears once the feed moves to it (Sunday). Called by the News page on load and once a day by the
 // Vercel cron. News added by hand on the page (source "manual") and the actual / note filled in are never touched.
+// After each read, the empty actual figures of the last 3 weeks are filled from the FXStreet calendar (see actuals.ts).
 // At most one feed read per 30 minutes (the feed blocks callers that ask too often).
 
 export const runtime = "nodejs";
@@ -48,7 +50,9 @@ async function sync() {
   // (only the calendar's own rows: news added by hand stays)
   let stale = await db.from("news_events").delete().in("week_start", weeks).lt("fetched_at", now).eq("source", "feed");
   if (stale.error && /source/i.test(stale.error.message)) stale = await db.from("news_events").delete().in("week_start", weeks).lt("fetched_at", now);
-  return { ok: true, events: seen.length, weeks, removed: stale.error ? stale.error.message : "done" };
+  let actuals: Awaited<ReturnType<typeof fillActuals>>;
+  try { actuals = await fillActuals(db); } catch (e) { actuals = { ok: false, error: String(e instanceof Error ? e.message : e) }; }
+  return { ok: true, events: seen.length, weeks, removed: stale.error ? stale.error.message : "done", actuals };
 }
 
 export async function POST() { return Response.json(await sync()); }

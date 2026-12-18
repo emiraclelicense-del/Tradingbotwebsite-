@@ -220,7 +220,7 @@ const TOOLS = [
   },
   {
     name: "news",
-    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by hand), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself from the FXStreet calendar when the match is sure, else by hand), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
     inputSchema: {
       type: "object",
       properties: {

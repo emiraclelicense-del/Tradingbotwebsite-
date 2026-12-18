@@ -22,6 +22,8 @@ const nyMin = (ms: number) => { const [h, m] = NY.format(ms).split(":").map(Numb
 const SYMBOL_NAMES: Record<string, string> = {
   XAUUSD: "Gold", XAGUSD: "Silver", EURUSD: "", DXY: "Dollar index", USOIL: "US oil", UKOIL: "UK oil", US30USD: "Dow", SPX500USD: "S&P 500",
   NAS100USD: "Nasdaq", VIX: "", US02Y: "2-year yield", US10Y: "10-year yield", US30Y: "30-year yield", BTCUSD: "Bitcoin",
+  // Kaiser 18 Dec: more markets
+  USDJPY: "", USDCNH: "Chinese yuan", GBPUSD: "", GER40: "Germany 40 (DAX)", JPN225: "Japan 225 (Nikkei)", HK50: "Hong Kong 50 (Hang Seng)", CHINA50: "China 50",
 };
 const SYMBOLS = Object.keys(SYMBOL_NAMES);
 const SOURCE_NAMES: Record<string, string> = { tv: "TradingView", "oanda-export": "OANDA export", "kaiser-file": "Kaiser file", dukascopy: "Dukascopy", "csv-upload": "CSV upload", yahoo: "Yahoo Finance", "vix-rebuilt": "VIX rebuilt" };

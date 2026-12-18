@@ -137,6 +137,10 @@ export const rowMapExitMs = (r: Row) => {
 };
 export const NEW_LIVE = "2026-12-18T07:15:00Z";
 const NEW_LIVE_MS = Date.parse(NEW_LIVE), NEW_LIVE_DAY0 = tradingDayStart(tradingDayOf(NEW_LIVE_MS));
+// Kaiser 18 Dec reply: the go-live time of each switch on trial (shown on the page and in the connector; a trial counts from it).
+// A row of that trading day that fired before it is paper only for that switch ("fired before the switch went live")
+export const SWITCH_LIVE: Record<string, string> = { dtp: NEW_LIVE, bba: NEW_LIVE, nyr: NEW_LIVE, a1s: NEW_LIVE, b24: NEW_LIVE };
+export const PRE_LIVE_NOTE = "paper (fired before the switch went live, 18 Dec 07:15 UTC = 12:15 PKT)";
 export const preLive = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); return t >= NEW_LIVE_DAY0 && t < NEW_LIVE_MS; };
 export const RULES = ["Rule 1", "Golden Flow", "Golden Flow V1 released", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake", "Release B", "Release C", "Skip D", "Release E", "Held by release", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Tide 4 release", "Double turn pause", "Give-back lock", "Bull→Bear Asia only", "NY first hour release"] as const;
 export type Rule = (typeof RULES)[number];

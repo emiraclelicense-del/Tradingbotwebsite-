@@ -6,7 +6,7 @@ import PlanBox from "./plan-box";
 import GridAccount from "./grid-account";
 import { gridEquity } from "./planner";
 import { supabase } from "../supabase";
-import { ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
+import { SWITCH_LIVE, ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 
@@ -611,7 +611,7 @@ export default function GoldenDemosPage() {
       <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {SW_FAMILIES.flatMap(([, , l]) => l).filter((d) => d.on).length} of {SW_FAMILIES.flatMap(([, , l]) => l).length} on · click to change</summary>
         {SW_FAMILIES.map(([fam, what, list]) => <section key={fam} className="gm-sw-family"><h3 className="gm-title">{fam} <small>· {what} · {list.filter((d) => d.on).length} of {list.length} on</small></h3>
         <div className="gm-switch-grid">
-        {list.map((d) => <fieldset key={d.key} className="time-filter"><legend>{d.lg}</legend><div className="time-filter-buttons">
+        {list.map((d) => <fieldset key={d.key} className="time-filter"><legend>{d.lg}{SWITCH_LIVE[d.key] ? <small className="entry-sub" title="the trial counts from this time; rows of that trading day that fired before it are paper for this switch"> on trial since {whenUtc(Date.parse(SWITCH_LIVE[d.key]))} UTC · {whenUtc(Date.parse(SWITCH_LIVE[d.key]) + PKT).slice(-5)} PKT</small> : null}</legend><div className="time-filter-buttons">
             <button type="button" className={d.on ? "active" : ""} aria-pressed={d.on} onClick={() => d.set(true)} title={d.tip}>{d.on ? "✓ " : ""}On</button>
             <button type="button" className={!d.on ? "active" : ""} aria-pressed={!d.on} onClick={() => d.set(false)} title={d.offTip}>{!d.on ? "✓ " : ""}{d.off}</button>
           </div>

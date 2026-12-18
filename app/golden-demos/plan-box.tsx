@@ -23,9 +23,10 @@ function Seg<T extends string>({ value, set, opts, small }: { value: T; set: (v:
   return <div className={`gm-seg${small ? " gm-seg-s" : ""}`} role="group">{opts.map(([v, l]) => <button key={v} type="button" className={value === v ? "active" : ""} aria-pressed={value === v} onClick={() => set(v)}>{l}</button>)}</div>;
 }
 
-export default function PlanBox({ g, data, loading }: { g: G; data: GoldenData; loading: boolean }) {
+// only = one strategy, no strategy buttons (the Golden Harvest page); rec = that page's own record trades (its lot switches)
+export default function PlanBox({ g, data, loading, only, rec: recIn }: { g: G; data: GoldenData; loading: boolean; only?: Strat; rec?: PTrade[] }) {
   const [open, setOpen] = useState(false);
-  const [strat, setStrat] = useState<Strat>("gate");
+  const [strat, setStrat] = useState<Strat>(only ?? "gate");
   const [list, setList] = useState<"Top" | "Core" | "Wide">("Wide");
   const [account, setAccount] = useState(100000);
   const [by, setBy] = useState<SizeBy>("risk");
@@ -38,17 +39,18 @@ export default function PlanBox({ g, data, loading }: { g: G; data: GoldenData; 
   const harvest = strat === "harvest";
 
   // Signals and Harvest need the signal lists (built from every row); only when the box is open on one of them
-  const src = useMemo(() => (open && !loading && strat !== "gate" ? planSources(data) : null), [open, loading, strat, data]);
+  const src = useMemo(() => (open && !loading && strat !== "gate" && !recIn ? planSources(data) : null), [open, loading, strat, data, recIn]);
   // the whole record since 26 Oct, the strategy's own lots (m = 1)
   const rec: PTrade[] = useMemo(() => {
     if (!open || loading) return [];
+    if (recIn) return recIn;
     const gate = () => g.recRows().filter((r) => r.rl?.inR);
     if (strat === "gate") return gate().map((r) => ptOf(r, g.lotOf(r))).filter((t): t is PTrade => !!t);
     if (!src) return [];
     const from = Math.floor(tradingDayStart(PLAN.from) / 60000);
     if (strat === "signals") return src.list(list).map(({ s, r }) => ptOf(r, 1, s.mapNet)).filter((t): t is PTrade => !!t && t.s0 >= from);
     return harvestTrades(gate(), src.wide, src.tests).filter((t) => t.s0 >= from);
-  }, [open, loading, strat, list, src, g]);
+  }, [open, loading, strat, list, src, g, recIn]);
   const recSt = useMemo(() => (rec.length ? planStats(sizeTrades(rec, 1, account, "none", harvest), data.four, account) : null), [rec, account, harvest, data.four]);
   const per = useMemo(() => { const a = g.from / 60000, z = g.to / 60000; return rec.filter((t) => t.s0 >= a && t.s0 < z); }, [rec, g.from, g.to]);
   const perAvg = useMemo(() => (per.length ? per.reduce((a, t) => a + t.lot, 0) / per.length : 0), [per]);
@@ -72,7 +74,7 @@ export default function PlanBox({ g, data, loading }: { g: G; data: GoldenData; 
   return <details className="table-card gm-plan" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
     <summary><h2>Plan your account</h2><span className="tv-title-right">size an account on Golden Gate, Golden Signals or Golden Harvest · the size is worked out on the whole record since 26 Oct</span></summary>
     {open && <div className="gm-plan-body">
-      <Seg value={strat} set={setStrat} opts={[["gate", "Golden Gate"], ["signals", "Golden Signals"], ["harvest", "Golden Harvest"]]} />
+      {!only && <Seg value={strat} set={setStrat} opts={[["gate", "Golden Gate"], ["signals", "Golden Signals"], ["harvest", "Golden Harvest"]]} />}
       {strat === "signals" && <Seg small value={list} set={setList} opts={[["Top", "Top"], ["Core", "Core"], ["Wide", "Wide"]]} />}
       <p className="gm-plan-what">{strat === "gate" ? "This page's Golden Grid trades (the switches as set above), Golden Map exit, at the lots used, after the $17 cost."
         : strat === "signals" ? `The ${list} list of Golden Signals, 1 lot a signal, Golden Map exit, after the $17 cost.`
@@ -90,7 +92,7 @@ export default function PlanBox({ g, data, loading }: { g: G; data: GoldenData; 
       </div>
       <p className="gm-plan-min">Minimum: Account {usd0(PLAN.minAccount)} · {harvest ? `base lot ${PLAN.harvestBase.toFixed(2)}` : `lot a trade ${PLAN.minLot.toFixed(2)}`}</p>
 
-      {loading || (strat !== "gate" && !src) ? <p className="gm-plan-what">Loading…</p> : !recSt ? <p className="gm-plan-what">No closed trades in the record.</p> : tooSmallAcct ? <p className="gm-plan-red">Below the minimum: the account needs at least {usd0(PLAN.minAccount)}.</p> : <>
+      {loading || (strat !== "gate" && !src && !recIn) ? <p className="gm-plan-what">Loading…</p> : !recSt ? <p className="gm-plan-what">No closed trades in the record.</p> : tooSmallAcct ? <p className="gm-plan-red">Below the minimum: the account needs at least {usd0(PLAN.minAccount)}.</p> : <>
         {by === "risk" && <p className="gm-plan-rec">Recommended account for {ddPct}%: <b>{usd0(recAcct(ddPct || 1))} or more</b></p>}
         {under && <p className="gm-plan-red">Your limit is below the minimum lot, so the result is shown at the minimum: drawdown {usd0(-recDD * mMin)} ({pct(recDD * mMin, account)} of the account). {by === "risk" ? `For your limit, use ${usd0(recAcct(ddPct || 1))} or more.` : by === "day" ? `For the minimum, allow ${usd0(recWD * mMin)} or more a day.` : `The minimum is ${(harvest ? PLAN.harvestBase : PLAN.minLot).toFixed(2)} lot a trade.`}</p>}
         <p className="gm-plan-size">Your size: <b>{m.toFixed(3)} x</b> {strat === "gate" ? "the lots used" : strat === "signals" ? "1 lot a signal" : "the Harvest lot plan"}

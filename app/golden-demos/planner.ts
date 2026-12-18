@@ -66,9 +66,11 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
 // closed = the closed balance's fall from its high; below = the deepest equity under the highest closed balance so far; peak =
 // equity's fall from its own high (open profit counted at the high). hi = the high it fell from (for the % of the balance then).
 export type EqDD = { usd: number; t: string; from: string; hi: number };
-export function equityOf(T: STrade[], four: FourData | null | undefined) {
+// acct (optional): the account stop check (Kaiser 17 Dec part 2): near10 = the closest the equity (worst price inside the minute)
+// came to 90 % of the highest closed balance (below 0 = touched); lowest = the lowest equity (account + its fall)
+export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 0) {
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
-  const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, priced: !!PX };
+  const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX };
   if (!T.length) return out;
   const add = new Map<number, STrade[]>(), rem = new Map<number, STrade[]>(), part = new Map<number, STrade[]>();
   const put = (mp: Map<number, STrade[]>, k: number, t: STrade) => { const a = mp.get(k); if (a) a.push(t); else mp.set(k, [t]); };
@@ -95,9 +97,10 @@ export function equityOf(T: STrade[], four: FourData | null | undefined) {
     if (Ew - cHi < out.belowIn.usd) out.belowIn = { usd: Ew - cHi, t: iso(m), from: iso(cHiT), hi: cHi };
     if (E - eHi < out.peak.usd) out.peak = { usd: E - eHi, t: iso(m), from: iso(eHiT), hi: eHi };
     if (Ew - eHi < out.peakIn.usd) out.peakIn = { usd: Ew - eHi, t: iso(m), from: iso(eHiT), hi: eHi };
-    if (Ew < low) low = Ew;
+    if (Ew < low) { low = Ew; out.lowestT = iso(m); }
+    const n10 = acct + Ew - 0.9 * (acct + cHi); if (n10 < out.near10.usd) out.near10 = { usd: n10, t: iso(m), hi: acct + cHi };
   }
-  out.lowest = low;
+  out.lowest = low; out.cHi = cHi;
   return out;
 }
 
@@ -109,7 +112,7 @@ export function planStats(S: ReturnType<typeof sizeTrades>, four: FourData | nul
   // the balance at the start of the worst day (for its % with compounding)
   const wd = ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null;
   const wdBal = wd ? account + T.filter((t) => t.x < Math.floor(tradingDayStart(wd.day) / 60000)).reduce((a, t) => a + t.v, 0) : account;
-  const eq = equityOf(T, four);
+  const eq = equityOf(T, four, account);
   return { n: T.length, profit, lots, avgLot: T.length ? lots / T.length : 0, fees: lots * COST, worstDay: wd, worstDayBal: wdBal, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length, eq,
     end: account + profit, capped: S.capped, cut: S.cut, skipped: S.skipped };
 }
@@ -121,9 +124,10 @@ export const ddOf = (st: ReturnType<typeof planStats>, b: Basis) => st.eq[b];
 // min(3, 5.42 / stop distance)); a trade that is also a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1) and a test
 // trade at 0.1 (x the zone-size lot); signal and test trades that are not Golden Grid trades are added; no trade twice
 export const HV_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
-export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" | "Wide"; v1: number | null }[], tests: { r: Row; v1: number | null }[]) {
+// gateMul = the Golden Grid trade's lot factor (default: the Reclaim zone-size lot); the Harvest page passes its lot switches
+export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" | "Wide"; v1: number | null }[], tests: { r: Row; v1: number | null }[], gateMul?: (r: Row) => number) {
   const zl = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1), m = new Map<string, PTrade>();
-  for (const r of gate) if (r.rl?.inR) { const t = ptOf(r, HV_LOTS.gate * zl(r)); if (t) m.set(t.key, t); }
+  for (const r of gate) if (r.rl?.inR) { const t = ptOf(r, HV_LOTS.gate * (gateMul ? gateMul(r) : zl(r))); if (t) m.set(t.key, t); }
   for (const s of sigs) { const t = ptOf(s.r, s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide, s.v1); if (t) m.set(t.key, t); }
   for (const s of tests) { const t = ptOf(s.r, HV_LOTS.test * zl(s.r), s.v1); if (t) m.set(t.key, t); }
   return [...m.values()];

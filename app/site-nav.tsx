@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/gate-history", label: "Golden Gate" },
   { href: "/golden-demos", label: "Golden Grid" },
   { href: "/golden-signals", label: "Golden Signals" },
+  { href: "/golden-harvest", label: "Golden Harvest" },
   { href: "/statistics", label: "Statistics" },
   { href: "/m1-data", label: "M1 Data" },
   { href: "/demo-accounts", label: "Demo Accounts" },

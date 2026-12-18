@@ -339,3 +339,9 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .gm-plan-boxes .gm-plan-on dt{color:#fff;font-weight:600}
 .gm-plan-boxes .gm-sub{display:block;margin-top:8px;font-size:11.5px;color:#9caaa6;white-space:normal}
 @media (max-width:700px){.gm-plan-boxes{grid-template-columns:1fr}.gm-plan-boxes dt{white-space:normal}}
+/* Golden Harvest page */
+.gm-acct-body{grid-template-columns:repeat(3,minmax(0,1fr));padding:0 16px 16px}
+.gm-hv-note{margin:8px 0}.gm-acct .gm-plan-boxes dd.negative{color:#ef6461}
+.gm-switches .gm-hv-note .gm-link{margin:0 0 0 6px}
+@media (max-width:1000px){.gm-acct-body{grid-template-columns:1fr}}
+@media (max-width:600px){.gm-hv .gm-summary .gm-grid.gm-4{grid-template-columns:1fr}.gm-hv .gm-acct .table-title{flex-direction:column;align-items:flex-start;gap:4px}.gm-acct-body{padding:0 10px 12px}}

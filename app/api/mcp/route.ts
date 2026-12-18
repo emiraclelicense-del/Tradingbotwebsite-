@@ -223,7 +223,7 @@ const TOOLS = [
   },
   {
     name: "news",
-    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself when the match is sure: FXStreet calendar, FXEmpire as the backup after 10 minutes, looked for every minute for 30 minutes after each release; else by hand), actual_status (filled / upcoming / checking = first 30 minutes / pending = still missing after 30 minutes, not zero / no_figure = statement, speech or holiday), forecast, previous, note, source feed / manual). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
+    description: "News page (/news): the economic calendar kept week after week (title, currency, impact High / Medium / Low / Holiday, release time UTC, actual (filled by itself when the match is sure: FXStreet calendar, FXEmpire as the backup after 10 minutes, looked for every minute for 30 minutes after each release; else by hand), actual_status (filled / upcoming / checking = first 30 minutes / pending = still missing after 30 minutes, not zero / no_figure = statement, speech or holiday), actual_source (where the actual came from: fxstreet / fxempire / manual = by hand / import = a calendar file), forecast, previous, note, source = where the ROW came from (feed = the ForexFactory weekly calendar, manual = added by hand, import = a calendar file)). The page shows USD only (news for gold). Next week appears when the calendar publishes it (Sunday). Oldest first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -626,8 +626,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   if (name === "news") {
     const imp = typeof a.impact === "string" ? a.impact.split(/[\s,]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1).toLowerCase()) : [];
     // actual / note / source exist once the News block of supabase-schema.sql ran again (manual news)
-    const probe = await pub.from("news_events").select("actual").limit(1);
-    const cols = probe.error ? "at,country,impact,title,forecast,previous,week_start" : "at,country,impact,title,actual,forecast,previous,note,source,week_start";
+    const probe = await pub.from("news_events").select("actual").limit(1), probeSrc = probe.error ? probe : await pub.from("news_events").select("actual_source").limit(1);
+    const cols = probe.error ? "at,country,impact,title,forecast,previous,week_start" : `at,country,impact,title,actual,forecast,previous,note,source,week_start${probeSrc.error ? "" : ",actual_source"}`;
     const build = () => {
       let q = pub.from("news_events").select(cols);
       if (f) q = q.gte("at", f);
@@ -638,8 +638,9 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       return q.order("at", { ascending: true }).order("id", { ascending: true });
     };
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
-    const nowMs = Date.now(), events = (rows as unknown as Record<string, string | null>[]).map((r) => ({ ...r,
-      actual_status: actualStatus({ title: String(r.title ?? ""), country: String(r.country ?? ""), impact: r.impact, at: String(r.at ?? ""), previous: r.previous, forecast: r.forecast, actual: r.actual }, nowMs) }));
+    const nowMs = Date.now(), events = (rows as unknown as Record<string, string | null>[]).map(({ actual_source: as0, ...r }) => ({ ...r,
+      actual_status: actualStatus({ title: String(r.title ?? ""), country: String(r.country ?? ""), impact: r.impact, at: String(r.at ?? ""), previous: r.previous, forecast: r.forecast, actual: r.actual }, nowMs),
+      ...(String(r.actual ?? "").trim() ? { actual_source: probeSrc.error ? "not recorded yet (the actual_source column is being added)" : String(as0 ?? "").trim() || "not recorded (filled before 18 Dec)" } : {}) }));
     const pending = events.filter((e) => e.actual_status === "pending").length;
     return { count: events.length, ...note(more), actual_status_meaning: ACTUAL_STATUS_NOTE, ...(pending ? { pending } : {}), events };
   }

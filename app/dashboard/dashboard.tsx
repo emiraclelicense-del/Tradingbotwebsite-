@@ -76,7 +76,7 @@ export default function GoldenDashboard() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   // a link can open a section and a period: /#results or /#results/all
   const hash0 = useRef<string | null>(null);   // read once (development runs an effect twice)
-  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (SECTIONS.some((x) => x.k === s0)) setSec(s0);
+  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (SECTIONS.some((x) => x.k === s0)) setSec(s0 === "today" && d && d !== "today" ? "results" : s0);
     if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
   useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "today" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
   const [isPhone, setIsPhone] = useState(false);
@@ -103,6 +103,9 @@ export default function GoldenDashboard() {
   const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
 
   const box = (label: string, value: string, body: React.ReactNode) => <details className="gd-box"><summary><span className="gd-box-l">{label}</span><span className="gd-box-v">{value}</span><i aria-hidden>▾</i></summary><div className="gd-box-body">{body}</div></details>;
+  // the period buttons: Today shows only today (live), so a longer period opens Results with that period; the Today tab sets Today
+  const pickDays = (v: DayMode) => { setDays(v); if (sec === "today" && v !== "today") setSec("results"); };
+  const pickSec = (k: string) => { setSec(k); if (k === "today") setDays("today"); };
   const opt = <T,>(cur: T, v: T, label: string, on: (v: T) => void) => <button key={label} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => on(v)}>{label}</button>;
 
   return <main className={`gd ${theme === "light" ? "light-theme" : "dark-theme"} ${present ? "gd-present" : ""}`} data-gd={theme}>
@@ -122,8 +125,8 @@ export default function GoldenDashboard() {
       </p>
       {!present && <>
         <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
-        <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.slice(0, 4).some((p) => p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { setDays(v); setMore(false); } }}>{l}</button>)}</div>
-        {more && <div className="gd-period-more">{PERIOD_MORE.map(([v, l]) => opt(days, v, l, setDays))}
+        <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.slice(0, 4).some((p) => p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { pickDays(v); setMore(false); } }}>{l}</button>)}</div>
+        {more && <div className="gd-period-more">{PERIOD_MORE.map(([v, l]) => opt(days, v, l, pickDays))}
           {days === "custom" && <span className="gd-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}</div>}
         <button type="button" className="gd-filters-btn" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>Filters{nSet ? ` · ${nSet} set` : ""} {filtersOpen ? "▴" : "▾"}</button>
         <div className={`gd-boxes ${filtersOpen ? "open" : ""}`}>
@@ -139,7 +142,7 @@ export default function GoldenDashboard() {
         </div>
       </>}
     </section>
-    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => setSec(s.k)}>{s.label}{s.ready ? "" : <small> soon</small>}</button>)}</nav>}
+    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.ready ? "" : <small> soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
       {(() => { const list = SECTIONS.filter((s) => (isPhone ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));
@@ -158,6 +161,6 @@ export default function GoldenDashboard() {
         <dt>Luck test</dt><dd>Used only in Combinations: how far a group earns above the other trades of the same days, counted by day, against a bar that rises with the number of groups scored.</dd>
       </dl></details>}
     </div>
-    {!present && <nav className="gd-bottom" aria-label="Pages">{PHONE.map(([k, l, ks]) => <button key={k} type="button" className={phoneOf === k ? "on" : ""} onClick={() => { setSec(ks[0]); window.scrollTo({ top: 0 }); }}>{l}</button>)}</nav>}
+    {!present && <nav className="gd-bottom" aria-label="Pages">{PHONE.map(([k, l, ks]) => <button key={k} type="button" className={phoneOf === k ? "on" : ""} onClick={() => { pickSec(ks[0]); window.scrollTo({ top: 0 }); }}>{l}</button>)}</nav>}
   </main>;
 }

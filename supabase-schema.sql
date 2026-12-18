@@ -180,6 +180,8 @@ create policy "Anyone can view news" on public.news_events for select using (tru
 alter table public.news_events add column if not exists source text not null default 'feed';   -- feed = the calendar, manual = added on the page
 alter table public.news_events add column if not exists actual text not null default '';
 alter table public.news_events add column if not exists note text not null default '';
+-- Kaiser 18 Dec: where the actual figure came from: fxstreet / fxempire (filled by /api/news-sync), manual (the admin), import (a CSV file)
+alter table public.news_events add column if not exists actual_source text not null default '';
 grant select, insert, update, delete on public.news_events to authenticated;
 drop policy if exists "Signed-in users can add news" on public.news_events;
 create policy "Signed-in users can add news" on public.news_events for insert to authenticated with check (true);

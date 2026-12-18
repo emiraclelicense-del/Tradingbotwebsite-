@@ -104,38 +104,53 @@ async function fxEmpire(fromMs: number, toMs: number, curs: string[]): Promise<F
   return out;
 }
 
-type Need = NewsRow & { actual: string | null; impact: string | null };
+type Need = NewsRow & { actual: string | null; impact: string | null; actual_source?: string | null };
 // fill the empty rows released between nowMs - backMs and nowMs: FXStreet first, then FXEmpire for the rows still empty
-// 10 minutes after their release (only those of the last backupMs)
-export async function fillActuals(db: SupabaseClient, nowMs = Date.now(), backMs = BACK_MS, backupMs = BACKUP_BACK_MS) {
+// 10 minutes after their release (only those of the last backupMs). Each actual is written with its source (actual_source:
+// fxstreet / fxempire; the page writes manual / import). The full pass (label = true) also names the source of the actuals filled
+// before 18 Dec when a source gives exactly the same figure (FXEmpire only for the last 2 days); others stay unnamed.
+const LABEL_FXE_MS = 2 * 86400000;
+export async function fillActuals(db: SupabaseClient, nowMs = Date.now(), backMs = BACK_MS, backupMs = BACKUP_BACK_MS, label = true) {
   const fromIso = new Date(nowMs - backMs).toISOString(), nowIso = new Date(nowMs).toISOString();
-  const got = await db.from("news_events").select("id,title,country,at,forecast,previous,actual,impact")
-    .gte("at", fromIso).lte("at", nowIso).neq("impact", "Holiday").limit(5000);
+  const read = (cols: string) => db.from("news_events").select(cols).gte("at", fromIso).lte("at", nowIso).neq("impact", "Holiday").limit(5000);
+  let srcCol = true, got = await read("id,title,country,at,forecast,previous,actual,impact,actual_source");
+  if (got.error && /actual_source/i.test(got.error.message)) { srcCol = false; got = await read("id,title,country,at,forecast,previous,actual,impact"); }
   if (got.error) return { ok: false, error: got.error.message };
-  const need = ((got.data ?? []) as Need[]).filter((r) => !String(r.actual ?? "").trim() && wantsFigure(r));
-  if (!need.length) return { ok: true, filled: 0, open: 0 };
-  const done = new Set<string>(), by = { fxstreet: 0, fxempire: 0 }, errors: string[] = [];
+  const all = (got.data ?? []) as unknown as Need[];
+  const need = all.filter((r) => !String(r.actual ?? "").trim() && wantsFigure(r));
+  const lab = srcCol && label ? all.filter((r) => String(r.actual ?? "").trim() && !String(r.actual_source ?? "").trim() && wantsFigure(r)) : [];
+  if (!need.length && !lab.length) return { ok: true, filled: 0, open: 0 };
+  const done = new Set<string>(), named = new Set<string>(), by = { fxstreet: 0, fxempire: 0 }, errors: string[] = [];
+  const stored = new Map(lab.map((r) => [r.id, String(r.actual).trim()]));
   const write = async (list: ReturnType<typeof matchActuals>, src: keyof typeof by) => {
     for (const f of list) {
+      if (stored.has(f.id)) {   // an actual already there: only its source is named, when the figure is the same
+        if (named.has(f.id) || stored.get(f.id) !== f.actual) continue;
+        const up = await db.from("news_events").update({ actual_source: src }).eq("id", f.id).eq("actual", f.actual).or("actual_source.is.null,actual_source.eq.");
+        if (!up.error) named.add(f.id);
+        continue;
+      }
       if (done.has(f.id)) continue;
-      const up = await db.from("news_events").update({ actual: f.actual }).eq("id", f.id).or("actual.is.null,actual.eq.");
+      let up = await db.from("news_events").update(srcCol ? { actual: f.actual, actual_source: src } : { actual: f.actual }).eq("id", f.id).or("actual.is.null,actual.eq.");
+      if (up.error && srcCol && /actual_source/i.test(up.error.message)) up = await db.from("news_events").update({ actual: f.actual }).eq("id", f.id).or("actual.is.null,actual.eq.");
       if (up.error) { errors.push(up.error.message); continue; }
       done.add(f.id); by[src]++;
     }
   };
-  const first = need.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
-  try { await write(matchActuals(need, await fxStreet(first - 86400000, nowMs), "fxstreet"), "fxstreet"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
+  const rows = [...need, ...lab], first = rows.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
+  try { await write(matchActuals(rows, await fxStreet(first - 86400000, nowMs), "fxstreet"), "fxstreet"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
   const late = need.filter((r) => !done.has(r.id) && nowMs - Date.parse(r.at) >= BACKUP_AFTER_MS && nowMs - Date.parse(r.at) <= backupMs);
-  if (late.length) {
-    const f0 = late.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
-    try { await write(matchActuals(late, await fxEmpire(f0, nowMs, [...new Set(late.map((r) => r.country))]), "fxempire"), "fxempire"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
+  const lab2 = lab.filter((r) => !named.has(r.id) && nowMs - Date.parse(r.at) <= LABEL_FXE_MS);
+  if (late.length || lab2.length) {
+    const both = [...late, ...lab2], f0 = both.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
+    try { await write(matchActuals(both, await fxEmpire(f0, nowMs, [...new Set(both.map((r) => r.country))]), "fxempire"), "fxempire"); } catch (e) { errors.push(String(e instanceof Error ? e.message : e)); }
   }
   const filled = by.fxstreet + by.fxempire;
-  return { ok: errors.length === 0, filled, by, open: need.length - filled, ...(errors.length ? { error: errors.join("; ") } : {}) };
+  return { ok: errors.length === 0, filled, by, open: need.length - filled, ...(named.size ? { sources_named: named.size } : {}), ...(srcCol ? {} : { note: "actual_source column missing: run the News block of supabase-schema.sql" }), ...(errors.length ? { error: errors.join("; ") } : {}) };
 }
 
 // every minute: the rows released in the last 30 minutes that are still empty (nothing is read when there are none)
-export const actualsTick = (db: SupabaseClient, nowMs = Date.now()) => fillActuals(db, nowMs, RETRY_MS + 60000, RETRY_MS + 60000);
+export const actualsTick = (db: SupabaseClient, nowMs = Date.now()) => fillActuals(db, nowMs, RETRY_MS + 60000, RETRY_MS + 60000, false);
 
 // "MPC Official Bank Rate Votes" 9-0-0 / 5-0-4 -> the hike / cut / unchanged counts in the order that gives those figures
 function votes(r: NewsRow, c: Fx[]) {

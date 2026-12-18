@@ -12,7 +12,7 @@ import { supabase } from "../supabase";
 //   and import a calendar export (.csv, source "import": older weeks, actual figures)
 // Times in New York time (default) or Pakistan time (PKT), with the other one next to it; days follow the chosen time.
 
-type Ev = { id: string; title: string; country: string; impact: string; at: string; week_start: string; forecast: string; previous: string; actual: string | null; note: string | null; source: string | null };
+type Ev = { id: string; title: string; country: string; impact: string; at: string; week_start: string; forecast: string; previous: string; actual: string | null; note: string | null; source: string | null; actual_source?: string | null };
 type When = "this" | "next" | "previous" | "upcoming" | "all" | "custom";
 const WHEN: [When, string][] = [["this", "This week"], ["next", "Next week"], ["upcoming", "Coming up"], ["previous", "Previous weeks"], ["all", "All"], ["custom", "Date range"]];
 const IMPACTS = ["High", "Medium", "Low", "Holiday"];
@@ -44,7 +44,9 @@ const tone = (impact: string) => (impact === "High" ? "loss" : impact === "Mediu
 const until = (ms: number) => { const m = Math.round(ms / 60000); if (m < 60) return `in ${m} min`; const h = Math.floor(m / 60); return h < 48 ? `in ${h} h ${m % 60} min` : `in ${Math.floor(h / 24)} days`; };
 // the star = a key US release for gold
 const isKey = (e: { country: string; title: string }) => e.country === "USD" && GOLD_KEYS.test(e.title);
-const COLS = "id,title,country,impact,at,week_start,forecast,previous,actual,note,source";
+const COLS = "id,title,country,impact,at,week_start,forecast,previous,actual,note,source,actual_source";
+const MID_COLS = "id,title,country,impact,at,week_start,forecast,previous,actual,note,source";   // before actual_source exists
+const SRC_NAME: Record<string, string> = { fxstreet: "FXStreet", fxempire: "FXEmpire", manual: "filled by hand", import: "an imported calendar file" };
 const BASE_COLS = "id,title,country,impact,at,week_start,forecast,previous";   // before the manual-news columns exist
 
 // CSV import (ForexFactory calendar scraper export: actual, currency, datetimeUtc, date, time, title, impact, forecast, previous, notice ...)
@@ -105,6 +107,7 @@ export default function NewsPage() {
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const [info, setInfo] = useState("");
+  const [srcCol, setSrcCol] = useState(true);   // the actual_source column exists
 
   useEffect(() => { document.body.dataset.theme = "dark"; const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
   useEffect(() => {
@@ -114,7 +117,8 @@ export default function NewsPage() {
       let cols = COLS;
       for (let off = 0; ; off += 1000) {
         const r = await supabase.from("news_events").select(cols).order("at", { ascending: true }).order("id", { ascending: true }).range(off, off + 999);
-        if (r.error && cols === COLS && /column/i.test(r.error.message)) { cols = BASE_COLS; setNeedSql(true); off -= 1000; continue; }
+        if (r.error && cols === COLS && /column/i.test(r.error.message)) { cols = MID_COLS; setSrcCol(false); off -= 1000; continue; }
+        if (r.error && cols === MID_COLS && /column/i.test(r.error.message)) { cols = BASE_COLS; setNeedSql(true); off -= 1000; continue; }
         if (r.error) { setError(/does not exist|schema cache/i.test(r.error.message) ? "The news table is not set up yet: run the News block of supabase-schema.sql in the Supabase SQL Editor." : "Could not load the news."); break; }
         rows.push(...((r.data ?? []) as unknown as Ev[]));
         if ((r.data ?? []).length < 1000) break;
@@ -172,11 +176,13 @@ export default function NewsPage() {
     setSaving(true);
     let res;
     if (editing && !isManual(editing)) {
-      res = await supabase.from("news_events").update({ actual: v("actual"), note: v("note") }).eq("id", editing.id);
+      // a new actual typed by the admin: its source is "manual" (an actual left as it was keeps its source)
+      const same = v("actual") === (editing.actual ?? "").trim();
+      res = await supabase.from("news_events").update({ actual: v("actual"), note: v("note"), ...(srcCol && !same ? { actual_source: v("actual") ? "manual" : "" } : {}) }).eq("id", editing.id);
     } else {
       if (!v("title") || !v("date") || !v("time")) { setSaving(false); setError("Title, date and time are needed."); return; }
       const at = nyToIso(v("date"), v("time"));
-      const row = { title: v("title"), country: v("country") || "USD", impact: v("impact") || "High", at, week_start: weekStartOf(Date.parse(at)), forecast: v("forecast"), previous: v("previous"), actual: v("actual"), note: v("note"), source: "manual" };
+      const row = { title: v("title"), country: v("country") || "USD", impact: v("impact") || "High", at, week_start: weekStartOf(Date.parse(at)), forecast: v("forecast"), previous: v("previous"), actual: v("actual"), note: v("note"), source: "manual", ...(srcCol ? { actual_source: v("actual") ? "manual" : "" } : {}) };
       res = editing ? await supabase.from("news_events").update(row).eq("id", editing.id) : await supabase.from("news_events").insert({ id: `manual|${crypto.randomUUID()}`, ...row });
     }
     setSaving(false);
@@ -209,7 +215,8 @@ export default function NewsPage() {
       const old = new Map(events.map((e) => [e.id, e]));
       const full = rows.map((r) => { const e = old.get(r.id);
         return { id: r.id, title: e?.title ?? r.title, country: r.country, impact: r.impact || e?.impact || "Low", at: r.at, week_start: weekStartOf(Date.parse(r.at)),
-          forecast: r.forecast || e?.forecast || "", previous: r.previous || e?.previous || "", actual: r.actual || e?.actual || "", note: e?.note || r.note || "", source: e?.source || "import" }; });
+          forecast: r.forecast || e?.forecast || "", previous: r.previous || e?.previous || "", actual: r.actual || e?.actual || "", note: e?.note || r.note || "", source: e?.source || "import",
+          ...(srcCol ? { actual_source: r.actual && r.actual !== (e?.actual ?? "") ? "import" : e?.actual_source || "" } : {}) }; });
       setSaving(true);
       for (let i = 0; i < full.length; i += 500) {
         const { error: upErr } = await supabase.from("news_events").upsert(full.slice(i, i + 500), { onConflict: "id" });
@@ -289,7 +296,7 @@ export default function NewsPage() {
                 <td className="news-event"><span className="news-title">{key && <span className="news-key" title="Key release for gold">★ </span>}{e.title}{e.source === "manual" && <span className="news-manual">added by hand</span>}</span>{e.note && <span className="news-note">{e.note}</span>}</td>
                 <td className="news-actual">{(() => { const st = actualStatus(e, now);
                   return st === "pending" ? <span className="news-pending" title="Released 30 minutes ago or more and still not found in the calendars: missing, not zero">pending</span>
-                    : st === "checking" ? <span className="news-checking" title="Looked for every minute for 30 minutes after the release">checking…</span> : <b>{e.actual || "—"}</b>; })()}</td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
+                    : st === "checking" ? <span className="news-checking" title="Looked for every minute for 30 minutes after the release">checking…</span> : <b title={e.actual && e.actual_source ? `Actual from ${SRC_NAME[e.actual_source] ?? e.actual_source}` : undefined}>{e.actual || "—"}</b>; })()}</td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
                 <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>
                 {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>

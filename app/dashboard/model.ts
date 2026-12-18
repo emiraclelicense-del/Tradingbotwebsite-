@@ -3,8 +3,8 @@
 // every product the same way.
 import { COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
-import { HV_LOTS } from "../golden-demos/planner";
-import { HV_SW, hvGolden, hvMul } from "../golden-harvest/harvest";
+import { HV_LOTS, ptOf, sizeTrades } from "../golden-demos/planner";
+import { HV_ACCT, HV_SW, hvGolden, hvMul, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 export type Product = "grid" | "signals" | "harvest";
@@ -32,7 +32,8 @@ export const gridOf = (data: GoldenData, loading: boolean) => computeGolden(data
 export type G = ReturnType<typeof gridOf>;
 
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; tier: Map<string, string>; g: G; note: string };
+// (mapNet / mapX: Golden Harvest's own Golden Map result after cost at one lot and its exit minute, as the Harvest page has them)
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number> };
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used" };
@@ -43,13 +44,27 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
     return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)" };
   }
-  // Golden Harvest: every Golden Grid trade (Harvest's switches) at 0.05 x its factor; a signal or a test trade replaces the trade
-  // of the same key at its own lot (as harvestTrades does)
-  const hg = hvGolden(data, HV_SW, "all", "", "", loading), mul = hvMul(HV_SW), by = new Map<string, Row>();
-  for (const r of hg.all) if (r.rl?.inR) { by.set(keyOf(r), r); lot.set(keyOf(r), HV_LOTS.gate * mul(r)); tier.set(keyOf(r), "Grid"); }
-  for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); lot.set(keyOf(r), t === "Top" ? HV_LOTS.top : t === "Core" ? HV_LOTS.core : HV_LOTS.wide); tier.set(keyOf(r), t); }
-  for (const { r } of src.tests) { by.set(keyOf(r), r); lot.set(keyOf(r), HV_LOTS.test); tier.set(keyOf(r), "Test"); }
-  return { rows: [...by.values()], lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: hg as unknown as G, note: "Golden Grid trades at 0.05 x their factor, signals and tests at their own lots" };
+  // Golden Harvest: the Harvest page's own record (Kaiser 18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
+  // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
+  // the trades it leaves out (not placed) - each trade's lot, Golden Map result and exit exactly as on the Harvest page
+  const hg = hvGolden(data, HV_SW, "all", "", "", loading), rec = sizeTrades(hvRecord(hg, src, HV_SW), 1, HV_ACCT, "none", true).T;
+  const by = new Map<string, Row>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
+  for (const r of hg.all) by.set(keyOf(r), r);
+  for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }
+  for (const { r } of src.tests) { by.set(keyOf(r), r); tier.set(keyOf(r), "Test"); }
+  const rows: Row[] = [];
+  for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
+  // the trades still open (not in the record yet): their plan lot (as harvestTrades) with the same 3 % cut; a trade cut to 0 is not placed
+  const zl = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1), mul = hvMul(HV_SW), open = new Map<string, [Row, number]>();
+  for (const r of hg.all) if (r.rl?.inR && r.rl.pl == null) open.set(keyOf(r), [r, HV_LOTS.gate * mul(r)]);
+  for (const { r, tier: t } of src.wide) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, t === "Top" ? HV_LOTS.top : t === "Core" ? HV_LOTS.core : HV_LOTS.wide]);
+  for (const { r } of src.tests) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, HV_LOTS.test * zl(r)]);
+  for (const [k, [r, l0]] of open) {
+    const pt = ptOf({ ...r, rl: { ...r.rl!, pl: 0 } } as Row, l0, 0), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : l0;
+    if (!(l > 0)) continue;
+    rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
+  }
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: hg as unknown as G, mapNet, mapX, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)
@@ -68,8 +83,12 @@ export function rowOk(r: Row, f: Filters) {
 
 // a row's result at one lot before the cost, for the exit chosen, and when it closed (the Golden Grid page's own functions: Split and
 // Guard filled in where the script did not send them, each exit at its own exit time)
-export const exitVal = (p: Prod, r: Row, e: ExitK): number | null => (!r.rl || r.rl.pl == null ? null : p.g.exVal(r, e) ?? null);
-export const exitMs = (p: Prod, r: Row, e: ExitK): number => p.g.exMs(r, e);
+export const exitVal = (p: Prod, r: Row, e: ExitK): number | null => {
+  if (!r.rl || r.rl.pl == null) return null;
+  const h = e === "map" ? p.mapNet?.get(keyOf(r)) : undefined;
+  return h != null ? h + COST : p.g.exVal(r, e) ?? null;
+};
+export const exitMs = (p: Prod, r: Row, e: ExitK): number => (e === "map" ? p.mapX?.get(keyOf(r)) : undefined) ?? p.g.exMs(r, e);
 
 // a closed trade at the product's lot (or one lot), after the cost (or before)
 export type CT = { r: Row; play: number; tf: string; dir: number; t0: number; x: number; day: string; lot: number; v: number; won: boolean; tier: string };

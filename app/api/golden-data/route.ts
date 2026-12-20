@@ -3,7 +3,7 @@
 // loadGolden and kept by the Vercel cache for a minute (served at once while a newer copy is read in the background). The page
 // reads this one compressed answer instead of about twenty requests to Supabase; it adds the demo account trades itself with the
 // visitor's login (they are not in this answer). Same rows as reading Supabase directly: the page works out the same numbers.
-// ?fresh=<anything>: read again now (the page asks for it after /api/tv-sync brought new TradingView rows).
+// ?fresh=<anything>: read again now. ?v=<mark>: read once per mark of the TradingView rows (/api/tv-sync "sig"), then cached.
 import { createClient } from "@supabase/supabase-js";
 import { gzipSync } from "zlib";
 import { loadGolden } from "../../golden-demos/engine";
@@ -12,25 +12,40 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+// the last answer kept in this server's memory (own server, 20 Dec: no Vercel CDN there): a plain read within 60 s, or the same
+// ?v= mark, gets it at once; reads that come at the same moment share one build
+type Snap = { at: number; v: string; body: Uint8Array; readAt: string };
+let last: Snap | null = null;
+let building: Promise<Snap> | null = null;
+
+async function build(v: string): Promise<Snap> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return Response.json({ error: "no database settings" }, { status: 500 });
+  if (!url || !key) throw new Error("no database settings");
+  // the publishable key: exactly what a visitor's browser may read (no demo account trades)
+  const d = await loadGolden(createClient(url, key, { auth: { persistSession: false } }), { live: false });
+  if (d.error) throw new Error(d.error);
+  // about 12 MB of JSON, about 1.5 MB compressed (a function answer may not be larger than 4.5 MB)
+  const snap: Snap = { at: Date.now(), v, body: new Uint8Array(gzipSync(Buffer.from(JSON.stringify({ ...d, live: [] })))), readAt: new Date().toISOString() };
+  last = snap;
+  return snap;
+}
+
+export async function GET(request: Request) {
+  const q = new URL(request.url).searchParams, fresh = q.has("fresh"), v = /^[0-9a-f]{1,32}$/.test(q.get("v") ?? "") ? q.get("v")! : "";
   try {
-    // the publishable key: exactly what a visitor's browser may read (no demo account trades)
-    const d = await loadGolden(createClient(url, key, { auth: { persistSession: false } }), { live: false });
-    if (d.error) return Response.json({ error: d.error }, { status: 502, headers: { "Cache-Control": "no-store" } });
-    // about 12 MB of JSON, about 1.5 MB compressed (a function answer may not be larger than 4.5 MB)
-    const body = gzipSync(Buffer.from(JSON.stringify({ ...d, live: [] })));
-    const fresh = new URL(request.url).searchParams.has("fresh");
-    return new Response(new Uint8Array(body), {
+    const hit = last && !fresh && (v ? last.v === v : Date.now() - last.at < 60000) ? last : null;
+    const out = hit ?? (await (building ??= build(v).finally(() => { building = null; })));
+    return new Response(out.body.slice(), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Encoding": "gzip",
-        "Cache-Control": fresh ? "no-store" : "public, s-maxage=60, stale-while-revalidate=600",
-        "X-Read-At": new Date().toISOString(),
+        // ?v=<mark of the rows>: the same mark = the same rows, kept a day (one read per change, shared by every page)
+        "Cache-Control": fresh ? "no-store" : v ? "public, s-maxage=86400" : "public, s-maxage=60, stale-while-revalidate=600",
+        "X-Read-At": out.readAt,
       },
     });
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    const msg = e instanceof Error ? e.message : String(e);
+    return Response.json({ error: msg }, { status: msg === "no database settings" ? 500 : 502, headers: { "Cache-Control": "no-store" } });
   }
 }

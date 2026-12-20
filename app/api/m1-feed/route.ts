@@ -19,7 +19,6 @@ import { syncTv } from "../tv-sync/sync";
 // (the releases of the last 30 minutes still empty; nothing is read when there are none). It never changes the answer.
 
 export const runtime = "nodejs";
-export const maxDuration = 60; // the minute work after the answer (news actuals, TradingView rows) runs inside this
 export const dynamic = "force-dynamic";
 
 function tokenOk(given: unknown, expected: string) {
@@ -71,8 +70,9 @@ export async function POST(request: Request) {
   // the live feed refreshes a candle; a back-fill only adds the minutes not stored yet
   const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  // every minute (the TradingView gold feed): news actuals, and the TradingView script rows from the bridge (Kaiser 18 Dec:
-  // open trades reach the site within about a minute, with no page open)
-  if (source === "tv" && symbol === "XAUUSD") after(() => Promise.allSettled([actualsTick(db), syncTv({ minute: true })]).then(() => undefined));
+  // every minute (the TradingView gold feed): news actuals; and the TradingView script rows from the bridge only where the server
+  // has the CPU for it (own server: TV_SYNC_EVERY_MINUTE=1). 20 Dec: on Vercel Hobby it used up the CPU limit and the site was paused.
+  if (source === "tv" && symbol === "XAUUSD")
+    after(() => Promise.allSettled([actualsTick(db), ...(process.env.TV_SYNC_EVERY_MINUTE === "1" ? [syncTv({ minute: true })] : [])]).then(() => undefined));
   return Response.json({ ok: true, stored: rows.length });
 }

@@ -348,10 +348,14 @@ export async function loadLive(supabase: any): Promise<{ live: Live[]; error: st
 // Speed (Kaiser 17 Dec): the page reads the script rows the server already read from Supabase and keeps for a minute
 // (/api/golden-data, one compressed answer) and the demo account trades with the visitor's own login. fresh = read again now
 // (after new TradingView rows came in). If the stored copy cannot be read, the page reads Supabase itself as before.
+let dataVer = "";
+export const setDataVer = (v: string) => { dataVer = /^[0-9a-f]{1,32}$/.test(v) ? v : ""; };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadGoldenFast(supabase: any, fresh = false): Promise<GoldenData> {
   try {
-    const [res, lv] = await Promise.all([fetch(fresh ? `/api/golden-data?fresh=${Date.now()}` : "/api/golden-data"), loadLive(supabase)]);
+    // a fresh read after a change names the rows' mark (tvwatch.ts): every page and visitor with the same mark shares ONE server
+    // read (cached by Vercel), instead of one each (20 Dec: the site was paused on the Hobby CPU limit)
+    const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data"), loadLive(supabase)]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = (await res.json()) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
@@ -391,7 +395,7 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
       }
       return { rows: out, error: false };
     };
-    const host = typeof window !== "undefined" ? "" : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+    const host = typeof window !== "undefined" ? "" : process.env.SITE_URL ? process.env.SITE_URL.replace(/\/+$/, "") : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";   // SITE_URL: own server (20 Dec)
     const canFetch = typeof window !== "undefined" || !!host;
     const [bRes, eaRes, rrRes, brRes, kRes, kApi, dayApi] = await Promise.all([
       readAll((c) => supabase.from("tv_trades").select("*", c ? { count: "exact" } : undefined).like("key", "BGXI|%").gte("closed_at", "2026-10-01").order("closed_at", { ascending: true }).order("key", { ascending: true })),

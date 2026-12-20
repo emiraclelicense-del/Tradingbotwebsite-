@@ -12,8 +12,8 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-// the last answer kept in this server's memory (own server, 20 Dec: no Vercel CDN there): a plain read within 60 s, or the same
-// ?v= mark, gets it at once; reads that come at the same moment share one build
+// the last answer kept in this server's memory (own server, 20 Dec: no Vercel CDN there): a plain read gets it at once (rebuilt
+// behind it when older than 60 s), the same ?v= mark too; reads that come at the same moment share one build
 type Snap = { at: number; v: string; body: Uint8Array; readAt: string };
 let last: Snap | null = null;
 let building: Promise<Snap> | null = null;
@@ -33,7 +33,9 @@ async function build(v: string): Promise<Snap> {
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams, fresh = q.has("fresh"), v = /^[0-9a-f]{1,32}$/.test(q.get("v") ?? "") ? q.get("v")! : "";
   try {
-    const hit = last && !fresh && (v ? last.v === v : Date.now() - last.at < 60000) ? last : null;
+    // a plain read never waits once a copy exists: an older copy (over 60 s) is served at once and a new one is built behind it
+    const hit = last && !fresh && (v ? last.v === v : true) ? last : null;
+    if (hit && !v && Date.now() - hit.at >= 60000 && !building) { building = build("").finally(() => { building = null; }); building.catch(() => undefined); }
     const out = hit ?? (await (building ??= build(v).finally(() => { building = null; })));
     return new Response(out.body.slice(), {
       headers: {

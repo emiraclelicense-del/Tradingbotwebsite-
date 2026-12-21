@@ -7,7 +7,7 @@ import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf,
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
-import { resultsData, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
+import { resultsData, rowParts, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,27 +112,27 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
     const live = await liveToday(pub), d0 = todayStart();
     const prods = { [f.product]: p, ...Object.fromEntries((["grid", "signals", "harvest"] as Product[]).filter((k) => k !== f.product).map((k) => [k, productOf(k, data, grid, false)])) };
     const days = todayData(prods, f, live, d0), D = days[f.product]!, T = todayTiles(D), bk = D.bk, adj = D.adj;
-    const card = (k: Product) => { const d = days[k]!, b = d.bk, q = prods[k]!, parts: Record<string, number> = {};
+    const closedJson = (t: ReturnType<typeof todayTiles>, d: (typeof days)[Product]) => ({ usd: m2(t.closed), fully_closed: { trades: t.fullN, won: d!.won, lost: d!.lost, usd: m2(t.fullUsd) }, part_closed: { trades: t.partN, usd: m2(t.partUsd) } });
+    const card = (k: Product) => { const d = days[k]!, b = d.bk, q = prods[k]!, t = todayTiles(d), parts: Record<string, number> = {};
       for (const t of d.closed) { const x = t.tier === "Grid" || !t.tier ? "golden_grid" : t.tier === "Test" ? "tests" : "signals"; parts[x] = (parts[x] ?? 0) + 1; }
-      return { banked: { trades: b.rows.filter((x) => x.f > 0).length, usd: m2(b.banked.t) }, open_now: { trades: b.n, lots_still_open: m2(b.lots.t), lots_whole: m2(b.lotsAll.t), usd: m2(b.pl.t + d.adj * b.lotsAll.t) }, closed_today: { trades: d.closed.length, won: d.won, usd: m2(d.usd) },
+      return { closed_today: closedJson(t, d), open_now: { trades: b.n, lots_still_open: m2(b.lots.t), usd: m2(t.open) },
         ...(k === "signals" ? { open_signals: b.rows.map((x) => ({ play: SHORT[x.r.play], chart: tfName(x.r.tf), side: x.r.side.toLowerCase(), tier: q.tier.get(x.r.tk ?? x.r.key) ?? null, lot: m2(x.lot), sent_utc: utc(Date.parse(x.r.rl!.t0)) })) } : {}),
         ...(k === "harvest" ? { closed_parts: parts, note: "Harvest's closed trades are Golden Grid trades plus signals (and tests), at its own lots, so its dollars are not compared with the Golden Grid" } : {}) }; };
     return { ...base, section: "today (A)", trading_day: tradingDayOf(Date.now()), trading_day_start_utc: utc(d0), price_now: bk.px, price_utc: bk.pxT || null,
-      tiles: { closed_today: { usd: m2(D.usd), trades: D.closed.length, won: D.won, lost: D.lost, note: "closed since the start of the trading day, by exit time" },
-        banked_today: { usd: m2(T.banked), trades: bk.rows.filter((b) => b.f > 0).length, note: "the parts of the open trades closed at their first target (Golden Map exit Run / Split 1/2, Guard 30 %), before cost" },
-        open_now: { usd: m2(T.open), trades: bk.n, lots_still_open: m2(bk.lots.t), lots_whole: m2(bk.lotsAll.t), note: "the rest of the open trades at the last 1-minute close, after the $17 cost of the whole lots" },
-        if_closed_now: m2(D.usd + T.banked + T.open),
-        at_the_stops: { usd: m2(T.stops), at_least: bk.m5n > 0, m5_close_stops: bk.m5n, at_row_stops: m2(T.rowStops), without_stop: bk.noStop, note: "the loss if every open trade hits its stop; stops that act on an M5 close (M1-M6, Rebound / Reclaim at entry -/+ $10) can end beyond it" } },
+      tiles: { closed_today: { ...closedJson(T, D), note: "everything taken off since the start of the trading day (17:00 New York): the trades closed in full, by exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split 1/2, Guard 30 %), each after its own share of the $17 cost" },
+        open_now: { usd: m2(T.open), trades: bk.n, lots_still_open: m2(bk.lots.t), note: "only the part still running, at the last 1-minute close, after the $17 cost of its own lots" },
+        if_closed_now: m2(T.closed + T.open),
+        at_the_stops: { usd: m2(T.stops), at_least: bk.m5n > 0, m5_close_stops: bk.m5n, at_row_stops: m2(T.rowStops), without_stop: bk.noStop, note: "the part still running if every open trade hits its stop (the parts already closed are in closed_today); stops that act on an M5 close (M1-M6, Rebound / Reclaim at entry -/+ $10) can end beyond it" } },
       products: Object.fromEntries(PRODUCTS.map(([k, n]) => [n, card(k)])),
-      from_stops_to_targets: { at_the_stops: m2(T.stops), now: m2(T.banked + T.open), at_first_targets: m2(T.tgt), note: "the open trades in all (banked + open)" },
+      from_stops_to_targets: { at_the_stops: m2(T.stops), now: m2(T.open), at_first_targets: m2(T.tgt), note: "the part still running of the open trades" },
       lots_open: { by_play: Object.fromEntries(SHORT.map((s, i) => [s, { lots: m2(bk.lots.play[i]), trades: bk.byPlay[i] }])), buy: { lots: m2(bk.lots.buy), trades: bk.rows.filter((b) => b.dir === 1).length },
         sell: { lots: m2(bk.lots.sell), trades: bk.rows.filter((b) => b.dir === -1).length }, past_first_target: bk.hitN },
-      open_trades: [...bk.rows].sort((x, y) => (y.pl == null ? -Infinity : y.pl + y.banked) - (x.pl == null ? -Infinity : x.pl + x.banked)).map((b) => ({ key: b.r.tk ?? b.r.key, play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
-        opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), banked_usd: m2(b.banked), open_usd: b.pl == null ? null : m2(b.pl + adj * b.lot),
-        open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null })),
+      open_trades: [...bk.rows].sort((x, y) => (y.pl == null ? -Infinity : y.pl + y.banked) - (x.pl == null ? -Infinity : x.pl + x.banked)).map((b) => { const rp = rowParts(b, adj); return { key: b.r.tk ?? b.r.key, play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
+        opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), part_closed_usd: m2(rp.part), open_usd: rp.open == null ? null : m2(rp.open),
+        open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null }; }),
       closed_today: D.closed.map(tradeJson),
-      open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], note: "the open part only: a part banked at its first target leaves the line at that minute",
-        rows: bk.line.map((x) => [utc(x[0])!.slice(11), m2(x[1] + adj * (x[8] + x[9])), m2(x[2] + adj * x[8]), m2(x[3] + adj * x[9]), x[4], x[5]]) },
+      open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], note: "the part still running only, after the cost of its own lots: a part closed at its first target leaves the line at that minute",
+        rows: bk.line.map((x) => { const c = COST - adj; return [utc(x[0])!.slice(11), m2(x[1] + adj * (x[8] + x[9]) + c * (x[8] - x[6] + x[9] - x[7])), m2(x[2] + adj * x[8] + c * (x[8] - x[6])), m2(x[3] + adj * x[9] + c * (x[9] - x[7])), x[4], x[5]]; }) },
       dot_by_hour: grid.h1Dots(d0, Date.now()).map((x) => ({ h1_closed_utc: utc(x.e), dot: x.dot || null })) };
   }
 

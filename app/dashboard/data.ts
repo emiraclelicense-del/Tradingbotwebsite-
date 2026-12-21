@@ -7,21 +7,34 @@ import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, openOf, partOf, sta
 import { hmP, sg0, tfName } from "./ui-text";
 
 // ---- section A: today ----
-export type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number };
+export type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number; d0: number };
 // each product today: closed since the start of the trading day (by exit time) and the open book now, at its own lots
 // (adj = the $17 a lot added back when the cost is off: the open book is after cost)
 export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, live: LiveBar[], d0: number) {
   const out: Partial<Record<Product, Day>> = {};
   for (const [k] of PRODUCTS) { const p = prods[k]; if (!p) continue;
     const closed = closedOf(p, f, d0, Infinity), bk = openOf(p, f, live), usd = closed.reduce((a, t) => a + t.v, 0);
-    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd }; }
+    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd, d0 }; }
   return out;
 }
-// the tile values of one product today (Kaiser 18 Dec 22:07, item 1: banked = the parts of the open trades closed at their first
-// targets; open = the rest at the price now, after the cost of the whole lots; stops / targets = the trades in all)
+// one open trade split in two (Kaiser 21 Dec, Live strip): the part already closed (at the first target: Golden Map exit Run /
+// Split half, Guard 30 %) after its own share of the $17 cost, and the part still running after the cost of its own lot only
+// (c = the cost a lot in the figures: $17, or 0 when the cost is off); part + open = the trade now, as before
+export function rowParts(b: OpenBook["rows"][number], adj: number) {
+  const c = COST - adj, gone = b.lot - b.openLot;
+  return { part: b.banked - c * gone, open: b.pl == null ? null : b.pl + adj * b.lot + c * gone };
+}
+// the tile values of one product today (Kaiser 21 Dec, Live strip): every part that closes moves into Closed today the moment it
+// closes, after its own share of the cost; Open now = only the part still running; the stops / the first targets = that part too
+// (a part closed before the start of the trading day is in no figure of today)
 export function todayTiles(D: Day) {
-  const bk = D.bk, back = D.adj * bk.lotsAll.t;
-  return { banked: bk.banked.t, open: bk.pl.t + back, stops: bk.riskMin.t + back, rowStops: bk.risk.t + back, tgt: bk.tgt.t + back };
+  const bk = D.bk, c = COST - D.adj, back = D.adj * bk.lotsAll.t;
+  let partN = 0, partUsd = 0, shift = 0, gone = 0;
+  for (const b of bk.rows) { if (!(b.f > 0)) continue;
+    const g = b.lot - b.openLot, p = rowParts(b, D.adj).part; gone += g; shift += c * g - b.banked;
+    if (!(Date.parse(b.hitT) < D.d0)) { partN++; partUsd += p; } }
+  return { closed: D.usd + partUsd, fullN: D.closed.length, fullUsd: D.usd, partN, partUsd, open: bk.pl.t + back + c * gone,
+    stops: bk.riskMin.t + back + shift, rowStops: bk.risk.t + back + shift, tgt: bk.tgt.t + back + shift };
 }
 
 // ---- section B: results ----

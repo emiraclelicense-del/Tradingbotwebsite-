@@ -72,6 +72,7 @@ main.gd{max-width:none;margin:0;padding:0 20px 32px;display:block;overflow-x:cli
 .gd-cards-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
 .gd-cols-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.gd-cols-2>*,.gd-cards-3>*{min-width:0}
 .gd-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;font-size:13.5px}.gd-dl dt{color:var(--gd-muted)}.gd-dl dd{margin:0}
+.gd-dl .gd-dd-sub{display:block;font-size:12px;margin-top:1px}
 .gd-mini p{margin:6px 0 0;font-size:13px}
 /* the gold chart */
 .gd-chart{width:100%;min-width:0}

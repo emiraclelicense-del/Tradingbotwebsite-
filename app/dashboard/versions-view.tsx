@@ -38,8 +38,8 @@ export function VersionRow({ ver, setVer, src, setSrc }: { ver: VersionK; setVer
     <p className="gd-vrow-k">Version <span className="gd-new">NEW</span></p>
     <div className="gd-vrow-vs">{VERSIONS.map((v) => <button key={v.k} type="button" className={ver === v.k ? "on" : ""} aria-pressed={ver === v.k} onClick={() => setVer(v.k)}><b>{v.name}</b><small>{v.sub}</small></button>)}</div>
     <div className="gd-vrow-src">
-      <button type="button" className={src === "live" ? "on" : ""} aria-pressed={src === "live"} onClick={() => setSrc("live")}><b>Live · team zones</b><small>since 26 Oct</small></button>
-      <button type="button" className={src === "bt" ? "on" : ""} aria-pressed={src === "bt"} onClick={() => setSrc("bt")}><b>Back-test · engine zones</b><small>2021–2026</small></button>
+      <button type="button" className={src === "live" ? "on" : ""} aria-pressed={src === "live"} onClick={() => setSrc("live")}><b><span className="gd-long">Live · team zones</span><span className="gd-short">Live</span></b><small>since 26 Oct</small></button>
+      <button type="button" className={src === "bt" ? "on" : ""} aria-pressed={src === "bt"} onClick={() => setSrc("bt")}><b><span className="gd-long">Back-test · engine zones</span><span className="gd-short">Back-test</span></b><small>2021–2026</small></button>
     </div>
   </div>;
 }

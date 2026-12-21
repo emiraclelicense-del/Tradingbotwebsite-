@@ -431,3 +431,11 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:900px){.gd .gd-vrow button b{font-size:17px}.gd .gd-vrow button small{font-size:13px}}
 @media (max-width:520px){.gd .gd-vrow{padding:10px}.gd .gd-vrow button{padding:6px 4px}.gd .gd-vrow button b{font-size:15px}.gd .gd-vrow button small{font-size:12px}}
 @media (max-width:520px){.gd .gd-vrow-src button b{font-size:13px}}
+/* phones and tablets (user 21 Dec: Galaxy Fold 344 px, tablet 768 px): nothing wider than the card, no cut text */
+.gd-vrow-vs,.gd-vrow-src{grid-template-columns:repeat(4,minmax(0,1fr))}.gd-vrow-src{grid-template-columns:repeat(2,minmax(0,1fr))}
+.gd .gd-vrow button{min-width:0}.gd .gd-vrow button b,.gd .gd-vrow button small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:1100px){.gd-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-box:nth-child(4n) .gd-box-body{left:0;right:auto}.gd-box:nth-child(even) .gd-box-body{left:auto;right:0}}
+@media (max-width:900px){.gd-vrow-vs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.gd .gd-vrow{padding:10px 8px}.gd .gd-vrow-vs,.gd .gd-vrow-src{gap:6px}.gd .gd-vrow button{min-height:56px;padding:6px 4px}
+  .gd .gd-vrow button b{font-size:14px}.gd .gd-vrow-src button b{font-size:14px}.gd .gd-vrow button small{font-size:12px}}
+@media (max-width:360px){.gd .gd-vrow button b,.gd .gd-vrow-src button b{font-size:13px}.gd-period button{font-size:13px}.gd-products button{font-size:15px}main.gd{padding-left:8px;padding-right:8px}.gd-top{padding:12px}}

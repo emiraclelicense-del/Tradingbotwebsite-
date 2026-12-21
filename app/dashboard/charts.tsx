@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { sg0, tone, useWidth } from "./ui";
 
 export type BarItem = { k: string; label: string; v: number; tip?: ReactNode; col?: string; mark?: number | null; markTip?: string };
-// one bar per item from a zero line: blue = profit, red = loss (or the item's own colour); mark = a second value drawn as a tick
+// one bar per item from a zero line: green = profit, red = loss (or the item's own colour); mark = a second value drawn as a tick
 export function Bars({ items, height = 160, label, fmt = sg0, avg, onPick }: { items: BarItem[]; height?: number; label: string; fmt?: (v: number) => string; avg?: number; onPick?: (k: string) => void }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);

@@ -15,7 +15,7 @@ import { signalsData, testsProd } from "../../dashboard/data-signals";
 import { dayData } from "../../dashboard/data-day";
 import { combosData, MIN_DAYS, MIN_TRADES, type Combo } from "../../dashboard/data-combos";
 import { causeText, demoGap, loadDemoRows, loadRowChanges, riskData, type Causes } from "../../dashboard/data-risk";
-import { dayLine, resultsData, rowParts, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
+import { dayLine, resultsData, rowParts, timeframesData, todayData, todayResults, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +28,7 @@ export const DASH_TOOL = {
   name: "golden_dashboard",
   description: "Golden Dashboard, the website's opening page (/, Kaiser 18 Dec design): every statistic of Golden Grid, Golden Signals or Golden Harvest (one product at a time, at its own lots and exit) with the SAME numbers the page shows. Built section by section: "
     + `ready now: ${READY.join(", ")}; coming in the design's order: ${SECTIONS.filter((x) => !READY.includes(x)).join(", ")}. `
-    + "today = section A, the Live tab on the page (closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, lots open, open trades, today's closed trades, the open profit minute by minute, the dot hour by hour). "
+    + "today = section A, the page's Results tab with the period Today (Kaiser 21 Dec: one Today page, no Live tab): closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, today's results (trades entered today: trades, closed, open, won, lost, win rate, biggest loss, the day's low and high with their minute, by play, skipped today with would have won / lost and the skips saved), lots open, open trades, today's closed trades, the whole day and the open profit minute by minute, the dot hour by hour. "
     + "timeframes = section C for a period: the play x chart heat map (trades, total, per trade, win rate, profit factor; under 30 trades marked few), the 10 best and 10 weakest play + chart pairs by total and by per trade (30 trades or more), and the standard stat block of every chart for all plays and each play. "
     + "time = section D for a period: profit by hour of entry (PKT, 24 hours) for all plays and each play with Kaiser's part of the day; the standard stat block by session, by part of the day, by weekday, High-news days (USD, the News page) against other days, the minutes from the entry to the nearest High release, and the Fed day / the day after / other days. "
     + "conditions = section E for a period: the nine dots as a 3 x 3 map (came from x now: profit a trade, trades, days, total; few under 30), and the standard stat block by the market's size before the day (5-day range % of price, thirds), tide 0-4, H1 ADX band, the day's run from the 18:05 New York open in H1 ATRs (trade's direction), H1 structure with / against and hours since its turn, aligned charts 0-10, zone size (entry to stop $), the zone's touch count (zones log, from 17 Dec) and the H1 ATR band (thirds of the 60 days before). "
@@ -150,6 +150,15 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
         opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), part_closed_usd: m2(rp.part), open_usd: rp.open == null ? null : m2(rp.open),
         open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null }; }),
       closed_today: D.closed.map(tradeJson),
+      // Kaiser 21 Dec (Today design): today's results, 3 x 3, by play, skipped today and what the skips saved
+      today_results: (() => { const R = todayResults(D, p, f, dayLine(D)), S = R.skip, pt = (x: typeof R.low) => (x ? { usd: m2(x.whole), utc: utc(x.t)!.slice(11) } : null);
+        return { note: `the trades entered today (since 17:00 New York), ${f.cost ? "after $17 a lot" : "before cost"}; day's low / high = the whole day (closed today + open now) minute by minute`,
+          trades_today: R.trades, closed: R.closed, open: R.open, won: R.won, lost: R.lost, win_rate: R.winRate == null ? null : m2(R.winRate * 100), biggest_loss: m2(R.biggest),
+          days_low: R.low ? { ...pt(R.low), minutes_below_zero: R.belowMin } : null, days_high: R.high ? { ...pt(R.high), now: m2(R.now), given_back_from_high: m2(R.now - R.high.whole) } : null,
+          by_play: R.plays.map((x) => ({ play: SHORT[x.k], trades: x.n, closed: x.closed, usd: m2(x.usd) })),
+          skipped_today: { note: `the rows skipped today by the rules, at 1 lot ${f.cost ? "after the $17 cost" : "before cost"}, at the exit chosen; saved = minus what they would have made together`,
+            skipped: S.n, still_running_on_paper: S.running, would_have_won: { trades: S.wonN, usd: m2(S.wonUsd) }, would_have_lost: { trades: S.lostN, usd: m2(S.lostUsd) },
+            the_skips_saved: m2(S.saved), most_skipped: S.why.slice(0, 3).map(([k, n]) => ({ rule: k, rows: n })), all_reasons: Object.fromEntries(S.why) } }; })(),
       ...(() => { const L = dayLine(D), ext = (k: "open" | "whole") => { if (!L.length) return null; let lo = L[0], hi = L[0]; for (const x of L) { if (x[k] < lo[k]) lo = x; if (x[k] > hi[k]) hi = x; } return { high: { usd: m2(hi[k]), utc: utc(hi.t)!.slice(11) }, low: { usd: m2(lo[k]), utc: utc(lo.t)!.slice(11) } }; };
         return {
           whole_day_by_minute: { columns: ["utc", "whole", "closed_by_then", "open"], ...ext("whole"), went_below_zero: L.some((x) => x.whole < 0),

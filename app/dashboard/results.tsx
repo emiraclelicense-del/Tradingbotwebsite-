@@ -65,7 +65,7 @@ export default function Results({ f, p, from, to, label, utc, four, onDay, ver =
     </Card>
 
     <div className="gd-cols-2">
-      <Card title="Every trading day" sub="Blue = profit, red = loss (by the trading day of the entry)"><Bars items={days.map(([d, v]) => ({ k: d, label: dname(d), v }))} label="Every trading day" onPick={onDay} /></Card>
+      <Card title="Every trading day" sub="Green = profit, red = loss (by the trading day of the entry)"><Bars items={days.map(([d, v]) => ({ k: d, label: dname(d), v }))} label="Every trading day" onPick={onDay} /></Card>
       <Card title="The days as a calendar" sub="Brighter = a bigger day"><Calendar days={st.byDay} onDay={onDay} /></Card>
     </div>
     <Card title="Every week, with its worst day" sub="The bar = the week (from Sunday 17:00 New York); the tick = its lowest day">

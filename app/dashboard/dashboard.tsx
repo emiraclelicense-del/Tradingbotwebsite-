@@ -34,21 +34,23 @@ import { loadDemoRows, loadRowChanges, type RowChange } from "./data-risk";
 import type { EntryRow } from "../demo-accounts/demo";
 
 type Sec = { k: string; label: string; ready: boolean };
-const SECTIONS: Sec[] = [["today", "Live"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
-  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"].includes(k) }));
+// Kaiser 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
+const SECTIONS: Sec[] = [["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
+  .map(([k, label]) => ({ k, label, ready: ["results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
-const PHONE: [string, string, string[]][] = [["today", "Live", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
 
 export default function GoldenDashboard() {
   // light / dark: the device's own setting first; the sun button switches the whole page and is remembered
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  useEffect(() => { const s = localStorage.getItem("gd-theme"); setTheme(s === "light" || s === "dark" ? s : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); }, []);
-  useEffect(() => { document.body.dataset.theme = theme; }, [theme]);
-  const flipTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-theme", n); return n; });
+  // Kaiser 21 Dec: light by default (a new key, so everyone starts light), dark for Presentation
+  const [theme0, setTheme] = useState<"dark" | "light">("light");
+  useEffect(() => { const s = localStorage.getItem("gd-theme-21dec"); if (s === "light" || s === "dark") setTheme(s); }, []);
   const [present, setPresent] = useState(false);
+  const theme = present ? "dark" : theme0;
+  useEffect(() => { document.body.dataset.theme = theme; }, [theme]);
+  const flipTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-theme-21dec", n); return n; });
   const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
   useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
 
@@ -97,7 +99,7 @@ export default function GoldenDashboard() {
   const [dFrom, setDFrom] = useState("2026-10-26");
   const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [utc, setUtc] = useState(false);
-  const [sec, setSec] = useState("today");
+  const [sec, setSec] = useState("results");
   const [filtersOpen, setFiltersOpen] = useState(false);
   // the Day view (section L): the trading day shown; opened by tapping a day bar or a calendar day on Results
   const [dayPick, setDayPick] = useState("");
@@ -114,11 +116,9 @@ export default function GoldenDashboard() {
   const vfile = useVersionsFile(), vd = useVersionsData(vfile);
   // a link can open a section and a period: /#results or /#results/all
   const hash0 = useRef<string | null>(null);   // read once (development runs an effect twice)
-  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (SECTIONS.some((x) => x.k === s0)) setSec(s0 === "today" && d && d !== "today" ? "results" : s0);
+  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (s0 === "today") setSec("results"); else if (SECTIONS.some((x) => x.k === s0)) setSec(s0);
     if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
-  useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "today" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
-  const [isPhone, setIsPhone] = useState(false);
-  useEffect(() => { const q = window.matchMedia("(max-width: 640px)"), h = () => setIsPhone(q.matches); h(); q.addEventListener("change", h); return () => q.removeEventListener("change", h); }, []);
+  useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "results" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
 
   // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
   const grid = useMemo(() => gridOf(data, loading), [data, loading]);
@@ -130,7 +130,7 @@ export default function GoldenDashboard() {
   }, [data, grid, loading]);
   const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
   // the three signal tests (section I), worked out only when that section is open
-  const testsOn = !loading && PHONE.some((x) => x[2].includes("signals") && x[2].includes(sec));   // signals, or a page shown with it on a phone
+  const testsOn = !loading && sec === "signals";
   const testsP = useMemo(() => (testsOn ? testsProd(data, grid) : null), [data, grid, testsOn]);
   // Golden Grid versions, live (step 3): the page computes Golden Shield / Power / Balance from Golden Origin's own closed trades
   // (every trade from 26 Oct for the switches; the page's filters pick the trades counted)
@@ -151,17 +151,19 @@ export default function GoldenDashboard() {
   const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
   const isGrid = f.product === "grid", bt = isGrid && src === "bt";
   const productName = PRODUCTS.find((p) => p[0] === f.product)![1] + (isGrid ? ` · ${vName(ver)}` : "");
-  const phoneOf = PHONE.find((p) => p[2].includes(sec))?.[0] ?? (sec === "day" ? "" : "today");
   const toggleTf = (v: string) => set("tf", f.tf.includes(v) ? f.tf.filter((x) => x !== v) : [...f.tf, v]);
   const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
 
   const box = (label: string, value: string, body: React.ReactNode) => <details className="gd-box"><summary><span className="gd-box-l">{label}</span><span className="gd-box-v">{value}</span><i aria-hidden>▾</i></summary><div className="gd-box-body">{body}</div></details>;
-  // the period buttons: the Live tab shows only today, so a longer period opens Results with that period; the Live tab (Kaiser 18 Dec: was "Today") sets Today
-  const pickDays = (v: DayMode) => { setDays(v); if (sec === "today" && v !== "today") setSec("results"); };
-  const pickSec = (k: string) => { setSec(k); if (k === "today") setDays("today"); };
+  // the period buttons act on every section; Results with Today is the Today page
+  const pickDays = (v: DayMode) => { setDays(v); if (sec === "day") setSec("results"); };
+  const pickSec = (k: string) => { setSec(k); };
+  const isToday = sec === "results" && days === "today" && !bt;
   const opt = <T,>(cur: T, v: T, label: string, on: (v: T) => void) => <button key={label} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => on(v)}>{label}</button>;
 
   return <main className={`gd ${theme === "light" ? "light-theme" : "dark-theme"} ${present ? "gd-present" : ""}`} data-gd={theme}>
+    {/* Kaiser 21 Dec: Plus Jakarta Sans 400-800 */}
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" precedence="default" />
     {!present && <SiteNav />}
     <section className="gd-top">
       <div className="gd-title-row">
@@ -198,15 +200,15 @@ export default function GoldenDashboard() {
         </div>
       </>}
     </section>
-    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew"> NEW</small> : s.ready ? "" : <small> soon</small>}</button>)}</nav>}
+    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
-      {(() => { const list = SECTIONS.filter((s) => (isPhone && sec !== "day" ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));   // phone: the Day view opens alone
+      {(() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
-          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : <small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small>}</h2>
+          {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
+            : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} />
             : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
@@ -230,6 +232,5 @@ export default function GoldenDashboard() {
       </dl></details>}
     </div>
     <footer className="gd-foot"><img src={theme === "light" ? "/brand/alexior_logo_on_light.png" : "/brand/alexior_logo_on_dark.png"} alt="Alexior, powered by eMiracleX" width={150} height={58} /></footer>
-    {!present && <nav className="gd-bottom" aria-label="Pages">{PHONE.map(([k, l, ks]) => <button key={k} type="button" className={phoneOf === k ? "on" : ""} onClick={() => { pickSec(ks[0]); window.scrollTo({ top: 0 }); }}>{l}</button>)}</nav>}
   </main>;
 }

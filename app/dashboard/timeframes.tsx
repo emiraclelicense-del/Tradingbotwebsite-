@@ -24,7 +24,7 @@ export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters;
   if (!T.ts.length) return <p className="gd-empty">No closed trades in {label.toLowerCase()} with these filters.</p>;
   const tfs = T.tfs.filter((tf) => T.grid[0][T.tfs.indexOf(tf)].n > 0);
   const ix = (tf: string) => T.tfs.indexOf(tf);
-  // the colour: a loss (total below $0) red; otherwise blue, brighter = more (against the best pair of the four plays)
+  // the colour: a loss (total below $0) red; otherwise green, brighter = more (against the best pair of the four plays)
   const body = T.grid.slice(1).flatMap((row) => tfs.map((tf) => row[ix(tf)])).filter((c) => c.n > 0);
   const pos = body.filter((c) => c.total >= 0).map((c) => valOf(c, m)).filter(Number.isFinite), lo = Math.min(...pos, 0), hi = Math.max(...pos, 1e-9);
   const neg = Math.min(...body.map((c) => (m === "win" || m === "pf" ? c.total : valOf(c, m))), -1e-9);
@@ -32,7 +32,7 @@ export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters;
     if (!c.n) return {};
     if (c.total < 0) { const a = 0.25 + 0.55 * Math.min(1, (m === "win" || m === "pf" ? c.total : valOf(c, m)) / neg); return { background: `rgba(226,77,77,${a.toFixed(2)})`, color: a > 0.5 ? "#fff" : undefined }; }
     const v = valOf(c, m), r = Number.isFinite(v) ? (hi > lo ? (v - lo) / (hi - lo) : 1) : 1, a = 0.12 + 0.78 * r;
-    return { background: `rgba(51,140,237,${a.toFixed(2)})`, color: a > 0.7 ? "#fff" : undefined };
+    return { background: `rgba(30,142,90,${a.toFixed(2)})`, color: a > 0.7 ? "#fff" : undefined };
   };
   const sel = pick ? T.pairs.find((c) => `${c.play}|${c.tf}` === pick) ?? null : null;
   const csv = () => csvDownload("timeframes-heat-map", ["play", ...tfs.map(tfName), "all charts"],
@@ -41,7 +41,7 @@ export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters;
     { k: "all", label: k < 0 ? "All charts" : `${SHORT[k]}, all charts`, ts: T.grid[k + 1][T.grid[0].length - 1].ts, total: true }];
 
   return <div className="gd-sec">
-    <Card title="Play x chart" sub={<>Colour and number = {METRICS.find((x) => x[0] === m)![1].toLowerCase()}; red = a loss, brighter blue = more, &quot;·&quot; = no trades, dashed = fewer than {FEW} trades. Tap a box for its trades.</>}
+    <Card title="Play x chart" sub={<>Colour and number = {METRICS.find((x) => x[0] === m)![1].toLowerCase()}; red = a loss, brighter green = more, &quot;·&quot; = no trades, dashed = fewer than {FEW} trades. Tap a box for its trades.</>}
       right={<CsvButton onClick={csv} />}>
       <div className="gd-chips" role="group" aria-label="Heat map value">{METRICS.map(([k, l]) => <button key={k} type="button" className={m === k ? "on" : ""} aria-pressed={m === k} onClick={() => setM(k)}>{l}</button>)}</div>
       <div className="gd-table-wrap gd-sticky"><table className="gd-table gd-heat"><thead><tr><th>Play</th>{tfs.map((tf) => <th key={tf}>{tfName(tf)}</th>)}<th>All</th></tr></thead>

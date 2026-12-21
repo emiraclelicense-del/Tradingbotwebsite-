@@ -7,12 +7,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PKT } from "../golden-demos/engine";
 import { PLAY_COL, SHORT } from "./model";
-// the trade markers: the side (Kaiser's user, 21 Dec): buy green, sell red; the play is in the tooltip
-const MARK_BUY = "#1e9e5a", MARK_SELL = "#e5484d";
 import { useWidth } from "./ui";
+import { tradingDayOf, tradingDayStart } from "../trading-day";
+// the chart marks (Kaiser 21 Dec, Today design): an entry in the side colour (buy blue ▲, sell orange ▼), never green or red;
+// a closed trade ● at its exit in the result colour (profit green, stopped out red, zero grey) with a white ring; the half closed
+// at the first target a half-filled green circle; the open trades' entry, stop and first target lines dashed
+const MARK_BUY = "var(--gd-buy)", MARK_SELL = "var(--gd-sell)", X_POS = "var(--gd-pos)", X_NEG = "var(--gd-neg)", X_ZERO = "#8A9692";
 
 export type Candle = { m: number; o: number; h: number; l: number; c: number };   // m = UTC minute (ms / 60000)
-export type Mark = { id: string; play: number; tf: string; dir: number; t0: number; e: number; open: boolean; won: boolean | null; stop: number | null; t1: number | null; lot: number; v: number | null; tier?: string };
+export type Mark = { id: string; play: number; tf: string; dir: number; t0: number; e: number; open: boolean; won: boolean | null; stop: number | null; t1: number | null; lot: number; v: number | null; tier?: string;
+  x?: number | null; xpx?: number | null; half?: { t: number; px: number } | null; before?: boolean };   // x / xpx = the exit time and price; half = the part closed at the first target; before = entered before today
 const TFS: [string, number][] = [["M1", 1], ["M3", 3], ["M5", 5], ["M15", 15], ["H1", 60], ["H4", 240]];
 const hmP = (ms: number) => new Date(ms + PKT).toISOString().slice(11, 16);
 const hmU = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -66,6 +70,7 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
   for (const c of vis) { lo = Math.min(lo, c.l); hi = Math.max(hi, c.h); }
   if (show.ema) for (const v of emaV) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   if (selM && show.lines) for (const v of [selM.e, selM.stop, selM.t1]) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (show.lines) for (const m of marks) if (m.open) { lo = Math.min(lo, m.e); hi = Math.max(hi, m.e); }
   if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
   const pad = (hi - lo) * 0.05 || 1; lo -= pad; hi += pad;
   const Y = (v: number) => T + ((hi - v) / (hi - lo)) * plotH;
@@ -73,19 +78,38 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
   const idxOf = (ms: number) => { const m = Math.floor(ms / 60000); let a = 0, b = vis.length; while (a < b) { const k = (a + b) >> 1; if (vis[k].m <= m) a = k + 1; else b = k; } return a - 1; };
   const xOfMs = (ms: number) => { const i = idxOf(ms); if (i < 0) return 4; const fr = Math.min(1, (ms / 60000 - vis[i].m) / tf); return 4 + (i + fr) * sp; };
 
-  // markers in view, bundled: the same candle and within 1.5 % of the price range
+  // markers in view, bundled: the same candle and within 1.5 % of the price range, one kind each
+  // (e = the entry, x = the exit of a closed trade, h = the half closed at the first target)
+  const closeAt = (ms: number) => { const i = idxOf(ms); return i >= 0 ? vis[i].c : null; };
   const bundles = useMemo(() => {
-    const out: { i: number; y: number; ms: Mark[] }[] = [];
+    const out: { i: number; y: number; k: "e" | "x" | "h"; ms: Mark[] }[] = [];
+    const put = (m: Mark, k: "e" | "x" | "h", t: number, y: number | null) => {
+      if (y == null) return;
+      const mm = Math.floor(t / 60000); if (mm < v0 || mm >= vEnd) return;
+      const i = idxOf(t); if (i < 0) return;
+      const b = out.find((q) => q.k === k && q.i === i && Math.abs(q.y - y) <= (hi - lo) * 0.015 && (k === "e" ? q.ms[0].dir === m.dir : k === "x" ? Math.sign(q.ms[0].v ?? 0) === Math.sign(m.v ?? 0) : true));
+      if (b) b.ms.push(m); else out.push({ i, y, k, ms: [m] });
+    };
     for (const m of marks) {
       if (m.open ? !show.open : !show.closed) continue;
-      const mm = Math.floor(m.t0 / 60000); if (mm < v0 || mm >= vEnd) continue;
-      const i = idxOf(m.t0); if (i < 0) continue;
-      const b = out.find((x) => x.i === i && Math.abs(x.ms[0].e - m.e) <= (hi - lo) * 0.015 && x.ms[0].open === m.open);
-      if (b) b.ms.push(m); else out.push({ i, y: m.e, ms: [m] });
+      if (!m.before) put(m, "e", m.t0, m.e);
+      if (!m.open && m.x != null) put(m, "x", m.x, m.xpx ?? closeAt(m.x));
+      if (m.half) put(m, "h", m.half.t, m.half.px);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, show.open, show.closed, v0, vEnd, hi, lo, tf, vis.length]);
+  // yesterday's high, low and close (the last trading day before today, from the candles loaded)
+  const yest = useMemo(() => {
+    const before = candles.filter((c) => c.m * 60000 < startMs); if (!before.length) return null;
+    const s0 = tradingDayStart(tradingDayOf(before[before.length - 1].m * 60000)), ys = before.filter((c) => c.m * 60000 >= s0);
+    if (!ys.length) return null;
+    return { h: Math.max(...ys.map((c) => c.h)), l: Math.min(...ys.map((c) => c.l)), c: ys[ys.length - 1].c };
+  }, [candles, startMs]);
+  // the Community hours, 09:00-17:59 PKT (04:00-13:00 UTC), each day in view
+  const comm: [number, number][] = [];
+  if (vis.length) for (let d = Math.floor((v0 * 60000) / 86400000) * 86400000; d < vEnd * 60000; d += 86400000) {
+    const a = Math.max(d + 4 * 3600000, v0 * 60000), b = Math.min(d + 13 * 3600000, vEnd * 60000); if (b > a) comm.push([xOfMs(a), xOfMs(b)]); }
 
   // the tags on the price scale (price now, the chosen trade's entry / stop / first target); the price labels keep clear of them
   const tags: { v: number; t: string; cls: string }[] = [];
@@ -114,34 +138,42 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
     <div className="gd-chips" role="group" aria-label="Timeframe">
       {TFS.map(([l, v]) => <button key={l} type="button" className={tf === v ? "on" : ""} aria-pressed={tf === v} onClick={() => setTf(v)}>{l}</button>)}
       <span className="gd-chip-gap" />
-      {([["ema", "EMA 50 (M5)"], ["open", "Open"], ["closed", "Closed"], ["lines", "Stops & targets"], ["strip", "Dot strip"]] as const).map(([k, l]) =>
+      {([["ema", "EMA 50 (M5)"], ["open", "Open"], ["closed", "Closed"], ["lines", "Open trade lines"], ["strip", "Dot strip"]] as const).map(([k, l]) =>
         <button key={k} type="button" className={show[k] ? "on" : ""} aria-pressed={show[k]} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))}>{show[k] ? "✓ " : ""}{l}</button>)}
       {o > 0 && <button type="button" onClick={() => setOff(0)}>Latest ›</button>}
     </div>
     <p className="gd-caption">{curC ? <>{hmP(curC.m * 60000)} PKT · {hmU(curC.m * 60000)} UTC · O {curC.o.toFixed(2)} H {curC.h.toFixed(2)} L {curC.l.toFixed(2)} C {curC.c.toFixed(2)}{show.ema && emaV[cur!] != null ? ` · EMA 50 (M5) ${emaV[cur!]!.toFixed(2)}` : ""}</>
-      : <>Gold, {TFS.find((x) => x[1] === tf)?.[0]} candles · {bundles.reduce((a, b) => a + b.ms.length, 0)} trades in view · drag for earlier candles, tap a trade for its lines</>}</p>
+      : <>Gold, {TFS.find((x) => x[1] === tf)?.[0]} candles · {bundles.reduce((a, b) => a + b.ms.length, 0)} trades in view · drag for earlier candles, tap a trade for its lines · ▲ buy ▼ sell · ● closed · ◐ half closed at the first target</>}</p>
     <div className="gd-chart-box">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Gold price today with the trades" style={{ touchAction: "pan-y" }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { setCur(null); drag.current = null; }}>
         <defs><pattern id="gd-hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="transparent" /><line x1="0" y1="0" x2="0" y2="6" stroke="var(--gd-text)" strokeOpacity="0.28" strokeWidth="2" /></pattern></defs>
+        <clipPath id="gd-plot"><rect x={4} y={T} width={Math.max(0, W - R - 4)} height={plotH} /></clipPath>
+        {comm.map(([a, b], k) => <rect key={k} x={a} y={T} width={b - a} height={plotH} className="gd-comm" />)}
         {ticks.map((v) => <g key={v}><line x1={4} x2={W - R} y1={Y(v)} y2={Y(v)} className="gd-grid" /><text x={W - R + 6} y={Y(v) + 4} className="gd-axis">{v.toFixed(v >= 1000 ? 0 : 2)}</text></g>)}
         {vis.map((c, i) => i % every === 0 && X(i) < W - R - 20 ? <text key={c.m} x={X(i)} y={H - 6} className="gd-axis" textAnchor={X(i) < 24 ? "start" : "middle"}>{hmP(c.m * 60000)}</text> : null)}
         {startMs >= v0 * 60000 && startMs < vEnd * 60000 && <g><line x1={xOfMs(startMs)} x2={xOfMs(startMs)} y1={T} y2={T + plotH} className="gd-daystart" /><text x={xOfMs(startMs) + 4} y={T + 11} className="gd-axis">trading day</text></g>}
         {vis.map((c, i) => { const up = c.c >= c.o, x = X(i), w = Math.max(1, sp * 0.62);
           return <g key={c.m} className={up ? "gd-up" : "gd-dn"}><line x1={x} x2={x} y1={Y(c.h)} y2={Y(c.l)} />{sp >= 3 && <rect x={x - w / 2} y={Math.min(Y(c.o), Y(c.c))} width={w} height={Math.max(1, Math.abs(Y(c.o) - Y(c.c)))} />}</g>; })}
+        {yest && <g clipPath="url(#gd-plot)">{([["h", yest.h, "yesterday's high"], ["l", yest.l, "yesterday's low"], ["c", yest.c, "yesterday's close"]] as const).map(([k, v, t]) => v > lo && v < hi
+          ? <g key={k}><line x1={4} x2={W - R} y1={Y(v)} y2={Y(v)} className="gd-yest" /><text x={8} y={Y(v) - 3} className="gd-axis gd-yest-t">{t} {v.toFixed(2)}</text></g> : null)}</g>}
         {show.ema && <polyline className="gd-ema" points={emaV.map((v, i) => (v == null ? "" : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`)).filter(Boolean).join(" ")} />}
         {px != null && <line x1={4} x2={W - R} y1={Y(px)} y2={Y(px)} className="gd-now" />}
-        {selM && show.lines && <g>{[[selM.e, "gd-l-e"], [selM.stop, "gd-l-s"], [selM.t1, "gd-l-t"]].map(([v, c]) => v == null ? null : <line key={c as string} x1={xOfMs(selM.t0)} x2={W - R} y1={Y(v as number)} y2={Y(v as number)} className={c as string} />)}</g>}
+        {show.lines && <g clipPath="url(#gd-plot)">{marks.filter((m) => m.open || m.id === sel).map((m) => { const x1 = Math.floor(m.t0 / 60000) < v0 ? 4 : xOfMs(m.t0), on = m.id === sel;
+          return <g key={m.id} opacity={sel && !on ? 0.35 : 1}>{([[m.e, "gd-l-e", m.dir === 1 ? MARK_BUY : MARK_SELL], [m.stop, "gd-l-s", ""], [m.t1, "gd-l-t", ""]] as const).map(([v, c, col]) => v == null ? null
+            : <line key={c} x1={x1} x2={W - R} y1={Y(v)} y2={Y(v)} className={c} style={col ? { stroke: col } : undefined} strokeWidth={on ? 2 : 1.25} />)}</g>; })}</g>}
         {segs.map((s, k) => { const base = s.dot.split("→").pop() ?? "", w = s.x2 - s.x1;
           return <g key={k}><rect x={s.x1} y={stripY} width={Math.max(0, w - 1)} height={S - 3} fill={DOT_FILL[base] ?? "var(--gd-dot-range)"} rx="2" />{s.dot.includes("→") && <rect x={s.x1} y={stripY} width={Math.max(0, w - 1)} height={S - 3} fill="url(#gd-hatch)" rx="2" />}
             {w > s.dot.length * 6.3 + 6 && <text x={s.x1 + 4} y={stripY + 11} className="gd-strip-t">{s.dot}</text>}<title>{`${hmP(s.e)}-${hmP(s.e + 3600000)} PKT · dot ${s.dot || "not known"}`}</title></g>; })}
-        {bundles.map((b) => { const m = b.ms[0], x = X(b.i), y = Y(b.y), col = m.dir === 1 ? MARK_BUY : MARK_SELL, isSel = b.ms.some((q) => q.id === sel);
+        {bundles.map((b) => { const m = b.ms[0], x = X(b.i), y = Y(b.y), isSel = b.ms.some((q) => q.id === sel);
           const ids = b.ms.map((q) => q.id);
           const act = () => { if (drag.current?.moved) return; setSel(isSel ? null : m.id); };
-          return <g key={`${b.i}|${m.id}`} className="gd-mark" onPointerEnter={() => setHov({ x, y, ids })} onPointerLeave={() => setHov(null)} onClick={act}>
+          const xc = (m.v ?? 0) > 0.5 ? X_POS : (m.v ?? 0) < -0.5 ? X_NEG : X_ZERO;
+          return <g key={`${b.k}|${b.i}|${m.id}`} className="gd-mark" onPointerEnter={() => setHov({ x, y, ids })} onPointerLeave={() => setHov(null)} onClick={act}>
             <circle cx={x} cy={y} r={14} fill="transparent" />
-            {m.open ? <polygon points={m.dir === 1 ? `${x},${y - 7} ${x - 7},${y + 6} ${x + 7},${y + 6}` : `${x},${y + 7} ${x - 7},${y - 6} ${x + 7},${y - 6}`} fill={col} stroke="var(--gd-card)" strokeWidth="2" />
-              : <circle cx={x} cy={y} r={5.5} fill={col} stroke={m.won ? "#ffffff" : "var(--gd-text)"} strokeWidth="2" />}
+            {b.k === "e" ? <polygon points={m.dir === 1 ? `${x},${y - 7} ${x - 7},${y + 6} ${x + 7},${y + 6}` : `${x},${y + 7} ${x - 7},${y - 6} ${x + 7},${y - 6}`} fill={m.dir === 1 ? MARK_BUY : MARK_SELL} stroke="var(--gd-card)" strokeWidth="1.5" />
+              : b.k === "x" ? <circle cx={x} cy={y} r={5.5} fill={xc} stroke="#ffffff" strokeWidth="2.5" />
+              : <g><circle cx={x} cy={y} r={5.5} fill="#ffffff" stroke={X_POS} strokeWidth="2" /><path d={`M${x},${y - 5.5} A5.5,5.5 0 0 0 ${x},${y + 5.5} Z`} fill={X_POS} /></g>}
             {isSel && <circle cx={x} cy={y} r={11} fill="none" stroke="var(--gd-text)" strokeWidth="1.5" />}
             {b.ms.length > 1 && <text x={x + 9} y={y - 7} className="gd-count">{b.ms.length}</text>}
           </g>; })}
@@ -150,7 +182,7 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
       {hov && hovMarks.length > 0 && <div className="gd-tip" style={{ left: Math.min(W - 250, Math.max(0, hov.x + 12)), top: Math.max(0, hov.y - 10) }} role="tooltip">
         {hovMarks.slice(0, 6).map((m) => <div key={m.id}><i className="gd-sq" style={{ background: PLAY_COL[m.play] }} /><b>{SHORT[m.play]} {tfName(m.tf)} {m.dir === 1 ? "buy" : "sell"}</b>{m.tier ? ` · ${m.tier}` : ""} · lot {m.lot.toFixed(2)}<br />
           {hmP(m.t0)} PKT ({hmU(m.t0)} UTC) · entry {m.e.toFixed(2)} · stop {m.stop?.toFixed(2) ?? "—"} · target {m.t1?.toFixed(2) ?? "—"}<br />
-          {m.open ? "open" : m.won ? "won" : "lost"}{m.v != null ? ` ${money(m.v)}` : ""}</div>)}
+          {m.open ? <>open{m.half ? ` · half closed at the first target ${hmP(m.half.t)} PKT` : ""}</> : <>closed {m.x != null ? `${hmP(m.x)} PKT` : ""}{m.xpx != null ? ` at ${m.xpx.toFixed(2)}` : ""} · {(m.v ?? 0) > 0.5 ? "profit" : (m.v ?? 0) < -0.5 ? "loss" : "zero"}</>}{m.v != null ? ` ${money(m.v)}` : ""}</div>)}
         {hovMarks.length > 6 && <div>+ {hovMarks.length - 6} more</div>}
       </div>}
     </div>

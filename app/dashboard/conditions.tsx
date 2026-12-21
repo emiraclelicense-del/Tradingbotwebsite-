@@ -1,7 +1,7 @@
 "use client";
 // Golden Dashboard, section E "Market conditions" (Kaiser 18 Dec design). The nine dots as a 3 x 3 map (rows = where the market came
 // from, columns = where it is now; the diagonal = a steady market), coloured by the distance of the profit a trade from the average:
-// brighter blue = further above, pale blue = earns but below the average, striped grey = about $0 (-$100 to +$100), red = below
+// brighter green = further above, pale green = earns but below the average, striped grey = about $0 (-$100 to +$100), red = below
 // -$100; dashed + "few" under 30 trades. Then the stat block for every other cut. The same numbers in the connector ("conditions").
 import { useMemo, useState } from "react";
 import { conditionsData, FROMS, type DotBox, type ZoneTouch } from "./data-cond";
@@ -19,7 +19,7 @@ function look(b: DotBox, avg: number, maxAbove: number): { cls: string; style?: 
   if (b.perTrade <= 100) return { cls: `gd-dbox gd-dzero${few}` };
   if (b.perTrade < avg) return { cls: `gd-dbox gd-dpale${few}` };
   const r = maxAbove > 0 ? Math.min(1, (b.perTrade - avg) / maxAbove) : 1, a = 0.35 + 0.6 * r;
-  return { cls: `gd-dbox gd-dpos${few}`, style: { background: `rgba(51,140,237,${a.toFixed(2)})`, color: a > 0.6 ? "#fff" : undefined } };
+  return { cls: `gd-dbox gd-dpos${few}`, style: { background: `rgba(30,142,90,${a.toFixed(2)})`, color: a > 0.6 ? "#fff" : undefined } };
 }
 
 export default function Conditions({ f, p, from, to, label, utc, data, zones }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean; data: Pick<GoldenData, "four" | "d1">; zones: ZoneTouch[] | null }) {
@@ -44,7 +44,7 @@ export default function Conditions({ f, p, from, to, label, utc, data, zones }: 
               <b>{x.n ? sg0(x.perTrade) : "·"}</b><small>{x.n ? `${x.n} trades · ${x.days} day${x.days === 1 ? "" : "s"}` : "no trades"}</small>{x.n > 0 && x.n < FEW && <small>few</small>}
             </button>; })}</div>)}
       </div>
-      <p className="gd-key-row"><span className="gd-dkey gd-dpos" style={{ background: "rgba(51,140,237,.85)" }} />further above the average <span className="gd-dkey gd-dpale" />earns, below the average <span className="gd-dkey gd-dzero" />about $0 (−$100 to +$100 a trade) <span className="gd-dkey gd-dneg" />below −$100 a trade <span className="gd-dkey gd-dfew" />fewer than {FEW} trades{C.noDot.length ? ` · ${C.noDot.length} trades have no dot` : ""}</p>
+      <p className="gd-key-row"><span className="gd-dkey gd-dpos" style={{ background: "rgba(30,142,90,.85)" }} />further above the average <span className="gd-dkey gd-dpale" />earns, below the average <span className="gd-dkey gd-dzero" />about $0 (−$100 to +$100 a trade) <span className="gd-dkey gd-dneg" />below −$100 a trade <span className="gd-dkey gd-dfew" />fewer than {FEW} trades{C.noDot.length ? ` · ${C.noDot.length} trades have no dot` : ""}</p>
       {sel && <div className="gd-pick"><p className="gd-sub"><b>{sel.dot}</b> · {sel.n} trades on {sel.days} days · <b className={tone(sel.total)}>{sg0(sel.total)}</b> · {sg0(sel.perTrade)} a trade</p><TradeList ts={sel.ts} utc={utc} /></div>}
     </Card>
 

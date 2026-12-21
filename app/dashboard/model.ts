@@ -21,7 +21,8 @@ export const DOTS = ["Bull", "Bear", "Range", "Bull→Bear", "Bull→Range", "Be
 export const SHORT = ["Bounce", "Break", "Rebound", "Reclaim"];
 // one colour per play everywhere (Kaiser 18 Dec, Part 4); sides
 export const PLAY_COL = ["#338ced", "#e76624", "#00a888", "#d28e05"];
-export const BUY_COL = "#9887ef", SELL_COL = "#e24d8b";
+// the side colours (Kaiser 21 Dec, Today design): buy blue, sell orange (never green or red)
+export const BUY_COL = "var(--gd-buy)", SELL_COL = "var(--gd-sell)";
 
 export type Filters = { product: Product; play: number; tf: string[]; side: "all" | "buy" | "sell"; session: "all" | Session | Part; dot: string; exit: ExitK; which: Which; oneLot: boolean; cost: boolean };
 export const DEFAULT_FILTERS: Filters = { product: "grid", play: -1, tf: [], side: "all", session: "all", dot: "", exit: "map", which: "rules", oneLot: false, cost: true };

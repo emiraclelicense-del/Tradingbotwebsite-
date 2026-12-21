@@ -1,9 +1,9 @@
 // Golden Dashboard: the figures of each section, worked out once for the page and for the connector's golden_dashboard tool (the
 // same code, the same numbers).
-import { ALL_TFS, COST, type GoldenData, type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { ALL_TFS, COST, type GoldenData, type LiveBar, type OpenBook, type Row } from "../golden-demos/engine";
 import { equityOf, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { tradingWeekOf } from "../trading-day";
-import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, openOf, partOf, statOf, type CT, type Filters, type Prod, type Product } from "./model";
+import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, exitVal, openOf, partOf, rowOk, statOf, t0Of, type CT, type Filters, type Prod, type Product } from "./model";
 import { hmP, sg0, tfName } from "./ui-text";
 
 // ---- section A: today ----
@@ -56,6 +56,38 @@ export function dayLine(D: Day): DayPt[] {
     return { t, open: buy + sell, whole: done + buy + sell, buy, sell, buyN: x[4], sellN: x[5] };
   });
 }
+
+// Today's results (Kaiser 21 Dec, Today page): the trades ENTERED today (taken with the rules): closed and open, won / lost / win
+// rate / biggest loss of the closed ones; the day's low and high of the whole-day line (with the minutes below zero); by play
+// (trades entered, result of the closed ones); the rows of today NOT taken (skipped) at 1 lot after cost: would have won /
+// would have lost (Golden Map exit, or the exit chosen), still running on paper, the skips saved and the most-used skip reasons
+export function skipReason(r: Row) {
+  const x = (r.exit || "").toUpperCase();
+  if (/RANGING/.test(x)) return "ranging";
+  if (/BLOCKED TIME/.test(x)) return "blocked time";
+  if (/DEPTH FLOOR/.test(x)) return "depth floor";
+  if (/NOT TRIGGERED/.test(x)) return "not triggered";
+  if (/POT CLOSED/.test(x)) return "pot closed";
+  if (r.rl?.marks.length) return r.rl.marks[0];
+  const g = (r.exit || "").replace(/\(.*$/, "").replace(/^(GATE )?SKIP:?\s*/i, "").replace(/[\d.].*$/, "").trim().toLowerCase();
+  return g || "other";
+}
+export function todayResults(D: Day, p: Prod, f: Filters, pts: DayPt[]) {
+  const d0 = D.d0, ent = closedOf(p, f, d0, Infinity, false), openT = D.bk.rows.filter((b) => Date.parse(b.r.rl!.t0) >= d0);
+  const won = ent.filter((t) => t.won).length, big = ent.reduce((a, t) => Math.min(a, t.v), 0);
+  let lo: DayPt | null = null, hi: DayPt | null = null, below = 0;
+  for (const x of pts) { if (!lo || x.whole < lo.whole) lo = x; if (!hi || x.whole > hi.whole) hi = x; if (x.whole < 0) below++; }
+  const plays = [0, 1, 2, 3].map((k) => { const c = ent.filter((t) => t.play === k); return { k, n: c.length + openT.filter((b) => b.r.play === k).length, usd: c.reduce((a, t) => a + t.v, 0), closed: c.length }; });
+  const rows = p.rows.filter((r) => r.rl && !r.rl.inR && t0Of(r) >= d0 && rowOk(r, { ...f, which: "paper" }));
+  const c1 = f.cost ? COST : 0;
+  let wN = 0, wU = 0, lN = 0, lU = 0, run = 0; const why = new Map<string, number>();
+  for (const r of rows) { const k = skipReason(r); why.set(k, (why.get(k) ?? 0) + 1);
+    const v = exitVal(p, r, f.exit); if (v == null) { run++; continue; } const x = v - c1; if (x > 0) { wN++; wU += x; } else { lN++; lU += x; } }
+  return { trades: ent.length + openT.length, closed: ent.length, open: openT.length, won, lost: ent.length - won, winRate: ent.length ? won / ent.length : null, biggest: big,
+    low: lo, high: hi, now: pts.length ? pts[pts.length - 1].whole : 0, belowMin: below, plays,
+    skip: { n: rows.length, running: run, wonN: wN, wonUsd: wU, lostN: lN, lostUsd: lU, saved: -(wU + lU), why: [...why.entries()].sort((a, b) => b[1] - a[1]) } };
+}
+export type TodayResults = ReturnType<typeof todayResults>;
 
 // ---- section B: results ----
 const sum = (ts: CT[]) => ts.reduce((a, t) => a + t.v, 0);

@@ -415,3 +415,19 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd .gd-table thead th,.gd table thead th{font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--gd-muted);background:var(--gd-card2);border-bottom:1px solid var(--gd-row)}
 .gd table td{border-color:var(--gd-row)}
 @media (max-width:420px){.gd .gd-card.gd-big .gd-card-h h3,.gd .gd-card .gd-card-h h3{font-size:20px}}
+/* Kaiser 21 Dec: card title and its small line on one line (baseline), wrapping when narrow */
+.gd-card-h>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}.gd-card-h>div>.gd-sub{margin:0}
+.gd-kv:last-of-type{border-bottom:1px solid var(--gd-row)}
+/* the version panel (today.html): dashed #D9B85C on #FBF7EC, white buttons, 21 / 14 px */
+.gd .gd-vrow{border:1px dashed #D9B85C;background:#FBF7EC;border-radius:16px;padding:14px 16px;gap:10px}
+.gd[data-gd="dark"] .gd-vrow{background:#1A170E;border-color:#6B5520}
+.gd .gd-vrow-k{color:#6B4E0A;font-size:15px}.gd[data-gd="dark"] .gd-vrow-k{color:#D9B85C}
+.gd .gd-vrow button{min-height:64px;border-radius:14px;background:var(--gd-card);padding:8px 14px}
+.gd .gd-vrow button b{font-size:21px;font-weight:800}.gd .gd-vrow button small{font-size:14px;font-weight:500;color:var(--gd-text)}
+.gd .gd-vrow button.on{background:#D4A72C;border-color:#A9811C;color:#1B1405}
+/* the marks legend under the gold chart */
+.gd-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13px;color:var(--gd-muted)}
+.gd-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+@media (max-width:900px){.gd .gd-vrow button b{font-size:17px}.gd .gd-vrow button small{font-size:13px}}
+@media (max-width:520px){.gd .gd-vrow{padding:10px}.gd .gd-vrow button{padding:6px 4px}.gd .gd-vrow button b{font-size:15px}.gd .gd-vrow button small{font-size:12px}}
+@media (max-width:520px){.gd .gd-vrow-src button b{font-size:13px}}

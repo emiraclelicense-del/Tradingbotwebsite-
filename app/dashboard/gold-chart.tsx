@@ -143,7 +143,7 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
       {o > 0 && <button type="button" onClick={() => setOff(0)}>Latest ›</button>}
     </div>
     <p className="gd-caption">{curC ? <>{hmP(curC.m * 60000)} PKT · {hmU(curC.m * 60000)} UTC · O {curC.o.toFixed(2)} H {curC.h.toFixed(2)} L {curC.l.toFixed(2)} C {curC.c.toFixed(2)}{show.ema && emaV[cur!] != null ? ` · EMA 50 (M5) ${emaV[cur!]!.toFixed(2)}` : ""}</>
-      : <>Gold, {TFS.find((x) => x[1] === tf)?.[0]} candles · {bundles.reduce((a, b) => a + b.ms.length, 0)} trades in view · drag for earlier candles, tap a trade for its lines · ▲ buy ▼ sell · ● closed · ◐ half closed at the first target</>}</p>
+      : <>Gold, {TFS.find((x) => x[1] === tf)?.[0]} candles · {bundles.reduce((a, b) => a + b.ms.length, 0)} trades in view · drag for earlier candles, tap a trade for its lines</>}</p>
     <div className="gd-chart-box">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Gold price today with the trades" style={{ touchAction: "pan-y" }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { setCur(null); drag.current = null; }}>
@@ -186,5 +186,23 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
         {hovMarks.length > 6 && <div>+ {hovMarks.length - 6} more</div>}
       </div>}
     </div>
+    <Legend />
   </div>;
+}
+
+// the marks, as in Kaiser's "Chart marks and colours" (21 Dec)
+function Legend() {
+  const I = ({ children }: { children: React.ReactNode }) => <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden>{children}</svg>;
+  const items: [React.ReactNode, string][] = [
+    [<polygon key="b" points="11,1 18,13 4,13" fill={MARK_BUY} />, "Buy entry"], [<polygon key="s" points="11,13 18,1 4,1" fill={MARK_SELL} />, "Sell entry"],
+    [<circle key="p" cx="11" cy="7" r="5" fill={X_POS} />, "Closed in profit"], [<circle key="l" cx="11" cy="7" r="5" fill={X_NEG} />, "Stopped out (loss)"],
+    [<circle key="z" cx="11" cy="7" r="5" fill={X_ZERO} />, "Closed at entry (zero)"],
+    [<g key="h"><circle cx="11" cy="7" r="5" fill="#ffffff" stroke={X_POS} strokeWidth="1.5" /><path d="M11,2 A5,5 0 0 0 11,12 Z" fill={X_POS} /></g>, "Half closed at first target"],
+    [<line key="e" x1="1" x2="21" y1="7" y2="7" stroke={MARK_BUY} strokeWidth="2" strokeDasharray="4 3" />, "Entry line (side colour)"],
+    [<line key="st" x1="1" x2="21" y1="7" y2="7" stroke={X_NEG} strokeWidth="2" strokeDasharray="4 3" />, "Stop line"],
+    [<line key="t" x1="1" x2="21" y1="7" y2="7" stroke={X_POS} strokeWidth="2" strokeDasharray="4 3" />, "First target line"],
+    [<line key="m" x1="1" x2="21" y1="7" y2="7" stroke="var(--gd-ema)" strokeWidth="2" />, "EMA 50"],
+    [<line key="y" x1="1" x2="21" y1="7" y2="7" stroke="var(--gd-yest)" strokeWidth="1.5" strokeDasharray="2 3" />, "Yesterday high / low / close"],
+    [<rect key="c" x="1" y="1" width="20" height="12" rx="2" fill="var(--gd-comm)" stroke="var(--gd-border)" />, "Community hours"]];
+  return <div className="gd-legend">{items.map(([ic, t]) => <span key={t}><I>{ic}</I>{t}</span>)}</div>;
 }

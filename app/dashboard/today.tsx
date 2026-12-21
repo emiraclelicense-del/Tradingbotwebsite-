@@ -65,7 +65,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
     </Card>
 
     {/* 7. as before: gold with our trades, lots open, open trades, today's closed trades */}
-    <Card title="Gold today with our trades" sub="Entries in the side colour (▲ buy, ▼ sell); closed in the result colour (● profit green, loss red, zero grey; ◐ half closed at the first target); open trades: entry, stop and first target lines dashed; EMA 50 of the 5-minute chart; yesterday's high, low and close dotted; Community hours (09:00–17:59 PKT) shaded">
+    <Card title="Gold today with our trades" sub="every trade on the price, the marks under the chart">
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
     </Card>
     <Card title="Lots open" sub={`by play and side · ${bk.hitN} of ${bk.n} trades past the first target`}><LotsBox bk={bk} /></Card>

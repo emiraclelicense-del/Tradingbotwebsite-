@@ -3,14 +3,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
+import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
+import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
+import { readVersionsFiles } from "../../dashboard/versions-files";
 import { resultsData, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, "public", "public", any, any>;
-const SECTIONS = ["today", "results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"] as const;
-const READY = ["today", "results", "timeframes"];
+const SECTIONS = ["today", "results", "versions", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"] as const;
+const READY = ["today", "results", "versions", "timeframes", "switches"];
 const DAYS = ["today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "all"] as const;
 
 export const DASH_TOOL = {
@@ -20,6 +23,8 @@ export const DASH_TOOL = {
     + "today = section A, the Live tab on the page (closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, lots open, open trades, today's closed trades, the open profit minute by minute, the dot hour by hour). "
     + "timeframes = section C for a period: the play x chart heat map (trades, total, per trade, win rate, profit factor; under 30 trades marked few), the 10 best and 10 weakest play + chart pairs by total and by per trade (30 trades or more), and the standard stat block of every chart for all plays and each play. "
     + "results = section B for a period (trades by the trading day of their entry, as the Golden Grid page): the standard stat block, the tiles (a day, deepest fall with open trades minute by minute, closed drawdown, below the best balance, worst day), the plain-words leads, every day (balance and the day's lowest equity), every week with its lowest day and TOTAL, the four plays, each play by exit / side / daily trend, trades by result, buy and sell by week, trades a day. "
+    + "versions = Golden Grid only, the version row (Kaiser 20 Dec pack): Golden Origin (the page as it runs), Golden Shield, Golden Power and Golden Balance side by side for a period - live (default: the page works Shield / Power / Balance out itself from Golden Origin's trades: R1 daily Supertrend 7/3 trend side, R2 trend switch, R3 S1, R4 Fed day, R5 weekly cap, R7 stand-aside, exits E1-E4) or source=backtest (Kaiser's back-test files 2021-2026, engine zones; year=2021..2026 or all): total at the lot used and at 1 lot, trades, won, win rate, losing days, worst day, weakest week, fall at the day closes, every week (live) / every year, every day (live). "
+    + "switches = Golden Grid only, the Switches tab for a version (shield default, power, balance): today's switch states, what each switch did (days closed, trades skipped, net saved = minus what the skipped trades would have made) live and over the six back-test years, and the switch log of the period. "
     + "Trading day = to 17:00 New York, named by the date it ends on; times UTC (PKT = UTC + 5).",
   inputSchema: {
     type: "object",
@@ -39,6 +44,9 @@ export const DASH_TOOL = {
       lot: { type: "string", description: "used (default: the lot each trade had on its product) or one (every trade at 1 lot)" },
       cost: { type: "string", description: "on (default: after $17 a lot) or off" },
       rows: { type: "number", description: "results: how many trades to list, newest first (default 0, max 3000)" },
+      version: { type: "string", description: "switches: golden_shield (default), golden_power or golden_balance" },
+      source: { type: "string", description: "versions / switches: live (default, the team zones since 26 Oct 2026) or backtest (Kaiser's files, engine zones 2021-2026)" },
+      year: { type: "string", description: "versions / switches with source=backtest: 2021-2026 or all (default)" },
     },
   },
 };
@@ -128,6 +136,8 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
       dot_by_hour: grid.h1Dots(d0, Date.now()).map((x) => ({ h1_closed_utc: utc(x.e), dot: x.dot || null })) };
   }
 
+  if (section === "versions" || section === "switches") return { ...base, ...(await versionsSection(section, a, f, data, p)) };
+
   // timeframes (section C): the play x chart heat map, the rankings of the pairs, the stat block of every chart for each play
   if (section === "timeframes") {
     const dFrom = ymd(a.from), dTo = ymd(a.to);
@@ -170,4 +180,58 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
     trades_a_day: { average: m2(st.n / Math.max(1, st.days)), days: R.perDay.map((x) => ({ day: x.d, trades: x.n })) },
     parts_of_the_day_pkt: PARTS.map(([k, l, h0, h1]) => ({ part: l, hours_pkt: `${String(h0).padStart(2, "0")}:00-${String(h1 - 1).padStart(2, "0")}:59`, key: k })),
     rows: [...R.ts].sort((x, y) => y.t0 - x.t0).slice(0, Math.min(3000, Math.max(0, Number(a.rows) || 0))).map(tradeJson) };
+}
+
+// ---- Golden Grid versions (Kaiser 20 Dec pack): the version row and the Switches tab, the same code as the page ----
+const vJson = (s: VStat, one: VStat) => ({ total_lot_used: m2(s.total), total_1_lot: m2(one.total), trades: s.n, won: s.won, lost: s.lost, win_rate_pct: m2(s.winRate * 100),
+  days: s.days, losing_days: s.losingDays, worst_day: s.worstDay ? { day: s.worstDay.day, usd: m2(s.worstDay.usd) } : null,
+  weakest_full_week: s.weakestWeek ? { week_of: s.weakestWeek.wk, usd: m2(s.weakestWeek.usd) } : null, fall_day_closes: m2(s.fall) });
+async function versionsSection(section: "versions" | "switches", a: Record<string, unknown>, f: Filters, data: Awaited<ReturnType<typeof loadGolden>>, p: ReturnType<typeof productOf>) {
+  if (f.product !== "grid") throw new Error("versions and switches are Golden Grid only (product golden_grid)");
+  const src = pick(a.source, ["live", "backtest"] as const, "live"), year = pick(a.year, ["all", ...BT_YEARS] as const, "all");
+  const files = await readVersionsFiles().catch(() => null), F = files?.data;
+  const bt = F ? dailyOf(F.btDaily) : null, swBt = F ? switchesOf(F.btSwitches) : [], swFile = F ? switchesOf(F.liveSwitches) : [];
+  // live: Golden Origin's trades from 26 Oct (every play / chart / side for the switches; the filters pick the trades counted)
+  const s0 = tradingDayStart(LIVE_START), baseF = { ...DEFAULT_FILTERS, exit: f.exit, which: f.which, cost: f.cost };
+  const seen = new Set(closedOf(p, { ...f, oneLot: false }, s0, Infinity, false).map((t) => t.r.key));
+  const L = liveVersions(closedOf(p, { ...baseF, oneLot: false }, s0, Infinity, false), closedOf(p, { ...baseF, oneLot: true }, s0, Infinity, false), data, swFile, f.cost, (t) => seen.has(t.r.key));
+  const dFrom = ymd(a.from), dTo = ymd(a.to);
+  const per = periodRange(dFrom || dTo ? "custom" : pick(a.days, DAYS, "all"), dFrom, dTo);
+  const from = per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00", to = Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31";
+  const inLive = (d: { day: string }) => d.day >= from && d.day <= to, inYear = (d: { day: string }) => year === "all" || d.day.startsWith(year);
+  const rules = { R1: "trend side = daily Supertrend (7, 3) of the last closed trading day (ATR 7 Wilder, hl2, 17:00 New York candles)", R2: "trend switch: against-trend trades' Golden Origin result over the previous 20 trading days below 0 -> against-trend Bounces and Reclaims skipped",
+    R3: "S1: M1-M6 Bounces and Reclaims against the daily EMA 20/50 side, previous 5 trading days below 0 -> skipped", R4: "Fed day: the whole FOMC trading day out", R5: "weekly cap: the version's week so far -$100,000 or worse (lot used) with ATR 14 >= 30 at a day's close -> rest of the week out",
+    R7: "stand-aside (Shield, Balance): the version's 1-lot paper line below its 20-day average at a day's close -> next trading day out", exits: "Power / Balance: E1 every Rebound target 4 x stop distance, 4-hour close; E2 with-trend Bounce = Run; E3 with-trend Reclaim half at the first target, rest stop at entry, 16:45 New York; E4 against-trend Reclaim target 2 x first-target distance, 16:45 New York; Reclaim stop = first 5-minute close beyond the row stop, at least $10; the rest Golden Map",
+    first_days: `the trend switch and S1 of ${LIVE_START} to ${FILE_STATES_END} are Kaiser's file states` };
+  const swJson = (x: SwDay, d?: VDay) => ({ day: x.day, trend_side: x.trend || null, trend_switch: x.ts ? "closed" : "open", s1: x.s1 ? "closed" : "open", fed_day: x.fed, atr14_prev_close: x.atr == null ? null : m2(x.atr),
+    ...(d ? { weekly_cap_stopped: d.cap, stand_aside: d.aside, skipped: d.skipped, skipped_would_have_made: m2(d.skippedV), day_result: m2(d.lot) } : {}) });
+  if (section === "versions") {
+    if (src === "backtest") {
+      if (!bt) return { section: "versions", source: "backtest", error: "the back-test files are not on this server" };
+      const sum = F ? summaryOf(F.btSummary) : null;
+      return { section: "versions", source: "backtest (Kaiser's files, engine zones 2021-2026)", year, basis: "after $17 a lot; lot used and 1 lot",
+        versions: Object.fromEntries(VERSIONS.map((v) => { const ds = bt[v.k].filter(inYear), s = vStat(ds, false);
+          return [v.name, { ...vJson(s, vStat(ds, true)), years: Object.fromEntries([...s.years].map(([y, u]) => [y, m2(u)])),
+            file_summary: sum?.[v.k].filter((x) => !x.period.includes("+") && (year === "all" || x.period === year)).map((x) => ({ period: x.period, result_lot_used: x.lot, trades: x.trades, win_rate_pct: x.winRate, worst_day: x.worstDay, worst_week: x.worstWeek, deepest_drop: x.fall })) }]; })) };
+    }
+    return { section: "versions", source: "live (team zones since 26 Oct 2026, worked out by the page)", period: per.dayLabel, from: from === "0000-00-00" ? LIVE_START : from, rules,
+      basis: "trades by the trading day of their entry, closed only; after $17 a lot when cost is on", still_running_under_power_exits: L.open,
+      versions: Object.fromEntries(VERSIONS.map((v) => { const ds = L.days[v.k].filter(inLive), s = vStat(ds, false);
+        return [v.name, { ...vJson(s, vStat(ds, true)), weeks: Object.fromEntries([...s.weeks].map(([w, u]) => [w, m2(u)])),
+          days: ds.map((d) => ({ day: d.day, lot_used: m2(d.lot), one_lot: m2(d.one), trades: d.n, won: d.won, ...(v.k !== "origin" ? { skipped: d.skipped, weekly_cap_stopped: d.cap, stand_aside: d.aside } : {}) })) }]; })) };
+  }
+  // switches
+  const vk = pick(a.version, ["golden_shield", "golden_power", "golden_balance"] as const, "golden_shield").replace("golden_", "") as "shield" | "power" | "balance";
+  const did = (sw: SwDay[], ds: VDay[], k: "ts" | "s1" | "fed" | "cap" | "aside") => {
+    if (k === "cap" || k === "aside") { const xs = ds.filter((d) => (k === "cap" ? d.cap : d.aside)); return { days: xs.length, trades_skipped: xs.reduce((s, d) => s + (d.off ?? 0), 0), net_saved: xs.length ? m2(-xs.reduce((s, d) => s + (d.offV ?? 0), 0)) : null }; }
+    const n = ds.reduce((s, d) => s + (d.sk?.[k] ?? 0), 0); return { days: sw.filter((x) => x[k]).length, trades_skipped: n, net_saved: n ? m2(-ds.reduce((s, d) => s + (d.skv?.[k] ?? 0), 0)) : null }; };
+  const keys = ["ts", "s1", "fed", "cap", ...(vk === "power" ? [] : ["aside"])] as ("ts" | "s1" | "fed" | "cap" | "aside")[];
+  const names = { ts: "trend switch", s1: "S1", fed: "Fed day", cap: "weekly cap", aside: "stand-aside" };
+  const liveD = L.days[vk], btD = bt?.[vk] ?? [];
+  const logSw = src === "live" ? L.sw.filter(inLive) : swBt.filter(inYear), dayOf = new Map((src === "live" ? liveD : btD).map((d) => [d.day, d]));
+  const log = logSw.filter((x) => x.ts || x.s1 || x.fed || dayOf.get(x.day)?.cap || dayOf.get(x.day)?.aside).reverse();
+  return { section: "switches", version: `Golden ${vk[0].toUpperCase()}${vk.slice(1)}`, rules, today: L.now ? swJson(L.now) : null,
+    what_each_switch_did: Object.fromEntries(keys.map((k) => [names[k], { live_since_26_oct: did(L.sw, liveD, k), backtest_2021_2026: bt ? did(swBt, btD, k) : null }])),
+    note: "net saved = minus what the skipped trades would have made at the version's own exits (lot used): + = money saved, - = money given up",
+    log: { source: src === "live" ? `live, ${per.dayLabel}` : `backtest ${year}`, days: log.length, rows: log.slice(0, 400).map((x) => swJson(x, dayOf.get(x.day))) } };
 }

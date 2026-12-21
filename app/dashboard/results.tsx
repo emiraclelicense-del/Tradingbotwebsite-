@@ -7,7 +7,10 @@ import { Fragment, useMemo } from "react";
 import { COST, type GoldenData } from "../golden-demos/engine";
 import { resultsData, type ResultsData } from "./data";
 import { Bars, Bars2, Calendar, Lines } from "./charts";
-import { BUY_COL, EXITS, FEW, PLAY_COL, SELL_COL, SHORT, statOf, type Filters, type Prod } from "./model";
+import { BUY_COL, EXITS, FEW, PLAY_COL, SELL_COL, SHORT, closedOf, statOf, type Filters, type Prod } from "./model";
+import { LiveVersions, LiveVersionView, NineCard, nineFigs, type VData } from "./versions-view";
+import { daysOfTrades, vStat, type VersionK } from "./versions";
+import { tradingDayOf } from "../trading-day";
 import StatTable from "./stat-table";
 import { Card, Tile, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0 } from "./ui";
 
@@ -15,29 +18,28 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const dname = (d: string) => `${Number(d.slice(8))} ${MON[Number(d.slice(5, 7)) - 1]}`;
 const when = (iso: string, utc: boolean) => { const t = Date.parse(iso); return Number.isFinite(t) ? `${dayP(t)} ${hmP(t)} PKT${utc ? ` (${hmU(t)} UTC)` : ""}` : "—"; };
 
-export default function Results({ f, p, from, to, label, utc, four, onDay }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean; four: GoldenData["four"]; onDay?: (d: string) => void }) {
+export default function Results({ f, p, from, to, label, utc, four, onDay, ver = "origin", vd }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean; four: GoldenData["four"]; onDay?: (d: string) => void; ver?: VersionK; vd?: VData | null }) {
   const R = useMemo(() => (p ? resultsData(p, f, from, to, four) : null), [p, f, from, to, four]);
+  // Golden Grid versions (Kaiser 20 Dec): Golden Origin's days at the lot used and at 1 lot, for "Versions side by side"
+  const grid = f.product === "grid" && !!vd;
+  const origin = useMemo(() => (grid && p ? { lot: daysOfTrades(closedOf(p, { ...f, oneLot: false }, from, to, false), []), one: daysOfTrades([], closedOf(p, { ...f, oneLot: true }, from, to, false)) } : null), [grid, p, f, from, to]);
   if (!p || !R) return <p className="gd-empty">Working out…</p>;
+  const dFrom = from > 0 ? tradingDayOf(from + 3600000) : "0000-00-00", dTo = Number.isFinite(to) ? tradingDayOf(to - 3600000) : "9999-12-31";
+  const oFall = R.eq && R.eq.peak.usd < 0 && !f.oneLot ? R.eq.peak.usd : null;
+  if (grid && vd && origin && ver !== "origin") return <LiveVersionView vd={vd} ver={ver} origin={origin} originFall={oFall} from={dFrom} to={dTo} label={label} />;
   const { ts, st, eq, days, weeks, weekLow, plays } = R;
   if (!ts.length) return <p className="gd-empty">No closed trades in {label.toLowerCase()} with these filters.</p>;
+  const vs = vStat(daysOfTrades(ts, []), false);
   const balPts = R.balance.map((x) => ({ k: x.day, label: dname(x.day), a: x.balance, b: x.low, bad: x.usd < 0, tip: <>day <b className={tone(x.usd)}>{sg0(x.usd)}</b>{x.low != null ? <> · balance before the day {sg0(x.before)}</> : null}</> }));
   const lead = R.leads;
 
   const won = ts.filter((t) => t.won).length;
   return <div className="gd-sec">
     {/* the total result of the period first, then the balance and the detail tiles below */}
-    <section className="gd-totcard" aria-label="Total result">
-      <div className="gd-totcard-main"><span className="gd-totcard-k">Total result · {label}</span><b className={`gd-totcard-v ${tone(st.total)}`}>{sg0(st.total)}</b>
-        <span className="gd-totcard-n">{f.cost ? `after the $${COST} cost a lot` : "before cost"} · {f.oneLot ? "every trade at 1 lot" : "at the lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} exit</span></div>
-      <dl className="gd-totcard-list">
-        <div><dt>Trades</dt><dd>{st.n.toLocaleString("en-US")}</dd></div>
-        <div><dt>Won · lost</dt><dd><span className="gd-pos">{won.toLocaleString("en-US")}</span> · <span className="gd-neg">{(st.n - won).toLocaleString("en-US")}</span></dd></div>
-        <div><dt>Trading days</dt><dd>{st.days}</dd></div>
-        <div><dt>Lots</dt><dd>{lots(st.lots)}</dd></div>
-        {f.cost && <div><dt>Cost paid</dt><dd>{usd0(-st.fees)}</dd></div>}
-        {f.cost && <div><dt>Before cost</dt><dd className={tone(st.total + st.fees)}>{sg0(st.total + st.fees)}</dd></div>}
-      </dl>
-    </section>
+    <NineCard title={<>Total result · {grid ? "Golden Origin · " : ""}{label}</>} total={st.total}
+      small={<>{f.cost ? `after $${COST} a lot` : "before cost"} · {f.oneLot ? "1 lot" : "lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} · {st.days} trading days · {lots(st.lots)} lots{f.cost ? ` · cost ${usd0(-st.fees)} · before cost ${sg0(st.total + st.fees)}` : ""}</>}
+      figs={nineFigs(vs, eq && eq.peak.usd < 0 ? usd0(eq.peak.usd) : eq ? "none" : "—", eq ? (eq.peak.usd < 0 ? when(eq.peak.t, utc) : undefined) : "Golden Map exit only")} />
+    {grid && vd && origin && <LiveVersions vd={vd} origin={origin} originFall={oFall} from={dFrom} to={dTo} label={label} />}
     <Card title="Balance, day by day" sub={<>{label} · the closed balance at the end of every trading day{eq ? ", and the equity at each day's lowest minute (open trades marked)" : ""}; losing days marked red</>}>
       <Lines pts={balPts} names={["balance", eq ? "lowest" : undefined]} label="Balance by trading day" />
     </Card>

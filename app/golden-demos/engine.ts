@@ -495,17 +495,17 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
     for (const [k, v] of Object.entries((kApi as { v?: Record<string, (number | string)[]> } | null)?.v ?? {})) if (!(k in KM)) KM[k] = v;
     // the quiet days of the Selected exit (Bounce M1-M6), from the site's own gold 1-minute candles
     // h4: UTC 4-hour ADX by bar start (unix s), Kaiser DEMO V1; c1: C1 trend-day H1 bars
-    const dj = dayApi as { days?: Record<string, DayRange>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; four?: FourData } | null;
+    const dj = dayApi as { days?: Record<string, DayRange>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; four?: FourData; d1?: GoldenData["d1"] } | null;
     const quiet: Record<string, DayRange> = dj?.days ?? {}, h4: Record<string, number> = dj?.h4 ?? {}, c1: Record<string, number> = dj?.c1 ?? {};
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
     // km: the Part K readings read here beyond kmove.json (a stored copy of the data carries them to the page)
     const km = Object.fromEntries(Object.entries(KM).filter(([k]) => !KM_BASE.has(k)));
-    return { readAt: new Date().toISOString(), four: dj?.four, h4, c1, sh: dj?.sh ?? {}, km, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
+    return { readAt: new Date().toISOString(), four: dj?.four, d1: dj?.d1, h4, c1, sh: dj?.sh ?? {}, km, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
 }
 
 // gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number };   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
-export type GoldenData = { readAt?: string; four?: FourData; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export type GoldenData = { readAt?: string; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {

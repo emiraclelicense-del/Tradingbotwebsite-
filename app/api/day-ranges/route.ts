@@ -33,7 +33,7 @@ export async function GET() {
     const db = createClient(url, key, { auth: { persistSession: false } });
     const { count, error: ce } = await db.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", "XAUUSD").gte("t", FROM);
     if (ce) throw new Error(ce.message);
-    const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>();
+    const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>(), op = new Map<string, number>();
     const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
     const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
     let lastT = 0;
@@ -48,6 +48,7 @@ export async function GET() {
         for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number; v: number | null }[]) {
           const d = tradingDayOf(Date.parse(c.t)), h = Number(c.h), l = Number(c.l);
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
+          if (!op.has(d)) op.set(d, Number(c.o));
           if (!(hi.get(d)! >= h)) hi.set(d, h);
           if (!(lo.get(d)! <= l)) lo.set(d, l);
           const ts = Math.floor(Date.parse(c.t) / 1000), s4 = ts - (ts % 14400), b = b4.get(s4);
@@ -124,7 +125,11 @@ export async function GET() {
     // Kaiser 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
     const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
     const sh: Record<string, number> = Object.fromEntries([...shV].map(([k, v]) => [k, Math.sign(v)]));
-    return Response.json({ days, h4, c1, four, sh }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    // Kaiser 20 Dec versions pack (R1 trend side, R5 ATR 14): the daily candles of the trading days (17:00 to 17:00 New York, Monday to
+    // Friday) from the same 1-minute candles: d1[day] = [open, high, low, close]; the day still running is the last
+    const d1: Record<string, [number, number, number, number]> = {};
+    for (const d of list) { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w >= 1 && w <= 5) d1[d] = [op.get(d)!, hi.get(d)!, lo.get(d)!, cl.get(d)!]; }
+    return Response.json({ days, h4, c1, four, sh, d1 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

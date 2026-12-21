@@ -92,3 +92,29 @@ export function Calendar({ days, onDay }: { days: Map<string, number>; onDay?: (
             onPointerEnter={() => setHv(d)} onFocus={() => setHv(d)} onClick={() => { setHv(d); onDay?.(d); }} aria-label={`${d}${v == null ? ", no trades" : `, ${sg0(v)}`}`}>{Number(d.slice(8))}</button>; })}</div></div>; })}</div>
   </div>;
 }
+
+// several lines over the same days (one per version), hover / tap shows every line's value at that day
+export type Series = { name: string; col: string; dash?: boolean; vals: (number | null)[] };
+// axis = the text under the chart (one tick where it changes, e.g. the year); labels = the day shown on hover
+export function MultiLines({ labels, axis, series, height = 240, label, fmt = sg0 }: { labels: string[]; axis?: string[]; series: Series[]; height?: number; label: string; fmt?: (v: number) => string }) {
+  const [ref, W] = useWidth<HTMLDivElement>();
+  const [hv, setHv] = useState<number | null>(null);
+  if (labels.length < 2) return <div ref={ref}><p className="gd-empty">{labels.length ? "One day only." : "No days in this period."}</p></div>;
+  const P = 6, B = 18, L = 46, vals = series.flatMap((s) => s.vals.filter((v): v is number => v != null)), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), sp = hi - lo || 1;
+  const X = (i: number) => L + (i / (labels.length - 1)) * (W - L - P), Y = (v: number) => P + ((hi - v) / sp) * (height - B - 2 * P);
+  const k = hv ?? labels.length - 1, every = Math.max(1, Math.ceil(labels.length / Math.max(1, Math.floor(W / 80))));
+  const ticks = [lo, lo + sp / 2, hi].map((v) => Math.round(v));
+  const pick = (e: React.PointerEvent<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left; setHv(Math.max(0, Math.min(labels.length - 1, Math.round(((x - L) / (W - L - P)) * (labels.length - 1))))); };
+  return <div ref={ref}>
+    <p className="gd-caption">{series.map((s) => <span key={s.name} className="gd-key"><i className="gd-sq" style={{ background: s.col }} />{s.name}{s.vals[k] != null ? <> <b className={tone(s.vals[k]!)}>{fmt(s.vals[k]!)}</b></> : null}</span>)}<span className="gd-key">· {labels[k]}</span></p>
+    <svg width={W} height={height} role="img" aria-label={label} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHv(null)}>
+      {ticks.map((v, i) => <g key={i}><line x1={L} x2={W - P} y1={Y(v)} y2={Y(v)} className="gd-grid" /><text x={L - 4} y={Y(v) + 4} className="gd-axis" textAnchor="end">{Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : `${Math.round(v / 1000)}k`}</text></g>)}
+      <line x1={L} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />
+      {series.map((s) => { let d = ""; s.vals.forEach((v, i) => { if (v == null) return; d += `${d ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; });
+        return <path key={s.name} d={d} fill="none" stroke={s.col} strokeWidth={2} strokeDasharray={s.dash ? "5 4" : undefined} />; })}
+      <line x1={X(k)} x2={X(k)} y1={P} y2={height - B} className="gd-cross" />
+      {axis ? axis.map((l, i) => (i === 0 || l !== axis[i - 1] ? <text key={i} x={X(i)} y={height - 4} className="gd-axis" textAnchor="start">{l}</text> : null))
+        : labels.map((l, i) => (i % every === 0 ? <text key={i} x={X(i)} y={height - 4} className="gd-axis" textAnchor={i === 0 ? "start" : "middle"}>{l}</text> : null))}
+    </svg>
+  </div>;
+}

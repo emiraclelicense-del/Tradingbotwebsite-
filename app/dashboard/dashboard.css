@@ -450,3 +450,14 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:420px){.gd-opn{gap:4px}.gd-opn-l{font-size:12px}.gd-opn b{font-size:13px}.gd-opn-dot{width:7px;height:7px}.gd-strip4 .gd-sbox{padding:12px 10px}}
 @media (max-width:360px){.gd-strip4 .gd-sv{font-size:21px}.gd-strip4 .gd-sn{font-size:11.5px}}
 @media (max-width:360px){.gd-strip4 .gd-sn{white-space:normal}.gd-opn{flex-wrap:wrap;row-gap:0}}
+
+/* Kaiser 21 Dec, Today fixes: the chart buttons wrap (no sideways swiping); titles 20 px on phones; the Lots open labels on one
+   line; the gold chart's full screen and its price-axis handle */
+.gd .gd-chips{flex-wrap:wrap;overflow-x:visible}
+@media (max-width:640px){.gd .gd-card.gd-big .gd-card-h h3,.gd .gd-card .gd-card-h h3,.gd .gd-ttl-row h3{font-size:20px}}
+.gd .gd-hbar{grid-template-columns:112px 1fr 52px 28px}.gd .gd-hbar>span:first-child{white-space:nowrap}
+@media (max-width:640px){.gd .gd-hbar{grid-template-columns:104px 1fr 46px 24px}}
+.gd-axis-grab{position:absolute;right:0;cursor:ns-resize;touch-action:none;z-index:2}
+.gd-chart-fs{position:fixed;inset:0;z-index:1000;background:var(--gd-card);padding:12px;overflow:auto}
+.gd-chart-fs .gd-chips{margin-bottom:4px}
+.gd-fs-btn{margin-left:auto}

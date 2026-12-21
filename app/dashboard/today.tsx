@@ -1,6 +1,6 @@
 "use client";
 // Golden Dashboard, section A "Today, live" (Kaiser 18 Dec design): the first thing on the page, read again every minute.
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { COST, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
@@ -9,13 +9,17 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
-export default function Today({ f, prods, live, candles, dots, utc, d0, loading }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean }) {
+export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number) => void }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product], p = prods[f.product];
   const pts = useMemo(() => (D ? dayLine(D) : []), [D]);
   const R = useMemo(() => (D && p ? todayResults(D, p, f, pts) : null), [D, p, f, pts]);
-  if (!D || !p || !R) return <p className="gd-empty">{loading ? "Loading today's trades…" : "No data."}</p>;
+  // the one price minute of every figure below (the header shows it: "updated 18:29 PKT")
+  const pxT = !loading && D?.bk.pxT ? Date.parse(D.bk.pxT) : 0;
+  useEffect(() => { onPx?.(pxT); }, [pxT, onPx]);
+  if (loading) return <p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>;
+  if (!D || !p || !R) return <p className="gd-empty">No data.</p>;
   const bk = D.bk;
   const T = todayTiles(D), { open, stops, tgt, rowStops } = T;
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
@@ -142,7 +146,12 @@ function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc
   const vs = pts.map((x) => x[key]), mn = Math.min(...vs), mx = Math.max(...vs), lo = Math.min(0, mn), hi = Math.max(0, mx), sp = hi - lo || 1;
   const X = (n: number) => L + (n / (pts.length - 1)) * (W - L - R), Y = (v: number) => T + (1 - (v - lo) / sp) * (H - T - B);
   const k = hv ?? pts.length - 1, pt = pts[k], nT = ph ? 4 : 7, iLo = vs.indexOf(mn), iHi = vs.indexOf(mx), y0 = Y(0);
-  const d = pts.map((x, n) => `${n ? "L" : "M"}${X(n).toFixed(1)},${Y(x[key]).toFixed(1)}`).join(" ");
+  // Kaiser 21 Dec (item 6): two colours only, green above zero and red below; a stretch flat at zero is grey #8A9692 (it is in
+  // neither coloured path, so the two never overlap there)
+  const at0 = (v: number) => Math.abs(v) < 0.5, P = (n: number) => `${X(n).toFixed(1)},${Y(pts[n][key]).toFixed(1)}`;
+  let d = "", dz = "", pen = -1;
+  for (let n = 1; n < pts.length; n++) { const flat = at0(pts[n - 1][key]) && at0(pts[n][key]);
+    if (flat) dz += `M${P(n - 1)} L${P(n)} `; else { d += pen === n - 1 ? `L${P(n)} ` : `M${P(n - 1)} L${P(n)} `; pen = n; } }
   const ticks = niceTicks(lo, hi);
   const anchor = (i: number) => (i > pts.length * 0.75 ? "end" : i < pts.length * 0.25 ? "start" : "middle");
   return <div ref={ref}>
@@ -151,11 +160,12 @@ function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc
       : <> · buy {pt.buyN} <b className={tone(Math.round(pt.buy))}>{money(pt.buy)}</b> · sell {pt.sellN} <b className={tone(Math.round(pt.sell))}>{money(pt.sell)}</b></>}</p>
     <svg width={W} height={H} className="gd-dayc" role="img" aria-label={`${key === "open" ? "Open profit" : "The whole day"} minute by minute: high ${sg0(mx)} at ${hm(pts[iHi].t)}, low ${sg0(mn)} at ${hm(pts[iLo].t)}`}
       onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHv(Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - b.left - L) / (W - L - R)) * (pts.length - 1))))); }} onPointerLeave={() => setHv(null)}>
-      <defs><clipPath id={cid}><rect x={0} y={y0} width={W} height={H} /></clipPath></defs>
+      <defs><clipPath id={cid}><rect x={0} y={y0} width={W} height={H} /></clipPath><clipPath id={`${cid}a`}><rect x={0} y={0} width={W} height={y0} /></clipPath></defs>
       {ticks.map((v) => <text key={v} x={L - 6} y={Y(v) + 4} textAnchor="end" fontSize={fs} className="gd-axis">{v === 0 ? "0" : kfmt(v)}</text>)}
       <line x1={L} x2={W - R} y1={y0} y2={y0} className="gd-zero-d" />
-      <path d={d} fill="none" className="gd-pl-pos" strokeWidth={2} />
+      <path d={d} fill="none" className="gd-pl-pos" strokeWidth={2} clipPath={`url(#${cid}a)`} />
       <path d={d} fill="none" className="gd-pl-neg" strokeWidth={2} clipPath={`url(#${cid})`} />
+      {dz && <path d={dz} fill="none" stroke="#8A9692" strokeWidth={2} />}
       {Array.from({ length: nT }, (_, j) => { const n = Math.round((j / (nT - 1)) * (pts.length - 1));
         return <text key={j} x={X(n)} y={H - 4} fontSize={fs} className="gd-axis" textAnchor={j === 0 ? "start" : j === nT - 1 ? "end" : "middle"}>{hm(pts[n].t)}</text>; })}
       {mx > 0 && <><circle cx={X(iHi)} cy={Y(mx)} r={4} className="gd-f-pos" />

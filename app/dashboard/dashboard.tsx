@@ -76,23 +76,28 @@ export default function GoldenDashboard() {
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
   const [candles, setCandles] = useState<Candle[]>([]);
   const [readAt, setReadAt] = useState(0);
+  // Kaiser 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
+  // price; Today waits for it, so every figure of the page is at one price minute ("wait" -> "ok", or "fail": read again in 15 s)
+  const [cState, setCState] = useState<"wait" | "ok" | "fail">("wait");
+  const [pxMin, setPxMin] = useState(0);   // the price minute of Today's figures (open time of the last 1-minute candle used)
   useEffect(() => {
-    let alive = true, last = "";
-    const read = async () => {
+    let alive = true, last = "", retry: ReturnType<typeof setTimeout> | undefined;
+    const fail = () => { if (!alive) return; setCState((x) => (x === "ok" ? x : "fail")); clearTimeout(retry); retry = setTimeout(() => { void read(); }, 15000); };
+    const read = async () => { try {
       const from = last || new Date(Date.now() - CANDLE_DAYS * 86400000).toISOString(), out: Candle[] = [];
       for (let k = 0; k < 8; k++) {
         const { data: rows, error } = await supabase.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
-        if (error || !rows) return;
+        if (error || !rows) { fail(); return; }
         for (const x of rows as { t: string; o: number; h: number; l: number; c: number }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c) });
         if (rows.length < 1000) break;
       }
       if (!alive) return;
       if (out.length) last = new Date(out[out.length - 1].m * 60000).toISOString();
       setCandles((cur) => { if (!cur.length) return out; const m0 = out[0]?.m ?? Infinity; return [...cur.filter((c) => c.m < m0), ...out].filter((c) => c.m >= Math.floor((Date.now() - CANDLE_DAYS * 86400000) / 60000)); });
-      setReadAt(Date.now());
-    };
-    read(); const id = setInterval(() => { if (document.visibilityState === "visible") read(); }, 60000);
-    return () => { alive = false; clearInterval(id); };
+      setReadAt(Date.now()); setCState("ok");
+    } catch { fail(); } };
+    void read(); const id = setInterval(() => { if (document.visibilityState === "visible") void read(); }, 60000);
+    return () => { alive = false; clearInterval(id); clearTimeout(retry); };
   }, []);
 
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
@@ -179,7 +184,8 @@ export default function GoldenDashboard() {
       <p className="gd-tags">
         <span>{f.oneLot ? "1 lot" : "lot used"}</span><span>{EXITS.find((e) => e[0] === f.exit)![1]}</span><span>{f.cost ? "after cost" : "before cost"}</span>
         <button type="button" className="gd-tag-btn" onClick={() => setUtc(!utc)} aria-pressed={utc} title="Times in PKT (UTC + 5); click to show UTC beside them">{utc ? "PKT + UTC" : "PKT"}</button>
-        <span>{readAt ? `updated ${hmP(readAt)} PKT${utc ? ` · ${hmU(readAt)} UTC` : ""}` : "loading…"}</span>
+        {(() => { const t = Math.max(pxMin, candles.length ? candles[candles.length - 1].m * 60000 : 0);   // the price minute, as Today's figures
+          return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
       </p>
       {!present && <>
         <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
@@ -211,7 +217,7 @@ export default function GoldenDashboard() {
           {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
+            : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />
             : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />

@@ -4,7 +4,6 @@ import { useId, useMemo, useState } from "react";
 import { COST, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
-import { ColoursCard, MarksCard } from "./legend-cards";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
 import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
 
@@ -66,14 +65,12 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
     </Card>
 
     {/* 7. as before: gold with our trades, lots open, open trades, today's closed trades */}
-    <Card title="Gold today with our trades" sub="every trade on the price · the marks in Chart marks and colours below">
+    <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
     </Card>
     <Card title="Lots open" sub={`by play and side · ${bk.hitN} of ${bk.n} trades past the first target`}><LotsBox bk={bk} /></Card>
     <OpenTable bk={bk} adj={D.adj} utc={utc} tier={p.tier} />
     <Card title="Today's closed trades" sub="In the order they closed; green = profit, red = loss"><ClosedBars closed={D.closed} utc={utc} /></Card>
-    <MarksCard />
-    <ColoursCard />
   </div>;
 }
 

@@ -57,6 +57,9 @@ export default function GoldenDashboard() {
   const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
   useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
 
+  // Kaiser 21 Dec (item 7): back to the top, a small round button in the bottom-right corner once the page is scrolled down
+  const [upBtn, setUpBtn] = useState(false);
+  useEffect(() => { const h = () => setUpBtn(window.scrollY > 900); h(); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h); }, []);
   // the Golden data (the server's copy; read again when the TradingView rows change, checked every minute)
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   const [loading, setLoading] = useState(true);
@@ -240,6 +243,7 @@ export default function GoldenDashboard() {
         <dt>Luck test</dt><dd>Used only in Combinations: how far a group earns above the other trades of the same days, counted by day, against a bar that rises with the number of groups scored.</dd>
       </dl></details>}
     </div>
+    {upBtn && !present && <button type="button" className="gd-totop" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Back to the top" title="Back to the top">↑</button>}
     <footer className="gd-foot"><img src={theme === "light" ? "/brand/alexior_logo_on_light.png" : "/brand/alexior_logo_on_dark.png"} alt="Alexior, powered by eMiracleX" width={150} height={58} /></footer>
   </main>;
 }

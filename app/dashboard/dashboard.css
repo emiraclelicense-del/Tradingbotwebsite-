@@ -461,3 +461,4 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-chart-fs{position:fixed;inset:0;z-index:1000;background:var(--gd-card);padding:12px;overflow:auto}
 .gd-chart-fs .gd-chips{margin-bottom:4px}
 .gd-fs-btn{margin-left:auto}
+.gd-totop{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:900;width:44px;height:44px;border-radius:50%;border:1px solid var(--gd-border);background:var(--gd-card);color:var(--gd-text);font-size:20px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}

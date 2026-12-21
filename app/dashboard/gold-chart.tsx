@@ -7,6 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PKT } from "../golden-demos/engine";
 import { PLAY_COL, SHORT } from "./model";
+// the trade markers: the side (Kaiser's user, 21 Dec): buy green, sell red; the play is in the tooltip
+const MARK_BUY = "#1e9e5a", MARK_SELL = "#e5484d";
 import { useWidth } from "./ui";
 
 export type Candle = { m: number; o: number; h: number; l: number; c: number };   // m = UTC minute (ms / 60000)
@@ -133,13 +135,13 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
         {segs.map((s, k) => { const base = s.dot.split("→").pop() ?? "", w = s.x2 - s.x1;
           return <g key={k}><rect x={s.x1} y={stripY} width={Math.max(0, w - 1)} height={S - 3} fill={DOT_FILL[base] ?? "var(--gd-dot-range)"} rx="2" />{s.dot.includes("→") && <rect x={s.x1} y={stripY} width={Math.max(0, w - 1)} height={S - 3} fill="url(#gd-hatch)" rx="2" />}
             {w > s.dot.length * 6.3 + 6 && <text x={s.x1 + 4} y={stripY + 11} className="gd-strip-t">{s.dot}</text>}<title>{`${hmP(s.e)}-${hmP(s.e + 3600000)} PKT · dot ${s.dot || "not known"}`}</title></g>; })}
-        {bundles.map((b) => { const m = b.ms[0], x = X(b.i), y = Y(b.y), col = PLAY_COL[m.play], isSel = b.ms.some((q) => q.id === sel);
+        {bundles.map((b) => { const m = b.ms[0], x = X(b.i), y = Y(b.y), col = m.dir === 1 ? MARK_BUY : MARK_SELL, isSel = b.ms.some((q) => q.id === sel);
           const ids = b.ms.map((q) => q.id);
           const act = () => { if (drag.current?.moved) return; setSel(isSel ? null : m.id); };
           return <g key={`${b.i}|${m.id}`} className="gd-mark" onPointerEnter={() => setHov({ x, y, ids })} onPointerLeave={() => setHov(null)} onClick={act}>
             <circle cx={x} cy={y} r={14} fill="transparent" />
             {m.open ? <polygon points={m.dir === 1 ? `${x},${y - 7} ${x - 7},${y + 6} ${x + 7},${y + 6}` : `${x},${y + 7} ${x - 7},${y - 6} ${x + 7},${y - 6}`} fill={col} stroke="var(--gd-card)" strokeWidth="2" />
-              : <circle cx={x} cy={y} r={5.5} fill={col} stroke={m.won ? "#ffffff" : "#e5484d"} strokeWidth="2" />}
+              : <circle cx={x} cy={y} r={5.5} fill={col} stroke={m.won ? "#ffffff" : "var(--gd-text)"} strokeWidth="2" />}
             {isSel && <circle cx={x} cy={y} r={11} fill="none" stroke="var(--gd-text)" strokeWidth="1.5" />}
             {b.ms.length > 1 && <text x={x + 9} y={y - 7} className="gd-count">{b.ms.length}</text>}
           </g>; })}

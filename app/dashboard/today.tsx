@@ -19,13 +19,15 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
   const p = prods[f.product]!;
 
   return <div className="gd-sec">
-    <div className="gd-tiles gd-tiles-4">
+    <div className="gd-tiles gd-tiles-5 gd-tiles-live">
       <Tile label="Closed today" value={<span className={tone(T.closed)}>{sg0(T.closed)}</span>} note={<ClosedLine T={T} />}
         tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost), by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %), each after its own share of the $17 cost`} />
       <Tile label="Open now" value={<span className={tone(open)}>{bk.n ? sg0(open) : "—"}</span>} note={`${bk.n} open · ${lots(bk.lots.t)} lots still open`} tip={bk.pxT ? `only the part still running, after the cost of its own lots; at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : "no price yet"} />
       <Tile label="If closed now" value={<span className={tone(T.closed + open)}>{sg0(T.closed + open)}</span>} note="closed today + open now" />
-      <Tile label="At the stops" value={<span className={tone(stops)}>{bk.n ? usd0(stops) : "—"}</span>} note={bk.m5n ? "at least; can be more" : "if every open trade hits its stop"}
-        tip={`The part still running if every open trade hits its stop (the parts already closed are in Closed today). ${bk.m5n} of the open trades have a stop that acts on an M5 close (Bounce / Break M1-M6, Rebound / Reclaim M1-M6 at $10), so they can end beyond it: at least ${usd0(stops)}. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
+      <Tile label="At the stops" value={<span className={tone(stops)}>{bk.n ? usd0(stops) : "—"}</span>} note={bk.n ? `day then ${sg0(T.closed + stops)}${bk.m5n ? " · at least; can be more" : ""}` : "no open trade"}
+        tip={`The part still running if every open trade hits its stop (the parts already closed are in Closed today). ${bk.m5n} of the open trades have a stop that acts on an M5 close (Bounce / Break M1-M6, Rebound / Reclaim M1-M6 at $10), so they can end beyond it: at least ${usd0(stops)}. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""} Day then = Closed today + At the stops.`} />
+      <Tile label="At the first targets" value={<span className={tone(tgt)}>{bk.n ? sg0(tgt) : "—"}</span>} note={bk.n ? `day then ${sg0(T.closed + tgt)}` : "no open trade"}
+        tip={`The part still running if every open trade reaches its first target (a trade already past it at the price now), after the cost of its own lots: the right end of "From the stops to the first targets".${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""} Day then = Closed today + At the first targets.`} />
     </div>
 
     <div className="gd-cards-3">
@@ -33,7 +35,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
         const b = d.bk, t = todayTiles(d), o = t.open, parts = new Map<string, number>();
         for (const t of d.closed) { const x = t.tier === "Grid" || !t.tier ? "Grid" : t.tier === "Test" ? "tests" : "signals"; parts.set(x, (parts.get(x) ?? 0) + 1); }
         return <Card key={k} cls={k === f.product ? "gd-on" : ""} title={name} sub={q.note}>
-          <dl className="gd-dl"><dt>Open now</dt><dd>{b.n} trades · {lots(b.lots.t)} lots · <b className={tone(o)}>{b.n ? sg0(o) : "$0"}</b></dd>
+          <dl className="gd-dl"><dt>Open now</dt><dd>{b.n} trades · {lots(b.lots.t)} lots · <b className={tone(o)}>{b.n ? sg0(o) : "$0"}</b>{b.n > 0 && k !== "signals" ? <small className="gd-sub gd-dd-sub">at the stops {usd0(t.stops)} · at the first targets {sg0(t.tgt)}</small> : null}</dd>
             <dt>Closed today</dt><dd><b className={tone(t.closed)}>{sg0(t.closed)}</b><small className="gd-sub gd-dd-sub"><ClosedLine T={t} /></small></dd></dl>
           {k === "signals" && <div className="gd-mini">{b.rows.length === 0 ? <p className="gd-sub">No signal open now.</p> : b.rows.map((x) => <p key={x.r.tk ?? x.r.key}>
             <i className="gd-sq" style={{ background: PLAY_COL[x.r.play] }} />{SHORT[x.r.play]} {tfName(x.r.tf)} {x.r.side.toLowerCase()} · {q.tier.get(x.r.tk ?? x.r.key)} · lot {lots(x.lot)} · sent {when(Date.parse(x.r.rl!.t0), utc)}</p>)}</div>}
@@ -41,7 +43,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
         </Card>; })}
     </div>
 
-    <Card title="Gold today with our trades" sub={<>The EMA 50 of the 5-minute chart in gold on every timeframe. Colour = the play: {SHORT.map((s, i) => <span key={s} className="gd-key"><i className="gd-sq" style={{ background: PLAY_COL[i] }} />{s}</span>)}; ▲▼ open (▼ sell, ▲ buy), ● closed (white ring won, red ring lost).</>}>
+    <Card title="Gold today with our trades" sub={<>The EMA 50 of the 5-minute chart in gold on every timeframe. Colour = the side: <span className="gd-key"><i className="gd-sq" style={{ background: "#1e9e5a" }} />buy</span><span className="gd-key"><i className="gd-sq" style={{ background: "#e5484d" }} />sell</span>; ▲▼ open (▲ buy, ▼ sell), ● closed (white ring won, dark ring lost); the play is in the tooltip.</>}>
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0)} />
     </Card>
 

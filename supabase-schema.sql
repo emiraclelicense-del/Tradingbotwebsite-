@@ -268,3 +268,25 @@ insert into public.htf_candles (symbol, tf, t, o, h, l, c, v, source, created_at
   where symbol = 'XAUUSD' and source = 'csv-upload' and t >= '2018-03-17' and t <= '2018-09-13 21:00:00+00' on conflict do nothing;
 delete from public.m1_candles m where m.source = 'csv-upload' and m.t < '2021-01-01' and m.symbol in ('EURUSD', 'XAUUSD')
   and exists (select 1 from public.htf_candles h where h.symbol = m.symbol and h.t = m.t);
+
+-- ============================================================================================================================
+-- tv_trade_changes (Kaiser 21 Dec, item 3): the change log of the frozen Golden rows. A Golden row (BGXI / GBRK / GRB / GRC) of a
+-- trading day older than the last 3 trading days keeps every value it has; when a Pine resend of the history would change a value,
+-- the sync writes the change here instead (once per key / column / new value) and leaves the row as it was.
+-- ============================================================================================================================
+create table if not exists public.tv_trade_changes (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  key text not null,
+  col text not null,
+  old_v text not null default '',
+  new_v text not null default '',
+  unique (key, col, new_v)
+);
+create index if not exists tv_trade_changes_at_idx on public.tv_trade_changes (at desc);
+alter table public.tv_trade_changes enable row level security;
+grant select on public.tv_trade_changes to anon, authenticated;
+grant select, insert, update on public.tv_trade_changes to service_role;
+grant usage, select on sequence public.tv_trade_changes_id_seq to service_role;
+drop policy if exists "Anyone can view the frozen row changes" on public.tv_trade_changes;
+create policy "Anyone can view the frozen row changes" on public.tv_trade_changes for select using (true);

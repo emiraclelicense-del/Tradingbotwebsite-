@@ -1,6 +1,7 @@
 import { fillK } from "../../golden-demos/kfill";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
+import { addDay, tradingDayOf } from "../../trading-day";
 
 // Webhook bridge -> tv_trades (TradingView History tab).
 // Reads the bridge (env TV_BRIDGE_URL = "http://<server>/<topic>", kept secret: the same topic feeds the MT5 EAs)
@@ -84,6 +85,23 @@ function closeResult(msg: string) {
   if (/WORKED/i.test(msg)) return "worked";
   return "fail";
 }
+
+// Kaiser 21 Dec (item 3, "past rows changed"): the Pine scripts send 31 days of history at every alert start, and a resend can come
+// out different (the H1 ADX warm-up depends on where the chart's history starts; on one resend 23 / 25 Nov had no 1-minute data, so
+// fills sat on the candle open). A Golden row of a trading day older than the last FREEZE_DAYS trading days is FROZEN: a value
+// already stored is never overwritten (an empty one may still be filled in), and every value a resend would have changed goes to
+// the change log (tv_trade_changes, once per key / column / new value) instead. TV_FREEZE_DAYS=0 on the server turns it off.
+const FREEZE_DAYS = Number(process.env.TV_FREEZE_DAYS ?? 3);
+const GOLDEN_KEY = /^(BGXI|GRB|GRC|GBRK)\|/;
+const FROZEN_COLS = ["closed_at", "result", "best_run", "runs", "entry", "stop_loss", "take_profit", "tp_hit", "filled", "max_move", "max_against", "trend", "market", "adx",
+  "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio", "gate_info", "virtual_info"];
+// the first trading day still open: today and the FREEZE_DAYS trading days before it (Monday to Friday) stay open
+function freezeBefore(now = Date.now()) {
+  let d = tradingDayOf(now), n = 0;
+  while (n < FREEZE_DAYS) { d = addDay(d, -1); const w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w !== 0 && w !== 6) n++; }
+  return d;
+}
+const emptyV = (v: unknown) => v == null || v === "";
 
 // a stored row and the row built now hold the same values (times compared as instants, numbers as numbers)
 function sameRow(old: Record<string, unknown> | undefined, now: Record<string, unknown>) {
@@ -278,6 +296,25 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   for (const [k, t] of firstFill) { const r = rows.get(k); if (r && !r.opened_at) rows.set(k, { ...r, opened_at: new Date(t * 1000).toISOString() }); }
   for (const [k, v] of virt) { const r = rows.get(k); if (r) rows.set(k, { ...r, virtual_info: pickV(v, r.virtual_info) }); }
   for (const [k, v] of postSl) { const r = rows.get(k); if (r) rows.set(k, { ...r, after_sl: r.after_sl ?? v.after_sl, after_sl_result: r.after_sl_result ?? v.after_sl_result }); }
+  // the freeze (item 3): a stored Golden row of a trading day before `cut` keeps every value it has; the changes go to the log
+  const changes: { key: string; col: string; old_v: string; new_v: string }[] = [];
+  if (FREEZE_DAYS > 0) {
+    const cut = freezeBefore(), txt = (v: unknown) => (emptyV(v) ? "" : String(v));
+    const nrm = (v: unknown) => { if (emptyV(v)) return null; if (typeof v === "number" || typeof v === "boolean") return String(v); const x = String(v); return /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x) && Number.isFinite(Date.parse(x)) ? String(Date.parse(x)) : x; };
+    for (const [k, old] of stored) {
+      if (!GOLDEN_KEY.test(k)) continue;
+      const t = Date.parse(String(old.opened_at || old.closed_at || ""));
+      if (!Number.isFinite(t) || tradingDayOf(t) >= cut) continue;
+      const now = rows.get(k); if (!now) continue;
+      const kept: Record<string, unknown> = { ...now };
+      for (const c of FROZEN_COLS) {
+        if (!(c in old) || emptyV(old[c])) continue;   // an empty value may be filled in
+        const nv = (now as Record<string, unknown>)[c];
+        if (nrm(nv) !== nrm(old[c])) { changes.push({ key: k, col: c, old_v: txt(old[c]), new_v: txt(nv) }); kept[c] = old[c]; }
+      }
+      rows.set(k, kept as Row);
+    }
+  }
   // a short mark of the Golden rows as they stand after this sync: a page that kept the last mark reads the data again when it
   // changes (also when the minute sync of /api/m1-feed wrote the change before the page asked)
   const at = (v: unknown) => (v ? String(Date.parse(String(v))) : "");
@@ -305,10 +342,16 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     }
     if (error) return Response.json({ error: error.message }, { status: 500 });
   }
+  // the change log of the frozen rows (never fails the sync; until the table exists in Supabase the changes are only counted)
+  let logged: number | string = 0;
+  if (changes.length) {
+    const { error } = await db.from("tv_trade_changes").upsert(changes, { onConflict: "key,col,new_v", ignoreDuplicates: true });
+    logged = error ? `not logged: ${error.message.includes("tv_trade_changes") ? "run the tv_trade_changes SQL in supabase-schema.sql" : error.message}` : changes.length;
+  }
   // the Part K readings of the new Golden rows from the site's 1-minute candles (never fails the sync)
   let k: Record<string, unknown>;
   // (the minute sync reads them only when it wrote rows; the pages and the cron still read them every time, for the retries)
   if (opt.minute && !list.length) k = { skipped: "no new rows" };
   else try { k = await fillK(db); } catch (e) { k = { error: e instanceof Error ? e.message : String(e) }; }
-  return Response.json({ ok: true, trades: list.length - skipped, sig, k, ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
+  return Response.json({ ok: true, trades: list.length - skipped, sig, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }

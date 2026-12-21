@@ -38,6 +38,9 @@ type Sec = { k: string; label: string; ready: boolean };
 const SECTIONS: Sec[] = [["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
   .map(([k, label]) => ({ k, label, ready: ["results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
+// user 21 Dec: the Day view tab is hidden, not removed (its code stays). To show it again, take "day" out of this list and
+// put back the onDay line on Results below.
+const HIDDEN_TABS = ["day"];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
@@ -200,7 +203,7 @@ export default function GoldenDashboard() {
         </div>
       </>}
     </section>
-    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
+    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.filter((s) => !HIDDEN_TABS.includes(s.k)).map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
       {(() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
@@ -209,7 +212,7 @@ export default function GoldenDashboard() {
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
-            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} />
+            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />
             : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
             : s.k === "combinations" ? <Combos f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} />

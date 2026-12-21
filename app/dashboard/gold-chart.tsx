@@ -186,23 +186,5 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
         {hovMarks.length > 6 && <div>+ {hovMarks.length - 6} more</div>}
       </div>}
     </div>
-    <Legend />
   </div>;
-}
-
-// the marks, as in Kaiser's "Chart marks and colours" (21 Dec)
-function Legend() {
-  const I = ({ children }: { children: React.ReactNode }) => <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden>{children}</svg>;
-  const items: [React.ReactNode, string][] = [
-    [<polygon key="b" points="11,1 18,13 4,13" fill={MARK_BUY} />, "Buy entry"], [<polygon key="s" points="11,13 18,1 4,1" fill={MARK_SELL} />, "Sell entry"],
-    [<circle key="p" cx="11" cy="7" r="5" fill={X_POS} />, "Closed in profit"], [<circle key="l" cx="11" cy="7" r="5" fill={X_NEG} />, "Stopped out (loss)"],
-    [<circle key="z" cx="11" cy="7" r="5" fill={X_ZERO} />, "Closed at entry (zero)"],
-    [<g key="h"><circle cx="11" cy="7" r="5" fill="#ffffff" stroke={X_POS} strokeWidth="1.5" /><path d="M11,2 A5,5 0 0 0 11,12 Z" fill={X_POS} /></g>, "Half closed at first target"],
-    [<line key="e" x1="1" x2="21" y1="7" y2="7" stroke={MARK_BUY} strokeWidth="2" strokeDasharray="4 3" />, "Entry line (side colour)"],
-    [<line key="st" x1="1" x2="21" y1="7" y2="7" stroke={X_NEG} strokeWidth="2" strokeDasharray="4 3" />, "Stop line"],
-    [<line key="t" x1="1" x2="21" y1="7" y2="7" stroke={X_POS} strokeWidth="2" strokeDasharray="4 3" />, "First target line"],
-    [<line key="m" x1="1" x2="21" y1="7" y2="7" stroke="var(--gd-ema)" strokeWidth="2" />, "EMA 50"],
-    [<line key="y" x1="1" x2="21" y1="7" y2="7" stroke="var(--gd-yest)" strokeWidth="1.5" strokeDasharray="2 3" />, "Yesterday high / low / close"],
-    [<rect key="c" x="1" y="1" width="20" height="12" rx="2" fill="var(--gd-comm)" stroke="var(--gd-border)" />, "Community hours"]];
-  return <div className="gd-legend">{items.map(([ic, t]) => <span key={t}><I>{ic}</I>{t}</span>)}</div>;
 }

@@ -33,7 +33,7 @@ import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/planner";
-import { joinCandles, tfMinutes, TFS, type Tf } from "../../m1-data/candles";
+import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
 import { HV_ACCT, HV_FAMILIES, HV_PART, HV_SW, HV_X, hvGolden, hvRecord, hvStats, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, type Signal } from "../../golden-signals/signals";
@@ -103,7 +103,7 @@ const TOOLS = [
         from: { type: "string", description: "Start, ISO time or YYYY-MM-DD (UTC)" },
         to: { type: "string", description: "End (exclusive), ISO time or YYYY-MM-DD (UTC)" },
         limit: { type: "number", description: "Max candles, default 1000, max 10000 (read in pages of 1000)" },
-        timeframe: { type: "string", description: "M1 (default), M5, M15, M30, H1, H4 or D1: the 1-minute candles joined (M5-H1 on the UTC clock; H4 in 4-hour steps from the trading day start 17:00 New York; D1 = the trading day 17:00 to 17:00 New York); n = 1-minute candles inside; at most 100,000 1-minute candles are read a call" },
+        timeframe: { type: "string", description: "M1 (default), M5, M15, M30, H1, H4 or D1: the 1-minute candles joined (M5-H1 on the UTC clock; H4 in 4-hour steps from the trading day start 17:00 New York; D1 = the trading day 17:00 to 17:00 New York); n = candles inside; at most 100,000 1-minute candles are read a call. Candles uploaded in a higher timeframe (e.g. EURUSD H1 2011-2020, XAUUSD D1 2011 to Mar 2018 and H1 Mar to Sep 2018) are returned for that timeframe and above; from = M1 or the uploaded timeframe" },
       },
     },
   },
@@ -578,8 +578,21 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     // Kaiser 18 Dec (E2): a higher timeframe = the 1-minute candles joined (the last one dropped when the read stopped inside it)
     const tf = (TFS as readonly string[]).includes(String(a.timeframe ?? "M1").toUpperCase()) ? (String(a.timeframe ?? "M1").toUpperCase() as Tf) : "M1";
     if (tf !== "M1") {
+      type R = { t: string; o: number; h: number; l: number; c: number; v: number | null };
       const want = lim(a.limit, 1000, 10000), { rows, more } = await paged(build, Math.min(want * tfMinutes(tf) + tfMinutes(tf), 100000));
-      let cs = joinCandles(rows as { t: string; o: number; h: number; l: number; c: number; v: number | null }[], tf);
+      // 21 Dec: the candles uploaded in this timeframe or a lower one (htf_candles), only up to where the 1-minute read stopped
+      const stopAt = more && rows.length ? (rows[rows.length - 1] as R).t : null;
+      const stored: { tf: Tf; rows: R[] }[] = [];
+      for (const x of STORED_TFS.filter((x) => tfMinutes(x) <= tfMinutes(tf))) {
+        const { rows: hr } = await paged(() => {
+          let q = db.from("htf_candles").select("t,o,h,l,c,v").eq("symbol", symbol).eq("tf", x);
+          if (f) q = q.gte("t", f);
+          if (stopAt) q = q.lt("t", stopAt); else if (t) q = q.lt("t", t);
+          return q.order("t", { ascending: true });
+        }, 100000);
+        if (hr.length) stored.push({ tf: x, rows: hr as R[] });
+      }
+      let cs = viewCandles(rows as R[], stored, tf).map(({ source: _s, ...x }) => x);
       if (more && cs.length) cs = cs.slice(0, -1);
       const cut = cs.length > want;
       return { symbol, timeframe: tf, count: Math.min(cs.length, want), ...note(more || cut), candles: cs.slice(0, want) };

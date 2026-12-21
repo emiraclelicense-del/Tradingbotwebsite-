@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
 import { actualsTick } from "../news-sync/actuals";
 import { syncTv } from "../tv-sync/sync";
+import { STORED_TFS, type Tf } from "../../m1-data/candles";
 
 // TradingView M1 Feed script -> m1_candles (raw 1-minute candles, M1 Data page).
 // The alert webhook posts {"src":"m1","token":"...","symbol":"XAUUSD","c":"<open unix s>,<o>,<h>,<l>,<c>,<v>;..."}
@@ -15,6 +16,7 @@ import { syncTv } from "../tv-sync/sync";
 // "yahoo" = Yahoo Finance 1-minute history (backfill_yahoo.py, 16 Dec: the cash VIX, same prices as TradingView's VIX).
 // "vix-rebuilt" = cash VIX minutes rebuilt where no real 1-minute history is free (1 Sep - about 17 Nov): the minute moves of
 // the Dukascopy VIX CFD (VIXCFD), set to the level of the real cash VIX 5-minute (from 19 Oct) or 1-hour bars (backfill_yahoo.py).
+// 21 Dec: "tf" = the timeframe of an uploaded file (M1 default; M5, M15, M30, H1, H4 or D1 go to htf_candles, never m1_candles).
 // News (Kaiser 18 Dec): each live gold candle also starts, after the answer is sent, the minute check of the News actuals
 // (the releases of the last 30 minutes still empty; nothing is read when there are none). It never changes the answer.
 
@@ -40,11 +42,17 @@ export async function POST(request: Request) {
   const symbol = typeof body.symbol === "string" && /^[A-Z0-9._!-]{1,20}$/i.test(body.symbol) ? body.symbol.toUpperCase() : null;
   if (!symbol) return Response.json({ error: "symbol is required" }, { status: 400 });
 
+  const tfIn = body.tf === undefined ? "M1" : String(body.tf).toUpperCase();
+  if (tfIn !== "M1" && !(STORED_TFS as readonly string[]).includes(tfIn)) return Response.json({ error: `tf must be M1 or one of ${STORED_TFS.join(", ")}` }, { status: 400 });
+  const htf = tfIn !== "M1" ? (tfIn as Tf) : null;
+
   // M1 Data page: take back a wrong CSV upload ({"delete":"csv-upload"}): only candles of that source are removed, never the feed
   if (body.delete !== undefined) {
     if (body.delete !== "csv-upload") return Response.json({ error: "only csv-upload candles can be deleted" }, { status: 400 });
     const db = createClient(url, key, { auth: { persistSession: false } });
-    const { error, count } = await db.from("m1_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("source", "csv-upload");
+    const { error, count } = htf
+      ? await db.from("htf_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("tf", htf).eq("source", "csv-upload")
+      : await db.from("m1_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("source", "csv-upload");
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ ok: true, deleted: count ?? 0 });
   }
@@ -53,6 +61,7 @@ export async function POST(request: Request) {
   const SOURCES = ["tv", "oanda-export", "kaiser-file", "dukascopy", "csv-upload", "yahoo", "vix-rebuilt"];
   const source = body.source === undefined ? "tv" : SOURCES.includes(String(body.source)) ? String(body.source) : null;
   if (!source) return Response.json({ error: `source must be one of ${SOURCES.join(", ")}` }, { status: 400 });
+  if (htf && source === "tv") return Response.json({ error: "the live feed is 1-minute only" }, { status: 400 });
 
   const now = Date.now();
   const rows = [];
@@ -61,14 +70,16 @@ export async function POST(request: Request) {
     const t = n(p[0]), o = n(p[1]), h = n(p[2]), l = n(p[3]), c = n(p[4]);
     // a whole minute, not in the future, prices that make a candle
     if (t === null || t % 60 !== 0 || t * 1000 > now + 120000 || o === null || h === null || l === null || c === null || h < l) continue;
-    rows.push({ symbol, t: new Date(t * 1000).toISOString(), o, h, l, c, v: n(p[5]), source });
+    rows.push({ symbol, ...(htf ? { tf: htf } : {}), t: new Date(t * 1000).toISOString(), o, h, l, c, v: n(p[5]), source });
   }
   if (!rows.length) return Response.json({ ok: true, stored: 0 });
   if (rows.length > 500) return Response.json({ error: "too many candles in one call" }, { status: 400 });
 
   const db = createClient(url, key, { auth: { persistSession: false } });
   // the live feed refreshes a candle; a back-fill only adds the minutes not stored yet
-  const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
+  const { error } = htf
+    ? await db.from("htf_candles").upsert(rows, { onConflict: "symbol,tf,t", ignoreDuplicates: true })
+    : await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
   if (error) return Response.json({ error: error.message }, { status: 500 });
   // every minute (the TradingView gold feed): news actuals; and the TradingView script rows from the bridge only where the server
   // has the CPU for it (own server: TV_SYNC_EVERY_MINUTE=1). 20 Dec: on Vercel Hobby it used up the CPU limit and the site was paused.

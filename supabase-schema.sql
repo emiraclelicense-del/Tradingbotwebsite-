@@ -234,3 +234,37 @@ drop policy if exists "Anyone can view demo guard events" on public.demo_guard_e
 create policy "Anyone can view demo guard events" on public.demo_guard_events for select using (true);
 -- the demo record of every Golden EA trade (point 5): account|play|chart|tier|lots|signal|entry|entry price|first fill|planned|stop|exit|exit price|net USD|spread|login|lot used|open
 alter table public.trade_entries add column if not exists demo_info text;
+
+-- ===== M1 Data page, higher-timeframe uploads (21 Dec 2026): an H1 / D1 CSV file goes here, never into m1_candles (that table
+-- stays 1-minute only). Run this block in the Supabase SQL Editor; safe to run again =====
+create table if not exists public.htf_candles (
+  symbol text not null,
+  tf text not null check (tf in ('M5', 'M15', 'M30', 'H1', 'H4', 'D1')),
+  t timestamptz not null,          -- candle open time (UTC)
+  o numeric not null,
+  h numeric not null,
+  l numeric not null,
+  c numeric not null,
+  v numeric,
+  source text not null default 'csv-upload',
+  created_at timestamptz not null default now(),
+  primary key (symbol, tf, t)
+);
+alter table public.htf_candles enable row level security;
+drop policy if exists "Anyone can view htf candles" on public.htf_candles;
+create policy "Anyone can view htf candles" on public.htf_candles for select using (true);
+grant select on public.htf_candles to anon, authenticated;
+grant select, insert, update, delete on public.htf_candles to service_role;
+-- the H1 / D1 files uploaded before 21 Dec were stored in m1_candles: moved here (EURUSD H1 2011-2020; XAUUSD D1 2011 to
+-- 16 Mar 2018 and H1 19 Mar to 13 Sep 2018 21:00; XAUUSD 1-minute candles start 13 Sep 2018 21:17)
+insert into public.htf_candles (symbol, tf, t, o, h, l, c, v, source, created_at)
+  select symbol, 'H1', t, o, h, l, c, v, source, created_at from public.m1_candles
+  where symbol = 'EURUSD' and source = 'csv-upload' and t < '2021-01-01' on conflict do nothing;
+insert into public.htf_candles (symbol, tf, t, o, h, l, c, v, source, created_at)
+  select symbol, 'D1', t, o, h, l, c, v, source, created_at from public.m1_candles
+  where symbol = 'XAUUSD' and source = 'csv-upload' and t < '2018-03-17' on conflict do nothing;
+insert into public.htf_candles (symbol, tf, t, o, h, l, c, v, source, created_at)
+  select symbol, 'H1', t, o, h, l, c, v, source, created_at from public.m1_candles
+  where symbol = 'XAUUSD' and source = 'csv-upload' and t >= '2018-03-17' and t <= '2018-09-13 21:00:00+00' on conflict do nothing;
+delete from public.m1_candles m where m.source = 'csv-upload' and m.t < '2021-01-01' and m.symbol in ('EURUSD', 'XAUUSD')
+  and exists (select 1 from public.htf_candles h where h.symbol = m.symbol and h.t = m.t);

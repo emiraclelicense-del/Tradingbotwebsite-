@@ -35,3 +35,20 @@ export function joinCandles<T extends C>(rows: T[], tf: Tf): (C & { n: number })
   for (const x of out) if (x.v != null) x.v = Math.round(x.v * 100) / 100;
   return out;
 }
+
+// 21 Dec: candles uploaded in a higher timeframe (an H1 or D1 CSV file) are kept in htf_candles, not in m1_candles (that table
+// stays 1-minute only, which every other page and the connector rely on). A view = the 1-minute candles joined, plus the stored
+// higher-timeframe candles of the same or a lower timeframe; where both cover the same candle the finer data wins.
+export const STORED_TFS = TFS.filter((x) => x !== "M1");
+export const tfOfGap = (minutes: number): Tf => { let best: Tf = "M1"; for (const x of TFS) if (MIN[x] <= minutes) best = x; return best; };
+export type ViewCandle = C & { n: number; from: Tf; source?: string | null };
+export function viewCandles<T extends C & { source?: string | null }>(m1: T[], stored: { tf: Tf; rows: (C & { source?: string | null })[] }[], tf: Tf): ViewCandle[] {
+  const out = new Map<string, ViewCandle>();
+  const put = (x: ViewCandle) => { const k = String(Date.parse(x.t)); if (!out.has(k)) out.set(k, x); };
+  joinCandles(m1, tf).forEach((x, i) => put({ ...x, from: "M1", source: tf === "M1" ? m1[i].source ?? null : null }));
+  for (const s of [...stored].filter((x) => MIN[x.tf] <= MIN[tf]).sort((a, b) => MIN[a.tf] - MIN[b.tf])) {
+    if (s.tf === tf) s.rows.forEach((r) => put({ t: r.t, o: Number(r.o), h: Number(r.h), l: Number(r.l), c: Number(r.c), v: r.v == null ? null : Number(r.v), n: 1, from: s.tf, source: r.source ?? null }));
+    else joinCandles(s.rows, tf).forEach((x) => put({ ...x, from: s.tf, source: null }));
+  }
+  return [...out.values()].sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+}

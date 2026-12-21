@@ -22,11 +22,20 @@ import { LIVE_START, liveVersions } from "./versions-live";
 import { loadHighNews } from "./data-time";
 import Time from "./time";
 import Conditions from "./conditions";
+import Exits from "./exits";
+import Zones from "./zones";
+import Signals from "./signals";
+import { testsProd } from "./data-signals";
 import type { ZoneTouch } from "./data-cond";
+import Risk from "./risk";
+import Combos from "./combos";
+import DayView from "./day";
+import { loadDemoRows, loadRowChanges, type RowChange } from "./data-risk";
+import type { EntryRow } from "../demo-accounts/demo";
 
 type Sec = { k: string; label: string; ready: boolean };
 const SECTIONS: Sec[] = [["today", "Live"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
-  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes", "time", "conditions", "switches"].includes(k) }));
+  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
 const PHONE: [string, string, string[]][] = [["today", "Live", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
@@ -90,6 +99,14 @@ export default function GoldenDashboard() {
   const [utc, setUtc] = useState(false);
   const [sec, setSec] = useState("today");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // the Day view (section L): the trading day shown; opened by tapping a day bar or a calendar day on Results
+  const [dayPick, setDayPick] = useState("");
+  // the demo accounts' record (section J, live demo against the script), read once when Risk opens
+  const [demo, setDemo] = useState<EntryRow[] | null | undefined>(undefined);
+  const riskOn = sec === "risk";
+  useEffect(() => { if (!riskOn || demo !== undefined) return; let alive = true; loadDemoRows(supabase).then((x) => { if (alive) setDemo(x ?? []); }); return () => { alive = false; }; }, [riskOn, demo]);
+  const [changes, setChanges] = useState<{ n: number; last: RowChange[] } | null | undefined>(undefined);
+  useEffect(() => { if (!riskOn || changes !== undefined) return; let alive = true; loadRowChanges(supabase).then((x) => { if (alive) setChanges(x); }); return () => { alive = false; }; }, [riskOn, changes]);
   // Golden Grid versions (Kaiser 20 Dec pack): the version, Live (team zones) or Back-test (engine zones, Kaiser's files) and its year
   const [ver, setVer] = useState<VersionK>("origin");
   const [src, setSrc] = useState<DataSrc>("live");
@@ -112,6 +129,9 @@ export default function GoldenDashboard() {
     return () => clearTimeout(id);
   }, [data, grid, loading]);
   const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
+  // the three signal tests (section I), worked out only when that section is open
+  const testsOn = !loading && PHONE.some((x) => x[2].includes("signals") && x[2].includes(sec));   // signals, or a page shown with it on a phone
+  const testsP = useMemo(() => (testsOn ? testsProd(data, grid) : null), [data, grid, testsOn]);
   // Golden Grid versions, live (step 3): the page computes Golden Shield / Power / Balance from Golden Origin's own closed trades
   // (every trade from 26 Oct for the switches; the page's filters pick the trades counted)
   const gridP = prods.grid;
@@ -131,7 +151,7 @@ export default function GoldenDashboard() {
   const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
   const isGrid = f.product === "grid", bt = isGrid && src === "bt";
   const productName = PRODUCTS.find((p) => p[0] === f.product)![1] + (isGrid ? ` · ${vName(ver)}` : "");
-  const phoneOf = PHONE.find((p) => p[2].includes(sec))?.[0] ?? "today";
+  const phoneOf = PHONE.find((p) => p[2].includes(sec))?.[0] ?? (sec === "day" ? "" : "today");
   const toggleTf = (v: string) => set("tf", f.tf.includes(v) ? f.tf.filter((x) => x !== v) : [...f.tf, v]);
   const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
 
@@ -181,14 +201,20 @@ export default function GoldenDashboard() {
     {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew"> NEW</small> : s.ready ? "" : <small> soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
-      {(() => { const list = SECTIONS.filter((s) => (isPhone ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));
+      {(() => { const list = SECTIONS.filter((s) => (isPhone && sec !== "day" ? PHONE.find((p) => p[0] === phoneOf)![2].includes(s.k) : s.k === sec));   // phone: the Day view opens alone
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
-          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : <small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : per.dayLabel}</small>}</h2>
+          <h2 className="gd-h2">{s.label}{s.k === "today" ? <small> · {productName} · live, read again every minute{days !== "today" ? " (Today always shows today; the period acts on the other sections)" : ""}</small> : <small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small>}</h2>
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
-            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} />
+            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} />
             : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
+            : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
+            : s.k === "combinations" ? <Combos f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} />
+            : s.k === "day" ? <DayView f={f} p={prods[f.product]} day={dayPick} setDay={setDayPick} utc={utc} data={data} />
+            : s.k === "risk" ? <Risk f={f} prods={prods} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} live={live} d0={d0} zones={zones} demo={demo} changes={changes} />
+            : s.k === "exits" ? <Exits f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} four={data.four} />
+            : s.k === "zones" ? <Zones from={per.from > 0 ? new Date(per.from).toISOString().slice(0, 10) : ""} to={Number.isFinite(per.to) ? new Date(per.to + 86400000).toISOString().slice(0, 10) : ""} label={per.dayLabel} rows={loading ? [] : grid.all} four={data.four} />
             : s.k === "conditions" ? <Conditions f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} zones={zones} />
             : s.k === "time" ? <Time f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} high={high} />
             : s.k === "timeframes" ? <Timeframes f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />

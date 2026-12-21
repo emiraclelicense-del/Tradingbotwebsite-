@@ -5,7 +5,7 @@ import { sg0, tone, useWidth } from "./ui";
 
 export type BarItem = { k: string; label: string; v: number; tip?: ReactNode; col?: string; mark?: number | null; markTip?: string };
 // one bar per item from a zero line: blue = profit, red = loss (or the item's own colour); mark = a second value drawn as a tick
-export function Bars({ items, height = 160, label, fmt = sg0, avg }: { items: BarItem[]; height?: number; label: string; fmt?: (v: number) => string; avg?: number }) {
+export function Bars({ items, height = 160, label, fmt = sg0, avg, onPick }: { items: BarItem[]; height?: number; label: string; fmt?: (v: number) => string; avg?: number; onPick?: (k: string) => void }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
   if (!items.length) return <div ref={ref}><p className="gd-empty">No trades in this period.</p></div>;
@@ -13,7 +13,7 @@ export function Bars({ items, height = 160, label, fmt = sg0, avg }: { items: Ba
   const bw = (W - 2 * P) / items.length, Y = (v: number) => P + ((hi - v) / sp) * (height - B - 2 * P), cur = hv == null ? null : items[hv];
   const every = Math.max(1, Math.ceil(items.length / Math.max(1, Math.floor(W / 64))));
   return <div ref={ref}>
-    <p className="gd-caption">{cur ? <><b>{cur.label}</b> · <b className={tone(cur.v)}>{fmt(cur.v)}</b>{cur.mark != null ? <> · {cur.markTip ?? "mark"} <b className={tone(cur.mark)}>{fmt(cur.mark)}</b></> : null}{cur.tip ? <> · {cur.tip}</> : null}</> : <>Hover or tap a bar{avg != null ? <> · average {fmt(avg)}</> : null}</>}</p>
+    <p className="gd-caption">{cur ? <><b>{cur.label}</b> · <b className={tone(cur.v)}>{fmt(cur.v)}</b>{cur.mark != null ? <> · {cur.markTip ?? "mark"} <b className={tone(cur.mark)}>{fmt(cur.mark)}</b></> : null}{cur.tip ? <> · {cur.tip}</> : null}{onPick ? <> · <button type="button" className="gd-link" onClick={() => onPick(cur.k)}>Open the day →</button></> : null}</> : <>Hover or tap a bar{avg != null ? <> · average {fmt(avg)}</> : null}</>}</p>
     <svg width={W} height={height} role="img" aria-label={label} onPointerLeave={() => setHv(null)}>
       <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />
       {avg != null && <line x1={P} x2={W - P} y1={Y(avg)} y2={Y(avg)} className="gd-avg" />}
@@ -96,20 +96,21 @@ export function Calendar({ days, onDay }: { days: Map<string, number>; onDay?: (
 // several lines over the same days (one per version), hover / tap shows every line's value at that day
 export type Series = { name: string; col: string; dash?: boolean; vals: (number | null)[] };
 // axis = the text under the chart (one tick where it changes, e.g. the year); labels = the day shown on hover
-export function MultiLines({ labels, axis, series, height = 240, label, fmt = sg0 }: { labels: string[]; axis?: string[]; series: Series[]; height?: number; label: string; fmt?: (v: number) => string }) {
+export function MultiLines({ labels, axis, series, height = 240, label, fmt = sg0, zero = true }: { labels: string[]; axis?: string[]; series: Series[]; height?: number; label: string; fmt?: (v: number) => string; zero?: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
   if (labels.length < 2) return <div ref={ref}><p className="gd-empty">{labels.length ? "One day only." : "No days in this period."}</p></div>;
-  const P = 6, B = 18, L = 46, vals = series.flatMap((s) => s.vals.filter((v): v is number => v != null)), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), sp = hi - lo || 1;
+  const P = 6, B = 18, L = 46, vals = series.flatMap((s) => s.vals.filter((v): v is number => v != null)), v0 = Math.min(...vals), v1 = Math.max(...vals), pad = zero ? 0 : (v1 - v0) * 0.06 || 1,
+    lo = zero ? Math.min(0, v0) : v0 - pad, hi = zero ? Math.max(0, v1) : v1 + pad, sp = hi - lo || 1;   // zero = false: the axis fits the values (prices)
   const X = (i: number) => L + (i / (labels.length - 1)) * (W - L - P), Y = (v: number) => P + ((hi - v) / sp) * (height - B - 2 * P);
   const k = hv ?? labels.length - 1, every = Math.max(1, Math.ceil(labels.length / Math.max(1, Math.floor(W / 80))));
   const ticks = [lo, lo + sp / 2, hi].map((v) => Math.round(v));
   const pick = (e: React.PointerEvent<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left; setHv(Math.max(0, Math.min(labels.length - 1, Math.round(((x - L) / (W - L - P)) * (labels.length - 1))))); };
   return <div ref={ref}>
-    <p className="gd-caption">{series.map((s) => <span key={s.name} className="gd-key"><i className="gd-sq" style={{ background: s.col }} />{s.name}{s.vals[k] != null ? <> <b className={tone(s.vals[k]!)}>{fmt(s.vals[k]!)}</b></> : null}</span>)}<span className="gd-key">· {labels[k]}</span></p>
+    <p className="gd-caption">{series.map((s) => <span key={s.name} className="gd-key"><i className="gd-sq" style={{ background: s.col }} />{s.name}{s.vals[k] != null ? <> <b className={zero ? tone(s.vals[k]!) : ""}>{fmt(s.vals[k]!)}</b></> : null}</span>)}<span className="gd-key">· {labels[k]}</span></p>
     <svg width={W} height={height} role="img" aria-label={label} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHv(null)}>
-      {ticks.map((v, i) => <g key={i}><line x1={L} x2={W - P} y1={Y(v)} y2={Y(v)} className="gd-grid" /><text x={L - 4} y={Y(v) + 4} className="gd-axis" textAnchor="end">{Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : `${Math.round(v / 1000)}k`}</text></g>)}
-      <line x1={L} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />
+      {ticks.map((v, i) => <g key={i}><line x1={L} x2={W - P} y1={Y(v)} y2={Y(v)} className="gd-grid" /><text x={L - 4} y={Y(v) + 4} className="gd-axis" textAnchor="end">{!zero ? fmt(v) : Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : `${Math.round(v / 1000)}k`}</text></g>)}
+      {zero && <line x1={L} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />}
       {series.map((s) => { let d = ""; s.vals.forEach((v, i) => { if (v == null) return; d += `${d ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; });
         return <path key={s.name} d={d} fill="none" stroke={s.col} strokeWidth={2} strokeDasharray={s.dash ? "5 4" : undefined} />; })}
       <line x1={X(k)} x2={X(k)} y1={P} y2={height - B} className="gd-cross" />

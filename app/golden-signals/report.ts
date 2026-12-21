@@ -115,6 +115,7 @@ export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
   const { signals } = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2), lots);
   const built = buildTests(rows);
   const list = (name: "Top" | "Core" | "Wide") => listOf(signals, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
-  const tests = TESTS.flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet })).filter((x): x is { r: Row; v1: number | null } => !!x.r);
+  // test = the test's name (Golden Dashboard section I: each test's own stat block)
+  const tests = TESTS.flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);
   return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: list("Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests };
 }

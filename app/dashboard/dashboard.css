@@ -291,3 +291,19 @@ body[data-theme="light"]:has(.gd){background:#eef2f1}body:has(.gd[data-gd="dark"
 .gd-dfew{border:2px dashed var(--gd-muted)}
 .gd-key-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--gd-muted);margin:10px 0 0}.gd-dkey{display:inline-block;width:16px;height:12px;border-radius:3px;margin-right:-8px;border:1px solid var(--gd-border)}
 @media (max-width:640px){.gd-dotmap{grid-template-columns:54px repeat(3,minmax(0,1fr));gap:4px}.gd-dbox b{font-size:14px}.gd-dbox small{font-size:11px}.gd-dcorner{font-size:10px}}
+/* section J: the flag lists (change watch, data health, losing runs) */
+.gd-flags{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.gd-flags li{padding:8px 10px;border:1px solid var(--gd-border);border-radius:8px;background:var(--gd-card2);line-height:1.45}
+.gd-flags li.on{border-color:#d28e05;box-shadow:inset 3px 0 0 #d28e05}
+/* section K: the folded lines, the badge, the plain sentence; section L: the day picker, the dot through the day */
+.gd-kid td{background:var(--gd-card2);font-size:13px}
+.gd-badge-past{font-size:12px;padding:2px 8px;border-radius:999px;background:#d28e05;color:#13201d;white-space:nowrap}
+.gd-lead-big{font-size:18px;font-weight:600;margin:0 0 8px}
+.gd-link{background:none;border:0;padding:0;color:#d28e05;font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
+.gd-daypick{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gd-daypick button{min-width:40px;min-height:40px;border-radius:8px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text);font-size:20px;cursor:pointer}
+.gd-daypick button:disabled{opacity:.4;cursor:default}
+.gd-daypick input{min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text)}
+.gd-dotday{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+.gd-dotday li{padding:6px 8px;border:1px solid var(--gd-border);border-radius:8px;background:var(--gd-card2)}
+.gd-chg{margin-top:10px}.gd-chg summary{cursor:pointer;color:var(--gd-muted);font-size:13px;min-height:32px}

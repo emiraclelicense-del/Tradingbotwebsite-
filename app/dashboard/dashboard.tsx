@@ -106,7 +106,8 @@ export default function GoldenDashboard() {
   // (every trade from 26 Oct for the switches; the page's filters pick the trades counted)
   const gridP = prods.grid;
   const vlive = useMemo(() => {
-    if (loading || !gridP || f.product !== "grid") return null;
+    // without the daily candles the trend side is unknown: Kaiser's file is shown until they are read
+    if (loading || !gridP || f.product !== "grid" || !data.d1 || !Object.keys(data.d1).length) return null;
     const base = { ...DEFAULT_FILTERS, exit: f.exit, which: f.which, cost: f.cost }, s0 = tradingDayStart(LIVE_START);
     const seen = new Set(closedOf(gridP, { ...f, oneLot: false }, s0, Infinity, false).map((t) => t.r.key));
     return liveVersions(closedOf(gridP, { ...base, oneLot: false }, s0, Infinity, false), closedOf(gridP, { ...base, oneLot: true }, s0, Infinity, false), data, vd?.swLive ?? [], f.cost, (t) => seen.has(t.r.key));

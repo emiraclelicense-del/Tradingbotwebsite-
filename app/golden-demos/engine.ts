@@ -406,7 +406,8 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
       readAll((c) => supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, virtual_info", c ? { count: "exact" } : undefined).like("key", "GBRK|%").order("opened_at", { ascending: true }).order("key", { ascending: true })),
       readAll((c) => supabase.from("k_readings").select("key, v", c ? { count: "exact" } : undefined).neq("v", "").order("key")).catch(() => ({ rows: [], error: true })),
       canFetch ? fetch(`${host}/api/k-readings`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
-      canFetch ? fetch(`${host}/api/day-ranges`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+      // one more try when it fails (a database statement timeout while the server is busy, 21 Dec)
+      canFetch ? (async () => { for (let k = 0; k < 2; k++) { const j = await fetch(`${host}/api/day-ranges`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (j) return j; } return null; })() : Promise.resolve(null),
     ]);
     const rows: Record<string, unknown>[] = bRes.rows;
     if (bRes.error) errors.push("Could not load the TradingView history.");

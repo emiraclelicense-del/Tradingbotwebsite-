@@ -188,6 +188,7 @@ const vJson = (s: VStat, one: VStat) => ({ total_lot_used: m2(s.total), total_1_
   weakest_full_week: s.weakestWeek ? { week_of: s.weakestWeek.wk, usd: m2(s.weakestWeek.usd) } : null, fall_day_closes: m2(s.fall) });
 async function versionsSection(section: "versions" | "switches", a: Record<string, unknown>, f: Filters, data: Awaited<ReturnType<typeof loadGolden>>, p: ReturnType<typeof productOf>) {
   if (f.product !== "grid") throw new Error("versions and switches are Golden Grid only (product golden_grid)");
+  if (!data.d1 || !Object.keys(data.d1).length) throw new Error("the daily candles could not be read just now (database busy): ask again in a minute");
   const src = pick(a.source, ["live", "backtest"] as const, "live"), year = pick(a.year, ["all", ...BT_YEARS] as const, "all");
   const files = await readVersionsFiles().catch(() => null), F = files?.data;
   const bt = F ? dailyOf(F.btDaily) : null, swBt = F ? switchesOf(F.btSwitches) : [], swFile = F ? switchesOf(F.liveSwitches) : [];

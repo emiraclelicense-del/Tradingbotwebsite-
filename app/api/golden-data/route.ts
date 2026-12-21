@@ -25,7 +25,8 @@ async function build(v: string): Promise<Snap> {
   const d = await loadGolden(createClient(url, key, { auth: { persistSession: false } }), { live: false });
   if (d.error) throw new Error(d.error);
   // about 12 MB of JSON, about 1.5 MB compressed (a function answer may not be larger than 4.5 MB)
-  const snap: Snap = { at: Date.now(), v, body: new Uint8Array(gzipSync(Buffer.from(JSON.stringify({ ...d, live: [] })))), readAt: new Date().toISOString() };
+  // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
+  const snap: Snap = { at: Date.now(), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(Buffer.from(JSON.stringify({ ...d, live: [] })))), readAt: new Date().toISOString() };
   last = snap;
   return snap;
 }

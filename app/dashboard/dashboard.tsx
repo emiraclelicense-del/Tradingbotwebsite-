@@ -38,9 +38,9 @@ type Sec = { k: string; label: string; ready: boolean };
 const SECTIONS: Sec[] = [["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
   .map(([k, label]) => ({ k, label, ready: ["results", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
-// user 21 Dec: the Day view tab is hidden, not removed (its code stays). To show it again, take "day" out of this list and
-// put back the onDay line on Results below.
-const HIDDEN_TABS = ["day"];
+// user 21 Dec: these tabs are hidden, not removed (their code stays): Day view, Signals, Risk, Combinations. The 7 left match
+// Kaiser's Today design. To show one again, take it out of this list (for Day view also put back the onDay line on Results below).
+const HIDDEN_TABS = ["day", "signals", "risk", "combinations"];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
@@ -119,7 +119,7 @@ export default function GoldenDashboard() {
   const vfile = useVersionsFile(), vd = useVersionsData(vfile);
   // a link can open a section and a period: /#results or /#results/all
   const hash0 = useRef<string | null>(null);   // read once (development runs an effect twice)
-  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (s0 === "today") setSec("results"); else if (SECTIONS.some((x) => x.k === s0)) setSec(s0);
+  useEffect(() => { if (hash0.current == null) hash0.current = window.location.hash; const [s0, d] = hash0.current.slice(1).split("/"); if (s0 === "today") setSec("results"); else if (SECTIONS.some((x) => x.k === s0) && !HIDDEN_TABS.includes(s0)) setSec(s0);
     if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
   useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "results" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
 

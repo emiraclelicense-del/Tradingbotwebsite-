@@ -14,6 +14,7 @@ const LINKS = [
   { href: "/golden-signals", label: "Golden Signals" },
   { href: "/golden-harvest", label: "Golden Harvest" },
   { href: "/m1-data", label: "M1 Data" },
+  { href: "/data-series", label: "Data Series" },
   { href: "/demo-accounts", label: "Demo Accounts" },
   { href: "/research", label: "Alexior Research" },
   { href: "/news", label: "News" },

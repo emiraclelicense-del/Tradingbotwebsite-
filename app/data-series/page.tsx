@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import SiteNav from "../site-nav";
+import { supabase } from "../supabase";
+import "./data-series.css";
+import { convert, detect, KINDS, otherDefaults, parseCSV, RULES, toCSV, type Kind, type OtherOpts, type Rule, type SeriesRow } from "./convert";
+
+// Data Series (Kaiser 21 Dec): every series that is not a price candle (yields, COT, reserves, ...) in ONE table with 6 columns:
+// series_id, as_of, available_from_utc, value, unit, source. Upload a file of any source: it is converted here in the browser
+// (its own converter per source, or "Other" with the columns picked by hand), checked, shown, then stored (/api/data-series).
+// The stored series are listed below; the connector reads the same table (data_series tool).
+
+type Listed = { series_id: string; rows: number; first_as_of: string; last_as_of: string; last_available_utc: string; unit: string; source: string; loaded_at: string };
+const BATCH = 2000, VIEW = 1000;
+const utc = (s: string) => (s ? new Date(s).toISOString().replace("T", " ").slice(0, 16) : "");
+const download = (name: string, text: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click(); URL.revokeObjectURL(a.href); };
+
+export default function DataSeriesPage() {
+  const [text, setText] = useState(""), [fname, setFname] = useState("");
+  const [kindPick, setKindPick] = useState<Kind | "">("");
+  const [oo, setOo] = useState<OtherOpts | null>(null);
+  const [token, setToken] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const [list, setList] = useState<Listed[]>([]), [listErr, setListErr] = useState(""), [tick, setTick] = useState(0);
+  const [pick, setPick] = useState(""), [rows, setRows] = useState<SeriesRow[]>([]), [loading, setLoading] = useState(false);
+
+  const table = useMemo(() => (text ? parseCSV(text) : []), [text]);
+  const head = table[0] ?? [];
+  const found: Kind | null = head.length ? detect(head) : null;
+  const kind: Kind | null = kindPick || found;
+  // a new file: the Other plan starts from its columns
+  useEffect(() => { setOo(table.length ? otherDefaults(table[0], table.slice(1)) : null); }, [table]);
+  const conv = useMemo(() => (text && kind ? convert(text, kind, kind === "other" && oo ? oo : undefined) : null), [text, kind, oo]);
+  const per = useMemo(() => {
+    const m = new Map<string, { n: number; first: SeriesRow; last: SeriesRow }>();
+    for (const r of conv?.rows ?? []) { const x = m.get(r.series_id); if (!x) m.set(r.series_id, { n: 1, first: r, last: r }); else { x.n++; x.last = r; } }
+    return [...m.entries()];
+  }, [conv]);
+  const known = new Set(list.map((x) => x.series_id));
+
+  // the stored series
+  useEffect(() => {
+    let stop = false;
+    supabase.from("data_series_list").select("*").order("series_id").then(({ data, error }) => {
+      if (stop) return;
+      if (error) { setListErr(/data_series/.test(error.message) ? "The data_series table is not created yet: run the Data series block of supabase-schema.sql in Supabase." : error.message); setList([]); return; }
+      setListErr(""); setList((data ?? []) as Listed[]);
+    });
+    return () => { stop = true; };
+  }, [tick]);
+  useEffect(() => {
+    if (!pick) { setRows([]); return; }
+    let stop = false; setLoading(true);
+    (async () => {
+      const out: SeriesRow[] = [];
+      for (let off = 0; ; off += VIEW) {
+        const { data, error } = await supabase.from("data_series").select("series_id,as_of,available_from_utc,value,unit,source").eq("series_id", pick).order("as_of", { ascending: true }).range(off, off + VIEW - 1);
+        if (error || stop) break;
+        out.push(...((data ?? []) as SeriesRow[]).map((r) => ({ ...r, value: Number(r.value), available_from_utc: new Date(r.available_from_utc).toISOString().replace(/:00\.000Z$/, "Z") })));
+        if (!data || data.length < VIEW) break;
+      }
+      if (!stop) { setRows(out); setLoading(false); }
+    })();
+    return () => { stop = true; };
+  }, [pick, tick]);
+
+  async function upload() {
+    if (!conv?.rows.length) return;
+    if (!token) { setMsg("Enter the upload key (the M1 Feed token)."); return; }
+    setBusy(true); setMsg("");
+    let stored = 0;
+    try {
+      for (let i = 0; i < conv.rows.length; i += BATCH) {
+        setMsg(`Uploading… ${i.toLocaleString()} / ${conv.rows.length.toLocaleString()}`);
+        const res = await fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, rows: conv.rows.slice(i, i + BATCH) }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+        stored += j.stored ?? 0;
+      }
+      setMsg(`Stored ${stored.toLocaleString()} rows in ${per.length} series (a row already stored for the same series_id and as_of is replaced).`);
+      setTick((n) => n + 1);
+    } catch (e) { setMsg(`Stopped after ${stored.toLocaleString()} rows: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
+  }
+  async function remove(id: string) {
+    if (!token) { setMsg("Enter the upload key (the M1 Feed token) first."); return; }
+    if (!window.confirm(`Delete every row of ${id}?`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, delete: id }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      setMsg(`${id}: ${j.deleted ?? 0} rows deleted.`); if (pick === id) setPick(""); setTick((n) => n + 1);
+    } catch (e) { setMsg(`Not deleted: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
+  }
+  const setCol = (j: number, p: Partial<OtherOpts["cols"][number]>) => setOo((o) => (o ? { ...o, cols: o.cols.map((c, k) => (k === j ? { ...c, ...p } : c)) } : o));
+  const setAll = (p: Partial<OtherOpts["cols"][number]>) => setOo((o) => (o ? { ...o, cols: o.cols.map((c) => ({ ...c, ...p })) } : o));
+
+  return <main className="dark-theme">
+    <SiteNav />
+    <section className="hero"><div className="hero-copy"><p className="eyebrow">DATA · ONE TABLE</p><h1>Data <span>Series</span></h1>
+      <p className="subhead">Every series that is not a price candle (yields such as DFII10, COT positions, China gold reserves, any other number series) in one table with the same 6 columns: series_id, as_of, available_from_utc, value, unit, source. One row = one number. as_of = the date the number is about; available_from_utc = when the world could first see it, so a back-test never sees the future. Missing days are simply not written. Each source has its own converter (picked from the file&apos;s columns); a file with other columns goes through &quot;Other&quot;, where the columns are picked by hand. Price candles stay on the M1 Data page.</p></div></section>
+
+    <section className="table-card" aria-label="Upload a file">
+      <div className="table-title"><h2>Upload a file</h2></div>
+      <div className="ds-row">
+        <label>CSV file <input type="file" accept=".csv,.txt,.tsv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; setMsg(""); setKindPick(""); if (!f) { setText(""); setFname(""); return; } setFname(f.name); f.text().then(setText); }} /></label>
+        {head.length > 0 && <span>{(table.length - 1).toLocaleString()} lines · {head.length} columns</span>}
+      </div>
+      <p className="ds-h">Source of the file · <b>{kind ? KINDS.find((x) => x[0] === kind)?.[1] : "pick a file first"}</b>{!kindPick && found ? " (found from the columns)" : ""}</p>
+      <div className="ds-kinds">{KINDS.map(([k, label]) => <button key={k} type="button" className={kind === k ? "active" : ""} aria-pressed={kind === k} onClick={() => setKindPick(k)} disabled={!head.length}>{kind === k ? "✓ " : ""}{label}</button>)}</div>
+      {kind === "other" && oo && <>
+        <p className="ds-h">Columns of the file</p>
+        <div className="ds-row">
+          <label>Date column (as_of) <select value={oo.dateCol} onChange={(e) => setOo({ ...oo, dateCol: Number(e.target.value) })}>{head.map((h, j) => <option key={j} value={j}>{h || `column ${j + 1}`}</option>)}</select></label>
+          <label>available_from_utc <select value={oo.rule} onChange={(e) => setOo({ ...oo, rule: e.target.value as Rule })}>{RULES.map(([r, l]) => <option key={r} value={r}>{l}</option>)}</select></label>
+          {oo.rule === "column" && <label>Published time column <select value={oo.pubCol} onChange={(e) => setOo({ ...oo, pubCol: Number(e.target.value) })}><option value={-1}>—</option>{head.map((h, j) => <option key={j} value={j}>{h || `column ${j + 1}`}</option>)}</select></label>}
+          <label>Source for all <input size={10} onChange={(e) => setAll({ source: e.target.value })} placeholder="e.g. FRED" /></label>
+          <label>Unit for all <input size={8} onChange={(e) => setAll({ unit: e.target.value })} placeholder="e.g. %" /></label>
+        </div>
+      </>}
+      {kind === "other" && oo && <div className="table-wrap ds-cols"><table className="entries-table">
+        <thead><tr><th>Keep</th><th>Column in the file</th><th>First value</th><th>series_id</th><th>unit</th><th>source</th></tr></thead>
+        <tbody>{head.map((h, j) => j === oo.dateCol || (oo.rule === "column" && j === oo.pubCol) ? null : <tr key={j}>
+          <td><input type="checkbox" checked={oo.cols[j]?.use ?? false} onChange={(e) => setCol(j, { use: e.target.checked })} aria-label={`Keep ${h}`} /></td>
+          <td>{h}</td><td>{table[1]?.[j] ?? ""}</td>
+          <td><input value={oo.cols[j]?.id ?? ""} size={22} onChange={(e) => setCol(j, { id: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_") })} aria-label={`series_id of ${h}`} /></td>
+          <td><input value={oo.cols[j]?.unit ?? ""} size={8} onChange={(e) => setCol(j, { unit: e.target.value })} aria-label={`unit of ${h}`} /></td>
+          <td><input value={oo.cols[j]?.source ?? ""} size={10} onChange={(e) => setCol(j, { source: e.target.value })} aria-label={`source of ${h}`} /></td>
+        </tr>)}</tbody>
+      </table></div>}
+
+      {conv && <>
+        <p className="ds-info">{fname}: {conv.rows.length.toLocaleString()} rows in {per.length} series{conv.skipped ? ` · ${conv.skipped.toLocaleString()} empty or missing values not written` : ""}{conv.notes.length ? ` · ${conv.notes.join(" · ")}` : ""}</p>
+        {conv.checks.length > 0 && <p className="ds-info ds-warn"><b>Please check:</b> {conv.checks.slice(0, 20).join(" · ")}{conv.checks.length > 20 ? ` … (${conv.checks.length - 20} more)` : ""}</p>}
+        <div className="table-wrap"><table className="entries-table">
+          <thead><tr><th>series_id</th><th>Rows</th><th>First as_of</th><th>Last as_of</th><th>Last available (UTC)</th><th>Last value</th><th>unit</th><th>source</th><th>Stored now</th></tr></thead>
+          <tbody>{per.map(([id, x]) => <tr key={id}><td>{id}</td><td>{x.n.toLocaleString()}</td><td>{x.first.as_of}</td><td>{x.last.as_of}</td><td>{utc(x.last.available_from_utc)}</td><td>{x.last.value}</td><td>{x.last.unit}</td><td>{x.last.source}</td><td>{known.has(id) ? "yes (rows of the same as_of are replaced)" : "new"}</td></tr>)}
+            {!per.length && <tr><td colSpan={9} className="empty">No rows: pick the source or the columns above.</td></tr>}</tbody>
+        </table></div>
+        <div className="ds-row">
+          <label>Upload key <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value.trim())} aria-label="Upload key" size={16} placeholder="M1 Feed token" /></label>
+          <button type="button" className="ds-go" onClick={upload} disabled={busy || !conv.rows.length}>{busy ? "Working…" : `Upload ${conv.rows.length.toLocaleString()} rows`}</button>
+          <button type="button" onClick={() => download(`${fname.replace(/\.[^.]+$/, "") || "series"}_6col.csv`, toCSV(conv.rows))} disabled={!conv.rows.length}>Download the 6 columns</button>
+        </div>
+      </>}
+      {msg && <p className="ds-info">{msg}</p>}
+    </section>
+
+    <section className="table-card" aria-label="Stored series">
+      <div className="table-title"><h2>Stored series ({list.length})</h2></div>
+      {listErr && <p className="ds-info ds-warn">{listErr}</p>}
+      <div className="table-wrap ds-list"><table className="entries-table">
+        <thead><tr><th>series_id</th><th>Rows</th><th>First as_of</th><th>Last as_of</th><th>Last available (UTC)</th><th>unit</th><th>source</th><th>Loaded (UTC)</th><th></th></tr></thead>
+        <tbody>{list.map((x) => <tr key={x.series_id} className={pick === x.series_id ? "active" : ""}>
+          <td><button type="button" className={pick === x.series_id ? "active" : ""} onClick={() => setPick(pick === x.series_id ? "" : x.series_id)}>{pick === x.series_id ? "✓ " : ""}{x.series_id}</button></td>
+          <td>{x.rows.toLocaleString()}</td><td>{x.first_as_of}</td><td>{x.last_as_of}</td><td>{utc(x.last_available_utc)}</td><td>{x.unit}</td><td>{x.source}</td><td>{utc(x.loaded_at)}</td>
+          <td><button type="button" disabled={busy} onClick={() => remove(x.series_id)} title="Needs the upload key">Delete</button></td></tr>)}
+          {!list.length && !listErr && <tr><td colSpan={9} className="empty">Nothing stored yet.</td></tr>}</tbody>
+      </table></div>
+    </section>
+
+    {pick && <section className="table-card" aria-label={`Rows of ${pick}`}>
+      <div className="table-title"><h2>{pick} · {loading ? "loading…" : `${rows.length.toLocaleString()} rows`}</h2>
+        <div className="tv-title-right"><button type="button" className="tv-export" onClick={() => download(`${pick}.csv`, toCSV(rows))} disabled={!rows.length}>Download CSV</button></div></div>
+      <div className="table-wrap"><table className="entries-table">
+        <thead><tr><th>series_id</th><th>as_of</th><th>available_from_utc</th><th>value</th><th>unit</th><th>source</th></tr></thead>
+        <tbody>{[...rows].reverse().slice(0, 500).map((r) => <tr key={r.as_of}><td>{r.series_id}</td><td>{r.as_of}</td><td>{r.available_from_utc}</td><td>{r.value}</td><td>{r.unit}</td><td>{r.source}</td></tr>)}</tbody>
+      </table></div>
+      {rows.length > 500 && <p className="ds-info">The newest 500 rows are shown; Download CSV gives all {rows.length.toLocaleString()}.</p>}
+    </section>}
+  </main>;
+}

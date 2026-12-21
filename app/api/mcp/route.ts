@@ -240,6 +240,20 @@ const TOOLS = [
     },
   },
   {
+    name: "data_series",
+    description: "Data Series page (/data-series, Kaiser 21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT gold positions, China gold reserves, ...), 6 columns: series_id, as_of (the date the number is about), available_from_utc (when the world could first see it: DFII10 the next business day 12:00 UTC; COT the Friday after the Tuesday 15:30 New York; China gold the published day, else the 7th of the next month 10:00 UTC), value, unit, source. One row = one number; missing days are not written. Without series_id: the list of series (rows, first / last as_of, unit, source). With series_id: its rows, oldest first. 'seen_at' keeps only the rows the world could see by then (no look-ahead in back-tests).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        series_id: { type: "string", description: "e.g. DFII10, COT_GOLD_MM_NET, CHINA_GOLD_TONNES; a comma list for several; omit for the list of series" },
+        from: { type: "string", description: "First as_of date (YYYY-MM-DD), included" },
+        to: { type: "string", description: "Last as_of date (YYYY-MM-DD), included" },
+        seen_at: { type: "string", description: "Only rows with available_from_utc at or before this time (UTC, ISO)" },
+        limit: { type: "number", description: "Max rows, default 2000, max 20000" },
+      },
+    },
+  },
+  {
     name: "golden_harvest",
     description: "Golden Harvest page (/golden-harvest, Kaiser 17 Dec part 2 and 18 Dec C2): the Harvest demo account's own figures - every Golden Grid trade at the base lot 0.05 (Reclaim x the zone-size lot; x1.3 aligned / x1.13 tide 4 / the 24-hour factor by its lot switches), a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1), the test trades at 0.1; lots rounded down to 0.01 and cut to 3 % of the balance at the stop; Golden Map exit after the $17 cost. Its own switches (they act on Harvest's Golden Grid trades only; signals and tests follow the Golden Signals lists). Gives the switch board, P/L at the lot plan, the three drawdowns (closed, below the best balance, equity peak to low with open trades marked each minute), worst day, losing days, the parts, volume, weeks with worst day and TOTAL, and the $50,000 account at 1.25 x with the account stop on equity ($45,000 floor and 10 % below the highest closed balance). Times UTC.",
     inputSchema: {
@@ -666,6 +680,26 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const pending = events.filter((e) => e.actual_status === "pending").length;
     return { count: events.length, ...note(more), actual_status_meaning: ACTUAL_STATUS_NOTE, ...(pending ? { pending } : {}), events };
   }
+  if (name === "data_series") {
+    const ids = typeof a.series_id === "string" ? a.series_id.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9_]{1,64}$/.test(x)) : [];
+    if (!ids.length) {
+      const { data, error } = await pub.from("data_series_list").select("*").order("series_id");
+      if (error) throw new Error(error.message.includes("data_series") ? "the data_series table is not created yet (run the Data series block of supabase-schema.sql)" : error.message);
+      return { count: data?.length ?? 0, columns: "series_id, as_of, available_from_utc, value, unit, source", series: data ?? [] };
+    }
+    const d = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v.trim()) ? v.trim().slice(0, 10) : null);
+    const df = d(a.from), dt = d(a.to), seen = iso(a.seen_at);
+    const build = () => {
+      let q = pub.from("data_series").select("series_id,as_of,available_from_utc,value,unit,source").in("series_id", ids);
+      if (df) q = q.gte("as_of", df);
+      if (dt) q = q.lte("as_of", dt);
+      if (seen) q = q.lte("available_from_utc", seen);
+      return q.order("series_id", { ascending: true }).order("as_of", { ascending: true });
+    };
+    const { rows, more } = await paged(build, lim(a.limit, 2000, 20000));
+    const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, value: Number(r.value), available_from_utc: new Date(String(r.available_from_utc)).toISOString().replace(/:00\.000Z$/, "Z") }));
+    return { count: out.length, ...note(more), ...(seen ? { seen_at: seen } : {}), rows: out };
+  }
   if (name === "golden_harvest") {
     const data = await loadGolden(pub);
     if (data.error) throw new Error(data.error);
@@ -753,7 +787,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

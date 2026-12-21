@@ -1,0 +1,49 @@
+import { createClient } from "@supabase/supabase-js";
+import { timingSafeEqual } from "node:crypto";
+
+// Data Series page (Kaiser 21 Dec) -> data_series: ONE table for every series that is not a price candle, 6 columns
+// (series_id, as_of, available_from_utc, value, unit, source). The page converts each file in the browser (app/data-series/convert.ts)
+// and posts {"token":"...","rows":[...]}; rows are upserted by (series_id, as_of), so a file uploaded twice is stored once and a
+// corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} removes one series. The token is the Upload key of the
+// M1 Data page (M1_FEED_TOKEN, else EA_LOG_TOKEN). Reading needs no key (the table is public): the page and the connector read it.
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function tokenOk(given: unknown, expected: string) {
+  if (typeof given !== "string" || !given) return false;
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+const ID = /^[A-Z0-9_]{1,64}$/, DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function POST(request: Request) {
+  const token = process.env.M1_FEED_TOKEN || process.env.EA_LOG_TOKEN, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!token || !url || !key) return Response.json({ error: "M1_FEED_TOKEN / SUPABASE_SERVICE_ROLE_KEY not set on the server" }, { status: 500 });
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(await request.text()); } catch { return Response.json({ error: "invalid JSON" }, { status: 400 }); }
+  if (!tokenOk(body.token, token)) return Response.json({ error: "bad upload key" }, { status: 401 });
+  const db = createClient(url, key, { auth: { persistSession: false } });
+
+  if (body.delete !== undefined) {
+    const id = String(body.delete).toUpperCase();
+    if (!ID.test(id)) return Response.json({ error: "delete = a series_id" }, { status: 400 });
+    const { error, count } = await db.from("data_series").delete({ count: "exact" }).eq("series_id", id);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ ok: true, deleted: count ?? 0 });
+  }
+
+  if (!Array.isArray(body.rows)) return Response.json({ error: "rows are required" }, { status: 400 });
+  if (body.rows.length > 5000) return Response.json({ error: "at most 5000 rows in one call" }, { status: 400 });
+  const rows = [], bad: string[] = [];
+  for (const [i, r0] of (body.rows as Record<string, unknown>[]).entries()) {
+    const r = r0 ?? {}, id = String(r.series_id ?? "").toUpperCase(), d = String(r.as_of ?? ""), av = Date.parse(String(r.available_from_utc ?? "")), v = Number(r.value);
+    if (!ID.test(id) || !DAY.test(d) || !Number.isFinite(av) || r.value === null || r.value === "" || !Number.isFinite(v)) { if (bad.length < 5) bad.push(`row ${i + 1}`); continue; }
+    rows.push({ series_id: id, as_of: d, available_from_utc: new Date(av).toISOString(), value: v, unit: String(r.unit ?? "").slice(0, 40), source: String(r.source ?? "").slice(0, 80), loaded_at: new Date().toISOString() });
+  }
+  if (bad.length) return Response.json({ error: `bad rows (series_id A-Z 0-9 _, as_of YYYY-MM-DD, available_from_utc a time, value a number): ${bad.join(", ")}` }, { status: 400 });
+  if (!rows.length) return Response.json({ ok: true, stored: 0 });
+  const { error } = await db.from("data_series").upsert(rows, { onConflict: "series_id,as_of" });
+  if (error) return Response.json({ error: error.message.includes("data_series") ? "the data_series table is not created yet (run the Data series block of supabase-schema.sql)" : error.message }, { status: 500 });
+  return Response.json({ ok: true, stored: rows.length });
+}

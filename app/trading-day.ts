@@ -35,7 +35,7 @@ export const tradingDayOf = (ms: number) => {
   return v;
 };
 // UTC ms of a New York wall time
-const nyWall = (day: string, h: number) => { const w = Date.parse(`${day}T00:00:00Z`) + h * 3600000; return w - nyOff(w + 5 * 3600000) * 60000; };
+export const nyWall = (day: string, h: number) => { const w = Date.parse(`${day}T00:00:00Z`) + h * 3600000; return w - nyOff(w + 5 * 3600000) * 60000; };
 // when the trading day `day` starts (17:00 New York the evening before) / ends
 export const tradingDayStart = (day: string) => nyWall(addDay(day, -1), 17);
 export const tradingDayEnd = (day: string) => tradingDayStart(addDay(day, 1));

@@ -290,3 +290,29 @@ grant select, insert, update on public.tv_trade_changes to service_role;
 grant usage, select on sequence public.tv_trade_changes_id_seq to service_role;
 drop policy if exists "Anyone can view the frozen row changes" on public.tv_trade_changes;
 create policy "Anyone can view the frozen row changes" on public.tv_trade_changes for select using (true);
+
+-- Data series (Kaiser 21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT positions,
+-- China gold reserves, ...): series_id, as_of (the date the number is about), available_from_utc (when the world could first
+-- see it), value, unit, source. One row = one number; missing days are not written. Written by /api/data-series (service role,
+-- the Data Series page upload), read by the page and the connector (data_series tool) with the publishable key.
+create table if not exists public.data_series (
+  series_id text not null,
+  as_of date not null,
+  available_from_utc timestamptz not null,
+  value numeric not null,
+  unit text not null default '',
+  source text not null default '',
+  loaded_at timestamptz not null default now(),
+  primary key (series_id, as_of)
+);
+create index if not exists data_series_avail_idx on public.data_series (series_id, available_from_utc);
+alter table public.data_series enable row level security;
+grant select on public.data_series to anon, authenticated;
+grant select, insert, update, delete on public.data_series to service_role;
+drop policy if exists "Anyone can read the data series" on public.data_series;
+create policy "Anyone can read the data series" on public.data_series for select using (true);
+create or replace view public.data_series_list with (security_invoker = true) as
+  select series_id, count(*)::int as rows, min(as_of) as first_as_of, max(as_of) as last_as_of,
+         max(available_from_utc) as last_available_utc, max(unit) as unit, max(source) as source, max(loaded_at) as loaded_at
+  from public.data_series group by series_id;
+grant select on public.data_series_list to anon, authenticated, service_role;

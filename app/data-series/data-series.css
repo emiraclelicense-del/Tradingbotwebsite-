@@ -1,0 +1,19 @@
+/* Data Series page (Kaiser 21 Dec) */
+.ds-row { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin: 14px 0; }
+.ds-row label { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: #c9d3cf; }
+.ds-row select, .ds-row input:not([type=file]):not([type=checkbox]), .ds-cols input:not([type=checkbox]) {
+  background: #0f1714; color: #e8eeeb; border: 1px solid #2c3a35; border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 0.88rem; min-width: 0; }
+.ds-row input[type=file] { color: #c9d3cf; max-width: 100%; }
+.ds-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-kinds button, .ds-row button, .ds-list button { background: #0f1714; color: #e8eeeb; border: 1px solid #2c3a35; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 0.86rem; cursor: pointer; }
+.ds-kinds button.active, .ds-list button.active { background: #7ef0c0; color: #06120d; border-color: #7ef0c0; font-weight: 700; }
+.ds-row button.ds-go { background: #7ef0c0; color: #06120d; border-color: #7ef0c0; font-weight: 700; }
+.ds-kinds button:disabled, .ds-row button:disabled, .ds-list button:disabled { opacity: 0.45; cursor: default; }
+.ds-h { font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; color: #8fa39b; margin: 18px 0 6px; }
+.ds-h b { color: #7ef0c0; text-transform: none; letter-spacing: 0; }
+.ds-info { border: 1px solid #2c3a35; background: #0f1714; color: #c9d3cf; border-radius: 10px; padding: 10px 14px; margin: 12px 0; font-size: 0.9rem; line-height: 1.5; }
+.ds-warn { border-color: #b98a2e; background: #241c0b; color: #f3d9a4; }
+.ds-cols input:not([type=checkbox]) { width: 100%; }
+.ds-cols td { vertical-align: middle; }
+.ds-list td:first-child button { font-family: inherit; text-align: left; }
+@media (max-width: 640px) { .ds-row label { flex-wrap: wrap; } .ds-row select { max-width: 100%; } }

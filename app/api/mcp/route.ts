@@ -737,7 +737,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
-  if (name === "golden_dashboard") return r2(await dashboardTool(pub, a));
+  if (name === "golden_dashboard") return r2(await dashboardTool(pub, a, db));
   if (name === "history_page") return r2(await historyTool(pub, a));
   if (name === "zones") return zonesTool(db, pub, a);
   throw new Error(`unknown tool: ${name}`);

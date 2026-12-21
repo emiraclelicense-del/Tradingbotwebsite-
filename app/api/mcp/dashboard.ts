@@ -7,13 +7,15 @@ import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf,
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
+import { loadHighNews, timeData, type Group } from "../../dashboard/data-time";
+import { conditionsData, loadZoneTouches } from "../../dashboard/data-cond";
 import { dayLine, resultsData, rowParts, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, "public", "public", any, any>;
 const SECTIONS = ["today", "results", "versions", "timeframes", "time", "conditions", "switches", "exits", "zones", "signals", "risk", "combinations", "day"] as const;
-const READY = ["today", "results", "versions", "timeframes", "switches"];
+const READY = ["today", "results", "versions", "timeframes", "time", "conditions", "switches"];
 const DAYS = ["today", "yesterday", "week", "lastweek", "7", "14", "month", "lastmonth", "all"] as const;
 
 export const DASH_TOOL = {
@@ -22,6 +24,8 @@ export const DASH_TOOL = {
     + `ready now: ${READY.join(", ")}; coming in the design's order: ${SECTIONS.filter((x) => !READY.includes(x)).join(", ")}. `
     + "today = section A, the Live tab on the page (closed today by exit time, open now at the last 1-minute close, if closed now, at the stops, the three product cards, lots open, open trades, today's closed trades, the open profit minute by minute, the dot hour by hour). "
     + "timeframes = section C for a period: the play x chart heat map (trades, total, per trade, win rate, profit factor; under 30 trades marked few), the 10 best and 10 weakest play + chart pairs by total and by per trade (30 trades or more), and the standard stat block of every chart for all plays and each play. "
+    + "time = section D for a period: profit by hour of entry (PKT, 24 hours) for all plays and each play with Kaiser's part of the day; the standard stat block by session, by part of the day, by weekday, High-news days (USD, the News page) against other days, the minutes from the entry to the nearest High release, and the Fed day / the day after / other days. "
+    + "conditions = section E for a period: the nine dots as a 3 x 3 map (came from x now: profit a trade, trades, days, total; few under 30), and the standard stat block by the market's size before the day (5-day range % of price, thirds), tide 0-4, H1 ADX band, the day's run from the 18:05 New York open in H1 ATRs (trade's direction), H1 structure with / against and hours since its turn, aligned charts 0-10, zone size (entry to stop $), the zone's touch count (zones log, from 17 Dec) and the H1 ATR band (thirds of the 60 days before). "
     + "results = section B for a period (trades by the trading day of their entry, as the Golden Grid page): the standard stat block, the tiles (a day, deepest fall with open trades minute by minute, closed drawdown, below the best balance, worst day), the plain-words leads, every day (balance and the day's lowest equity), every week with its lowest day and TOTAL, the four plays, each play by exit / side / daily trend, trades by result, buy and sell by week, trades a day. "
     + "versions = Golden Grid only, the version row (Kaiser 20 Dec pack): Golden Origin (the page as it runs), Golden Shield, Golden Power and Golden Balance side by side for a period - live (default: the page works Shield / Power / Balance out itself from Golden Origin's trades: R1 daily Supertrend 7/3 trend side, R2 trend switch, R3 S1, R4 Fed day, R5 weekly cap, R7 stand-aside, exits E1-E4) or source=backtest (Kaiser's back-test files 2021-2026, engine zones; year=2021..2026 or all): total at the lot used and at 1 lot, trades, won, win rate, losing days, worst day, weakest week, fall at the day closes, every week (live) / every year, every day (live). "
     + "switches = Golden Grid only, the Switches tab for a version (shield default, power, balance): today's switch states, what each switch did (days closed, trades skipped, net saved = minus what the skipped trades would have made) live and over the six back-test years, and the switch log of the period. "
@@ -97,7 +101,8 @@ const statJson = (s: Stat) => ({ trades: s.n, days_traded: s.days, wins: s.wins,
 const tradeJson = (t: CT) => ({ key: t.r.tk ?? t.r.key, play: SHORT[t.play], chart: tfName(t.tf), side: t.dir === 1 ? "buy" : "sell", ...(t.tier ? { tier: t.tier } : {}),
   entry_utc: utc(t.t0), exit_utc: utc(t.x), trading_day: t.day, lot: m2(t.lot), result_usd: m2(t.v), dot: t.r.h1s?.dot || null });
 
-export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
+// db = the server client (the zones log is not readable with the publishable key)
+export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db = pub) {
   const section = pick(a.section, SECTIONS, "today");
   if (!READY.includes(section)) return { page: "Golden Dashboard (/)", section, ready: false, note: `This section is not built yet; it comes in the order of Kaiser's design. Ready now: ${READY.join(", ")}.` };
   const f = filtersOf(a);
@@ -160,6 +165,34 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
       rankings: { best_10_by_total: T.rank.bestTotal.map(pj), weakest_10_by_total: T.rank.weakTotal.map(pj), best_10_by_per_trade_30_or_more: T.rank.bestPer.map(pj), weakest_10_by_per_trade_30_or_more: T.rank.weakPer.map(pj) },
       stat_blocks: Object.fromEntries([-1, 0, 1, 2, 3].map((k) => [k < 0 ? "All plays" : SHORT[k], Object.fromEntries([...tfs.map((tf) => [tfName(tf), T.grid[k + 1][T.tfs.indexOf(tf)].ts] as const).filter(([, ts]) => ts.length), ["All charts", T.grid[k + 1][last].ts] as const]
         .map(([n, ts]) => [n, statJson(statOf(ts, T.st.total, f.cost))]))])) };
+  }
+
+  // time (section D): by hour of entry, session, part of the day, weekday, news and Fed
+  if (section === "time") {
+    const dFrom = ymd(a.from), dTo = ymd(a.to);
+    const days: DayMode = dFrom || dTo ? "custom" : pick(a.days, DAYS, "all");
+    const per = periodRange(days, dFrom, dTo), T = timeData(p, f, per.from, per.to, await loadHighNews(pub));
+    const gj = (gs: Group[]) => Object.fromEntries(gs.filter((g) => g.ts.length).map((g) => [g.label, statJson(statOf(g.ts, T.st.total, f.cost))]));
+    return { ...base, section: "time (D)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}; hours in PKT (UTC + 5)`,
+      total: m2(T.st.total), trades: T.st.n,
+      by_hour_pkt: { columns: ["hour_pkt", "part_of_day", "trades", "all_plays", ...SHORT], rows: T.hours.filter((x) => x.n).map((x) => [`${String(x.h).padStart(2, "0")}:00`, PARTS.find(([, , lo, hi]) => x.h >= lo && x.h < hi)![1], x.n, m2(x.all), ...x.play.map((y) => (y.n ? m2(y.v) : null))]) },
+      by_session: gj(T.sessions), by_part_of_day: gj(T.parts), by_weekday: gj(T.weekdays),
+      news: { high_releases_in_period: T.releases, note: "High-impact USD releases from the News page; a trade is put with the release nearest to its entry", by_day: gj(T.newsDay), by_minutes_to_release: gj(T.newsMin) },
+      fed: gj(T.fed) };
+  }
+
+  // conditions (section E): the nine dots and the market cuts
+  if (section === "conditions") {
+    const dFrom = ymd(a.from), dTo = ymd(a.to);
+    const days: DayMode = dFrom || dTo ? "custom" : pick(a.days, DAYS, "all");
+    const per = periodRange(days, dFrom, dTo), C = conditionsData(p, f, per.from, per.to, data, await loadZoneTouches(db));
+    const gj = (gs: Group[]) => Object.fromEntries(gs.filter((g) => g.ts.length).map((g) => [g.label, statJson(statOf(g.ts, C.st.total, f.cost))]));
+    return { ...base, section: "conditions (E)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}`,
+      total: m2(C.st.total), trades: C.st.n, average_per_trade: m2(C.avg),
+      nine_dots: { note: "rows = where the market came from, columns = where it is now (the last H1 candle closed before the entry); the diagonal = steady. Colour rule on the page: above the average a trade = blue (brighter further above), earns but below the average = pale blue, -$100 to +$100 a trade = grey, below -$100 = red",
+        boxes: C.boxes.map((b) => ({ came_from: b.from, now: b.now, dot: b.dot, trades: b.n, days: b.days, total: m2(b.total), per_trade: m2(b.perTrade), ...(b.n && b.n < 30 ? { few_trades: true } : {}) })), trades_without_a_dot: C.noDot.length },
+      market_size_before_the_day: gj(C.marketSize), tide: gj(C.tide), h1_adx: gj(C.adx), day_run_h1_atr: gj(C.run), h1_structure: gj(C.struct), hours_since_h1_turn: gj(C.turn),
+      aligned_charts: gj(C.aligned), zone_size: gj(C.zsize), zone_touch_count: C.zonesRead ? gj(C.touch) : "the zones log could not be read", h1_atr_band: gj(C.atr) };
   }
 
   // results

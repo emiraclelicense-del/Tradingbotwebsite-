@@ -19,10 +19,14 @@ import { hmP, hmU, tfName } from "./ui";
 import { BacktestView, VersionRow, YearRow, useVersionsData, useVersionsFile } from "./versions-view";
 import { vName, type DataSrc, type VersionK } from "./versions";
 import { LIVE_START, liveVersions } from "./versions-live";
+import { loadHighNews } from "./data-time";
+import Time from "./time";
+import Conditions from "./conditions";
+import type { ZoneTouch } from "./data-cond";
 
 type Sec = { k: string; label: string; ready: boolean };
 const SECTIONS: Sec[] = [["today", "Live"], ["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
-  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes", "switches"].includes(k) }));
+  .map(([k, label]) => ({ k, label, ready: ["today", "results", "timeframes", "time", "conditions", "switches"].includes(k) }));
 // the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
 const PHONE: [string, string, string[]][] = [["today", "Live", ["today"]], ["results", "Results", ["results", "exits", "signals"]], ["conditions", "Conditions", ["timeframes", "time", "conditions", "zones"]], ["switches", "Switches", ["switches", "combinations"]], ["risk", "Risk", ["risk"]]];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
@@ -49,6 +53,12 @@ export default function GoldenDashboard() {
     load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
     return () => { alive = false; stop(); };
   }, []);
+  // the High-impact USD releases of the News page (section D), read once
+  const [high, setHigh] = useState<number[] | null>(null);
+  useEffect(() => { let alive = true; loadHighNews(supabase).then((x) => { if (alive) setHigh(x); }); return () => { alive = false; }; }, []);
+  // the zones log's touch times (section E touch count), read once from the server
+  const [zones, setZones] = useState<ZoneTouch[] | null>(null);
+  useEffect(() => { let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, []);
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
   const [candles, setCandles] = useState<Candle[]>([]);
   const [readAt, setReadAt] = useState(0);
@@ -179,6 +189,8 @@ export default function GoldenDashboard() {
             : s.k === "today" ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} />
             : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
+            : s.k === "conditions" ? <Conditions f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} zones={zones} />
+            : s.k === "time" ? <Time f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} high={high} />
             : s.k === "timeframes" ? <Timeframes f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />
             : <p className="gd-empty gd-soon">This section comes next, in the order of Kaiser&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
         </section>); })()}

@@ -120,7 +120,7 @@ export function minutePx(f: FourData | null | undefined) {
 // ---- readings at a row's entry (page side) ----
 const lastAtOrBefore = (a: [number, number][], x: number) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m][0] <= x) lo = m + 1; else hi = m; } return lo > 0 ? a[lo - 1] : null; };
 const ATR_KEYS = new WeakMap<FourData, number[]>();
-const atrAt = (f: FourData, sec: number) => {
+export const atrAt = (f: FourData, sec: number) => {
   let ks = ATR_KEYS.get(f);
   if (!ks) { ks = Object.keys(f.atr).map(Number).sort((a, b) => a - b); ATR_KEYS.set(f, ks); }
   const lim = Math.floor(sec / 3600) * 3600 - 3600;   // the last closed H1 candle (or the newest one before it, after a gap)

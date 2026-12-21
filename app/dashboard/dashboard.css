@@ -276,3 +276,18 @@ body[data-theme="light"]:has(.gd){background:#eef2f1}body:has(.gd[data-gd="dark"
 .gd-tabnew{display:block;font-size:10px;font-weight:700;color:var(--gd-pos)}
 @media (max-width:1100px){.gd-swtoday{grid-template-columns:repeat(4,1fr)}}
 @media (max-width:620px){.gd-swtoday{grid-template-columns:repeat(2,1fr)}}
+
+/* section D: the parts of the day under the hour bars; small headings inside a card */
+.gd-parts{display:flex;gap:2px;margin:2px 4px 12px;font-size:11px;color:var(--gd-text)}.gd-parts span{flex-basis:0;text-align:center;padding:3px 0;border-radius:4px;white-space:nowrap;overflow:hidden}
+.gd-h3{font-size:14px;margin:14px 0 6px;font-weight:600}.gd-h3:first-child{margin-top:2px}
+/* section E: the nine dots map */
+.gd-dotmap{display:grid;grid-template-columns:90px repeat(3,minmax(0,1fr));gap:6px;align-items:stretch}.gd-drow{display:contents}
+.gd-dhead{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--gd-text)}.gd-dcorner{font-size:11px;color:var(--gd-muted);display:flex;align-items:center}
+.gd-dbox{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:76px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card);color:var(--gd-text);cursor:pointer;padding:6px}
+.gd-dbox b{font-size:17px}.gd-dbox small{font-size:12px;opacity:.9}.gd-dbox.on{outline:2px solid var(--gd-gold-text,#d28e05);outline-offset:1px}.gd-dbox:disabled{cursor:default}
+.gd-ddiag{box-shadow:inset 0 0 0 2px var(--gd-text)}.gd-dnone{opacity:.5}
+.gd-dpale{background:rgba(51,140,237,.14)}.gd-dneg{background:rgba(226,77,77,.75);color:#fff}
+.gd-dzero{background:repeating-linear-gradient(45deg,rgba(128,128,128,.22) 0 6px,rgba(128,128,128,.08) 6px 12px)}
+.gd-dfew{border:2px dashed var(--gd-muted)}
+.gd-key-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--gd-muted);margin:10px 0 0}.gd-dkey{display:inline-block;width:16px;height:12px;border-radius:3px;margin-right:-8px;border:1px solid var(--gd-border)}
+@media (max-width:640px){.gd-dotmap{grid-template-columns:54px repeat(3,minmax(0,1fr));gap:4px}.gd-dbox b{font-size:14px}.gd-dbox small{font-size:11px}.gd-dcorner{font-size:10px}}

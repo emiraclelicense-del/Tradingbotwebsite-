@@ -2,7 +2,7 @@
 // Golden Dashboard, section A "Today, live" (Kaiser 18 Dec design): the first thing on the page, read again every minute.
 import { useMemo, useState } from "react";
 import { COST, type LiveBar, type OpenBook } from "../golden-demos/engine";
-import { rowParts, todayData, todayTiles, type Day } from "./data";
+import { dayLine, rowParts, todayData, todayTiles, type Day, type DayPt } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
 import { Card, CsvButton, Tile, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
@@ -15,7 +15,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
   const D = days[f.product];
   if (!D) return <p className="gd-empty">{loading ? "Loading today's trades…" : "No data."}</p>;
   const bk = D.bk;
-  const T = todayTiles(D), { open, stops, tgt, rowStops } = T;
+  const T = todayTiles(D), { open, stops, tgt, rowStops } = T, pts = dayLine(D);
   const p = prods[f.product]!;
 
   return <div className="gd-sec">
@@ -47,8 +47,10 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0)} />
     </Card>
 
+    <Card title="The whole day, minute by minute" sub={`${PRODUCTS.find((x) => x[0] === f.product)![1]}: closed today (the trades closed in full and the parts closed by then) + open now, at every 1-minute close from the start of the trading day; the peak and the low marked`}><DayChart pts={pts} k="whole" utc={utc} /></Card>
+
     <div className="gd-cols-2">
-      <Card title="Open profit today, minute by minute" sub={`${PRODUCTS.find((x) => x[0] === f.product)![1]}, every trade open in that minute at the 1-minute close (PKT)`}><PlLine line={bk.line} adj={D.adj} utc={utc} /></Card>
+      <Card title="Open profit today, minute by minute" sub={`${PRODUCTS.find((x) => x[0] === f.product)![1]}, the part still running in that minute at the 1-minute close; a trade leaves at its exit (Golden Map: its Golden Map exit minute, as in Closed today)`}><DayChart pts={pts} k="open" utc={utc} /></Card>
       <Card title="From the stops to the first targets" sub="The open trades now: all at their stops, now, all at their first targets">
         <RangeBar lo={stops} now={open} hi={tgt} none={bk.n === 0} />
         <LotsBox bk={bk} />
@@ -74,26 +76,29 @@ function marksOf(D: Day, p: Prod, d0: number): Mark[] {
   return out;
 }
 
-function PlLine({ line, adj, utc }: { line: OpenBook["line"]; adj: number; utc: boolean }) {
+// today minute by minute: k = "open" (the part still running) or "whole" (closed today + open), the peak and the low marked with their minute
+function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
-  // the part still running, after the cost of its own lots (the line is after the cost of the whole lots: the part closed gets
-  // its share back; cost off: the $17 a lot added back)
-  const c = COST - adj, L = line.map((x) => [x[0], x[1] + adj * (x[8] + x[9]) + c * (x[8] - x[6] + x[9] - x[7]), x[2] + adj * x[8] + c * (x[8] - x[6]), x[3] + adj * x[9] + c * (x[9] - x[7]), x[4], x[5]] as const);
-  if (L.length < 2) return <div ref={ref}><p className="gd-empty">No open trade today yet.</p></div>;
-  const H = W <= 640 ? 150 : 180, P = 6, B = 20, vs = L.map((x) => x[1]), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs), sp = hi - lo || 1;
-  const X = (k: number) => P + (k / (L.length - 1)) * (W - 2 * P), Y = (v: number) => P + (1 - (v - lo) / sp) * (H - B - 2 * P);
-  const k = hv ?? L.length - 1, pt = L[k], every = Math.max(1, Math.round(L.length / (W / 70)));
+  if (pts.length < 2) return <div ref={ref}><p className="gd-empty">{key === "open" ? "No open trade today yet." : "No trade today yet."}</p></div>;
+  const hm = (t: number) => (utc ? hmU(t) : hmP(t)), zone = utc ? " UTC" : " PKT";
+  const H = W <= 640 ? 150 : 180, P = 6, B = 20, vs = pts.map((x) => x[key]), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs), sp = hi - lo || 1;
+  const X = (n: number) => P + (n / (pts.length - 1)) * (W - 2 * P), Y = (v: number) => P + (1 - (v - lo) / sp) * (H - B - 2 * P);
+  const k = hv ?? pts.length - 1, pt = pts[k], every = Math.max(1, Math.round(pts.length / (W / 70)));
   const iLo = vs.indexOf(Math.min(...vs)), iHi = vs.indexOf(Math.max(...vs));
   return <div ref={ref}>
-    <p className="gd-caption">{when(pt[0], utc)}{utc ? "" : " PKT"} · <b className={tone(pt[1])}>{sg0(pt[1])}</b> · buy {pt[4]} <b className={tone(pt[2])}>{sg0(pt[2])}</b> · sell {pt[5]} <b className={tone(pt[3])}>{sg0(pt[3])}</b></p>
-    <svg width={W} height={H} role="img" aria-label="Open profit today, minute by minute" onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHv(Math.max(0, Math.min(L.length - 1, Math.round(((e.clientX - b.left - P) / (W - 2 * P)) * (L.length - 1))))); }} onPointerLeave={() => setHv(null)}>
+    <p className="gd-caption">{when(pt.t, utc)}{zone} · <b className={tone(pt[key])}>{sg0(pt[key])}</b>{key === "whole"
+      ? <> · closed by then <b className={tone(pt.whole - pt.open)}>{sg0(pt.whole - pt.open)}</b> · open <b className={tone(pt.open)}>{sg0(pt.open)}</b></>
+      : <> · buy {pt.buyN} <b className={tone(pt.buy)}>{sg0(pt.buy)}</b> · sell {pt.sellN} <b className={tone(pt.sell)}>{sg0(pt.sell)}</b></>}</p>
+    <svg width={W} height={H} role="img" aria-label={`${key === "open" ? "Open profit" : "The whole day"} minute by minute: high ${sg0(vs[iHi])} at ${hm(pts[iHi].t)}, low ${sg0(vs[iLo])} at ${hm(pts[iLo].t)}`}
+      onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHv(Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - b.left - P) / (W - 2 * P)) * (pts.length - 1))))); }} onPointerLeave={() => setHv(null)}>
       <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />
-      <polyline points={L.map((x, n) => `${X(n).toFixed(1)},${Y(x[1]).toFixed(1)}`).join(" ")} className="gd-line" />
-      {L.map((x, n) => (n % every === 0 && X(n) < W - 30 ? <text key={n} x={X(n)} y={H - 5} className="gd-axis" textAnchor={X(n) < 24 ? "start" : "middle"}>{hmP(x[0])}</text> : null))}
-      <text x={X(iHi)} y={Math.max(11, Y(vs[iHi]) - 5)} className="gd-axis" textAnchor={iHi > L.length * 0.8 ? "end" : "middle"}>high {sg0(vs[iHi])}</text>
-      <text x={X(iLo)} y={Math.min(H - B - 2, Y(vs[iLo]) + 13)} className="gd-axis" textAnchor={iLo > L.length * 0.8 ? "end" : "middle"}>low {sg0(vs[iLo])}</text>
-      {hv != null && <><line x1={X(k)} x2={X(k)} y1={P} y2={H - B} className="gd-cross" /><circle cx={X(k)} cy={Y(pt[1])} r={4} className="gd-dotm" /></>}
+      <polyline points={pts.map((x, n) => `${X(n).toFixed(1)},${Y(x[key]).toFixed(1)}`).join(" ")} className="gd-line" />
+      {pts.map((x, n) => (n % every === 0 && X(n) < W - 30 ? <text key={n} x={X(n)} y={H - 5} className="gd-axis" textAnchor={X(n) < 24 ? "start" : "middle"}>{hm(x.t)}</text> : null))}
+      <circle cx={X(iHi)} cy={Y(vs[iHi])} r={3} className="gd-dotm" /><circle cx={X(iLo)} cy={Y(vs[iLo])} r={3} className="gd-dotm" />
+      <text x={X(iHi)} y={Math.max(11, Y(vs[iHi]) - 6)} className="gd-axis" textAnchor={iHi > pts.length * 0.8 ? "end" : iHi < pts.length * 0.2 ? "start" : "middle"}>high {sg0(vs[iHi])} · {hm(pts[iHi].t)}</text>
+      <text x={X(iLo)} y={Math.min(H - B - 2, Y(vs[iLo]) + 14)} className="gd-axis" textAnchor={iLo > pts.length * 0.8 ? "end" : iLo < pts.length * 0.2 ? "start" : "middle"}>low {sg0(vs[iLo])} · {hm(pts[iLo].t)}</text>
+      {hv != null && <><line x1={X(k)} x2={X(k)} y1={P} y2={H - B} className="gd-cross" /><circle cx={X(k)} cy={Y(pt[key])} r={4} className="gd-dotm" /></>}
     </svg>
   </div>;
 }

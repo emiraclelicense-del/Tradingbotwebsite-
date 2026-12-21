@@ -1378,7 +1378,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // live = 1-minute candles newer than the stored ones (the page reads them every minute).
   const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
   const closeMin = (r: Row) => { const c = r.times.find(([k]) => k.startsWith("Closed"))?.[1]; const m = Date.parse(c || r.xp?.run?.t || ""); return Number.isFinite(m) ? Math.floor(m / 60000) : Infinity; };
-  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR): OpenBook => {
+  // endOf = the minute a closed trade leaves today's line (default: the script's close; the Golden Dashboard gives its Golden Map exit)
+  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = closeMin): OpenBook => {
     const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
     let pm = -1, px: number | null = null;
     if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
@@ -1419,7 +1420,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const hitOf = new Map(out.filter((b) => b.f > 0).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
       const partOf = (r: Row) => { const o = hitOf.get(r); if (o) return o; const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
         const m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN; return f && Number.isFinite(m) ? { m, f } : { m: Infinity, f: 0 }; };
-      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : closeMin(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r) }))
+      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r) }))
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;

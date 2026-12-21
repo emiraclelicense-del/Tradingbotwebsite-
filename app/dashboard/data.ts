@@ -7,14 +7,14 @@ import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, openOf, partOf, sta
 import { hmP, sg0, tfName } from "./ui-text";
 
 // ---- section A: today ----
-export type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number; d0: number };
+export type Day = { closed: CT[]; bk: OpenBook; adj: number; won: number; lost: number; usd: number; d0: number; map: boolean };
 // each product today: closed since the start of the trading day (by exit time) and the open book now, at its own lots
 // (adj = the $17 a lot added back when the cost is off: the open book is after cost)
 export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, live: LiveBar[], d0: number) {
   const out: Partial<Record<Product, Day>> = {};
   for (const [k] of PRODUCTS) { const p = prods[k]; if (!p) continue;
     const closed = closedOf(p, f, d0, Infinity), bk = openOf(p, f, live), usd = closed.reduce((a, t) => a + t.v, 0);
-    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd, d0 }; }
+    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd, d0, map: f.exit === "map" }; }
   return out;
 }
 // one open trade split in two (Kaiser 21 Dec, Live strip): the part already closed (at the first target: Golden Map exit Run /
@@ -35,6 +35,26 @@ export function todayTiles(D: Day) {
     if (!(Date.parse(b.hitT) < D.d0)) { partN++; partUsd += p; } }
   return { closed: D.usd + partUsd, fullN: D.closed.length, fullUsd: D.usd, partN, partUsd, open: bk.pl.t + back + c * gone,
     stops: bk.riskMin.t + back + shift, rowStops: bk.risk.t + back + shift, tgt: bk.tgt.t + back + shift };
+}
+
+// today minute by minute (Kaiser 21 Dec): open = the part still running at the 1-minute close, after the cost of its own lots (a trade
+// leaves at its exit minute, Golden Map exit: as in Closed today; a part closed at the first target leaves at that minute); whole =
+// closed today (the trades closed in full by that minute and the parts closed by then) + open, so the day's peak and low show
+export type DayPt = { t: number; open: number; whole: number; buy: number; sell: number; buyN: number; sellN: number };
+const partF = (r: CT["r"]) => { const u = r.mx?.used ?? "Run"; return u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0; };
+export function dayLine(D: Day): DayPt[] {
+  const c = COST - D.adj, adj = D.adj;
+  // the parts closed: [minute ms, value after its share of the cost, the trade's full close ms (Infinity while open)]
+  const parts: [number, number, number][] = [];
+  for (const t of D.closed) { const x1 = t.r.xp?.t1, e = Number(t.r.entry), fr = partF(t.r), m = x1?.hit && x1.t ? Math.floor(Date.parse(x1.t) / 60000) * 60000 : NaN;
+    if (D.map && fr && x1?.px != null && Number.isFinite(e) && Number.isFinite(m) && m >= D.d0 && m < t.x) parts.push([m, ((x1.px - e) * t.dir * 100 - c) * fr * t.lot, t.x]); }
+  for (const b of D.bk.rows) if (b.f > 0) { const m = Math.floor(Date.parse(b.hitT) / 60000) * 60000; if (!(m < D.d0)) parts.push([Number.isFinite(m) ? m : D.d0, rowParts(b, adj).part, Infinity]); }
+  const full = D.closed.map((t) => [t.x, t.v] as const);
+  return D.bk.line.map((x) => {
+    const t = x[0], buy = x[2] + adj * x[8] + c * (x[8] - x[6]), sell = x[3] + adj * x[9] + c * (x[9] - x[7]);
+    let done = 0; for (const [xm, v] of full) if (xm <= t) done += v; for (const [m, v, xm] of parts) if (m <= t && xm > t) done += v;
+    return { t, open: buy + sell, whole: done + buy + sell, buy, sell, buyN: x[4], sellN: x[5] };
+  });
 }
 
 // ---- section B: results ----

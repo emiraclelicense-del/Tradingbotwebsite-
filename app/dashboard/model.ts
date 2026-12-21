@@ -113,7 +113,8 @@ export const todayStart = (now = Date.now()) => tradingDayStart(tradingDayOf(now
 // (a Golden Signals / Harvest row is in the product already, so every row of it counts; a Golden Grid row when taken with the rules)
 export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
-  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => 1 : p.lotOf, () => true);
+  // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (Kaiser 21 Dec)
+  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => 1 : p.lotOf, () => true, (r) => Math.floor(exitMs(p, r, f.exit) / 60000));
 };
 export const sumOf = (b: BookSum) => b.t;
 export const entryNum = (r: Row) => num(r.entry);

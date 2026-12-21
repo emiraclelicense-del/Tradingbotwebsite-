@@ -7,7 +7,7 @@ import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf,
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
-import { resultsData, rowParts, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
+import { dayLine, resultsData, rowParts, timeframesData, todayData, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -132,8 +132,14 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>) {
         opened_utc: utc(Date.parse(b.r.rl!.t0)), entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), part_closed_usd: m2(rp.part), open_usd: rp.open == null ? null : m2(rp.open),
         open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null }; }),
       closed_today: D.closed.map(tradeJson),
-      open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], note: "the part still running only, after the cost of its own lots: a part closed at its first target leaves the line at that minute",
-        rows: bk.line.map((x) => { const c = COST - adj; return [utc(x[0])!.slice(11), m2(x[1] + adj * (x[8] + x[9]) + c * (x[8] - x[6] + x[9] - x[7])), m2(x[2] + adj * x[8] + c * (x[8] - x[6])), m2(x[3] + adj * x[9] + c * (x[9] - x[7])), x[4], x[5]]; }) },
+      ...(() => { const L = dayLine(D), ext = (k: "open" | "whole") => { if (!L.length) return null; let lo = L[0], hi = L[0]; for (const x of L) { if (x[k] < lo[k]) lo = x; if (x[k] > hi[k]) hi = x; } return { high: { usd: m2(hi[k]), utc: utc(hi.t)!.slice(11) }, low: { usd: m2(lo[k]), utc: utc(lo.t)!.slice(11) } }; };
+        return {
+          whole_day_by_minute: { columns: ["utc", "whole", "closed_by_then", "open"], ...ext("whole"), went_below_zero: L.some((x) => x.whole < 0),
+            note: "closed today (the trades closed in full and the parts closed by then, each after its own share of the cost) + the part still running, at every 1-minute close from the start of the trading day",
+            rows: L.map((x) => [utc(x.t)!.slice(11), m2(x.whole), m2(x.whole - x.open), m2(x.open)]) },
+          open_pl_by_minute: { columns: ["utc", "total", "buy", "sell", "buy_trades", "sell_trades"], ...ext("open"),
+            note: "the part still running only, after the cost of its own lots: a trade leaves at its exit minute (Golden Map exit: its Golden Map exit minute, as in closed_today); a part closed at its first target leaves at that minute",
+            rows: L.map((x) => [utc(x.t)!.slice(11), m2(x.open), m2(x.buy), m2(x.sell), x.buyN, x.sellN]) } }; })(),
       dot_by_hour: grid.h1Dots(d0, Date.now()).map((x) => ({ h1_closed_utc: utc(x.e), dot: x.dot || null })) };
   }
 

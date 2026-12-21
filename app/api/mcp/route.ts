@@ -241,7 +241,7 @@ const TOOLS = [
   },
   {
     name: "data_series",
-    description: "Data Series page (/data-series, Kaiser 21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT gold positions, China gold reserves, ...), 6 columns: series_id, as_of (the date the number is about), available_from_utc (when the world could first see it: DFII10 the next business day 12:00 UTC; COT the Friday after the Tuesday 15:30 New York; China gold the published day, else the 7th of the next month 10:00 UTC), value, unit, source. One row = one number; missing days are not written. Without series_id: the list of series (rows, first / last as_of, unit, source). With series_id: its rows, oldest first. 'seen_at' keeps only the rows the world could see by then (no look-ahead in back-tests).",
+    description: "Data Series page (/data-series, Kaiser 21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT gold positions, China gold reserves, ...), 6 columns: series_id, as_of (the date the number is about), available_from_utc (when the world could first see it: DFII10 the next business day 12:00 UTC; COT 15:30 New York on the CFTC release day, normally the Friday after the as_of Tuesday; China gold the published day, else the 7th of the next month 10:00 UTC), value, unit, source. One row = one number; missing days are not written. Without series_id: the list of series (rows, first / last as_of, unit, source). With series_id: its rows, oldest first. 'seen_at' keeps only the rows the world could see by then (no look-ahead in back-tests).",
     inputSchema: {
       type: "object",
       properties: {

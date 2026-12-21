@@ -17,3 +17,6 @@
 .ds-cols td { vertical-align: middle; }
 .ds-list td:first-child button { font-family: inherit; text-align: left; }
 @media (max-width: 640px) { .ds-row label { flex-wrap: wrap; } .ds-row select { max-width: 100%; } }
+.ds-dim { color: #8fa39b; font-size: 0.85rem; }
+.ds-list button.ds-del { border-color: #b4534b; color: #ffb4ab; }
+.ds-list button.ds-del:not(:disabled):hover { background: #3a1512; }

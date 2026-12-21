@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 // Data Series page (Kaiser 21 Dec) -> data_series: ONE table for every series that is not a price candle, 6 columns
 // (series_id, as_of, available_from_utc, value, unit, source). The page converts each file in the browser (app/data-series/convert.ts)
 // and posts {"token":"...","rows":[...]}; rows are upserted by (series_id, as_of), so a file uploaded twice is stored once and a
-// corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} removes one series. The token is the Upload key of the
+// corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} (or a list) removes whole series. The token is the Upload key of the
 // M1 Data page (M1_FEED_TOKEN, else EA_LOG_TOKEN). Reading needs no key (the table is public): the page and the connector read it.
 
 export const runtime = "nodejs";
@@ -25,10 +25,11 @@ export async function POST(request: Request) {
   if (!tokenOk(body.token, token)) return Response.json({ error: "bad upload key" }, { status: 401 });
   const db = createClient(url, key, { auth: { persistSession: false } });
 
+  // {"delete":"SERIES_ID"} or {"delete":["A","B",...]}: every row of those series
   if (body.delete !== undefined) {
-    const id = String(body.delete).toUpperCase();
-    if (!ID.test(id)) return Response.json({ error: "delete = a series_id" }, { status: 400 });
-    const { error, count } = await db.from("data_series").delete({ count: "exact" }).eq("series_id", id);
+    const ids = (Array.isArray(body.delete) ? body.delete : [body.delete]).map((x) => String(x).toUpperCase());
+    if (!ids.length || ids.length > 500 || !ids.every((x) => ID.test(x))) return Response.json({ error: "delete = a series_id or a list of them" }, { status: 400 });
+    const { error, count } = await db.from("data_series").delete({ count: "exact" }).in("series_id", ids);
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ ok: true, deleted: count ?? 0 });
   }

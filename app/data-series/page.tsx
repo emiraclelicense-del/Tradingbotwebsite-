@@ -22,6 +22,7 @@ export default function DataSeriesPage() {
   const [oo, setOo] = useState<OtherOpts | null>(null);
   const [token, setToken] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const [list, setList] = useState<Listed[]>([]), [listErr, setListErr] = useState(""), [tick, setTick] = useState(0);
+  const [sel, setSel] = useState<Set<string>>(new Set()), [listMsg, setListMsg] = useState("");
   const [pick, setPick] = useState(""), [rows, setRows] = useState<SeriesRow[]>([]), [loading, setLoading] = useState(false);
 
   const table = useMemo(() => (text ? parseCSV(text) : []), [text]);
@@ -81,17 +82,22 @@ export default function DataSeriesPage() {
       setTick((n) => n + 1);
     } catch (e) { setMsg(`Stopped after ${stored.toLocaleString()} rows: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
   }
-  async function remove(id: string) {
-    if (!token) { setMsg("Enter the upload key (the M1 Feed token) first."); return; }
-    if (!window.confirm(`Delete every row of ${id}?`)) return;
-    setBusy(true);
+  // delete one or more whole series (needs the upload key)
+  async function remove(ids: string[]) {
+    if (!ids.length) return;
+    if (!token) { setListMsg("Enter the upload key (the M1 Feed token) at the top of the page first."); return; }
+    if (!window.confirm(ids.length === 1 ? `Delete every row of ${ids[0]}?` : `Delete every row of these ${ids.length} series?\n\n${ids.join("\n")}`)) return;
+    setBusy(true); setListMsg("");
     try {
-      const res = await fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, delete: id }) });
+      const res = await fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, delete: ids }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
-      setMsg(`${id}: ${j.deleted ?? 0} rows deleted.`); if (pick === id) setPick(""); setTick((n) => n + 1);
-    } catch (e) { setMsg(`Not deleted: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
+      setListMsg(`${ids.length === 1 ? ids[0] : `${ids.length} series`}: ${(j.deleted ?? 0).toLocaleString()} rows deleted.`);
+      if (ids.includes(pick)) setPick(""); setSel(new Set()); setTick((n) => n + 1);
+    } catch (e) { setListMsg(`Not deleted: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
   }
+  const sources = [...new Set(list.map((x) => x.source || "—"))];
+  const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setCol = (j: number, p: Partial<OtherOpts["cols"][number]>) => setOo((o) => (o ? { ...o, cols: o.cols.map((c, k) => (k === j ? { ...c, ...p } : c)) } : o));
   const setAll = (p: Partial<OtherOpts["cols"][number]>) => setOo((o) => (o ? { ...o, cols: o.cols.map((c) => ({ ...c, ...p })) } : o));
 
@@ -102,6 +108,10 @@ export default function DataSeriesPage() {
 
     <section className="table-card" aria-label="Upload a file">
       <div className="table-title"><h2>Upload a file</h2></div>
+      <div className="ds-row">
+        <label>Upload key <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value.trim())} aria-label="Upload key" size={16} placeholder="M1 Feed token" /></label>
+        <span className="ds-dim">needed to upload and to delete</span>
+      </div>
       <div className="ds-row">
         <label>CSV file <input type="file" accept=".csv,.txt,.tsv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; setMsg(""); setKindPick(""); if (!f) { setText(""); setFname(""); return; } setFname(f.name); f.text().then(setText); }} /></label>
         {head.length > 0 && <span>{(table.length - 1).toLocaleString()} lines · {head.length} columns</span>}
@@ -138,7 +148,6 @@ export default function DataSeriesPage() {
             {!per.length && <tr><td colSpan={9} className="empty">No rows: pick the source or the columns above.</td></tr>}</tbody>
         </table></div>
         <div className="ds-row">
-          <label>Upload key <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value.trim())} aria-label="Upload key" size={16} placeholder="M1 Feed token" /></label>
           <button type="button" className="ds-go" onClick={upload} disabled={busy || !conv.rows.length}>{busy ? "Working…" : `Upload ${conv.rows.length.toLocaleString()} rows`}</button>
           <button type="button" onClick={() => download(`${fname.replace(/\.[^.]+$/, "") || "series"}_6col.csv`, toCSV(conv.rows))} disabled={!conv.rows.length}>Download the 6 columns</button>
         </div>
@@ -149,13 +158,21 @@ export default function DataSeriesPage() {
     <section className="table-card" aria-label="Stored series">
       <div className="table-title"><h2>Stored series ({list.length})</h2></div>
       {listErr && <p className="ds-info ds-warn">{listErr}</p>}
+      {list.length > 0 && <div className="ds-row ds-list">
+        <span className="ds-dim">Select:</span>
+        <button type="button" onClick={() => setSel(new Set(sel.size === list.length ? [] : list.map((x) => x.series_id)))}>{sel.size === list.length ? "None" : `All (${list.length})`}</button>
+        {sources.map((src) => { const ids = list.filter((x) => (x.source || "—") === src).map((x) => x.series_id); return <button key={src} type="button" onClick={() => setSel(new Set(ids))}>{src} ({ids.length})</button>; })}
+        <button type="button" className="ds-del" disabled={busy || !sel.size} onClick={() => remove([...sel])}>Delete selected ({sel.size})</button>
+      </div>}
+      {listMsg && <p className="ds-info">{listMsg}</p>}
       <div className="table-wrap ds-list"><table className="entries-table">
-        <thead><tr><th>series_id</th><th>Rows</th><th>First as_of</th><th>Last as_of</th><th>Last available (UTC)</th><th>unit</th><th>source</th><th>Loaded (UTC)</th><th></th></tr></thead>
+        <thead><tr><th></th><th>series_id</th><th>Rows</th><th>First as_of</th><th>Last as_of</th><th>Last available (UTC)</th><th>unit</th><th>source</th><th>Loaded (UTC)</th><th></th></tr></thead>
         <tbody>{list.map((x) => <tr key={x.series_id} className={pick === x.series_id ? "active" : ""}>
+          <td><input type="checkbox" checked={sel.has(x.series_id)} onChange={() => toggle(x.series_id)} aria-label={`Select ${x.series_id}`} /></td>
           <td><button type="button" className={pick === x.series_id ? "active" : ""} onClick={() => setPick(pick === x.series_id ? "" : x.series_id)}>{pick === x.series_id ? "✓ " : ""}{x.series_id}</button></td>
           <td>{x.rows.toLocaleString()}</td><td>{x.first_as_of}</td><td>{x.last_as_of}</td><td>{utc(x.last_available_utc)}</td><td>{x.unit}</td><td>{x.source}</td><td>{utc(x.loaded_at)}</td>
-          <td><button type="button" disabled={busy} onClick={() => remove(x.series_id)} title="Needs the upload key">Delete</button></td></tr>)}
-          {!list.length && !listErr && <tr><td colSpan={9} className="empty">Nothing stored yet.</td></tr>}</tbody>
+          <td><button type="button" disabled={busy} onClick={() => remove([x.series_id])} title="Needs the upload key">Delete</button></td></tr>)}
+          {!list.length && !listErr && <tr><td colSpan={10} className="empty">Nothing stored yet.</td></tr>}</tbody>
       </table></div>
     </section>
 

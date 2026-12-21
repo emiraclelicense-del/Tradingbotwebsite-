@@ -50,12 +50,19 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.000Z$/, "Z").r
 // ---- when the world could first see the number ----
 // FRED daily (DFII10): the next business day, 12:00 UTC (US holidays are not skipped)
 export const nextBusinessNoon = (d: string) => { let n = addDays(d, 1); while (dow(n) === 0 || dow(n) === 6) n = addDays(n, 1); return `${n}T12:00Z`; };
-// COT: the Friday after the Tuesday, 15:30 New York (20:30 UTC in US winter, 19:30 UTC in US summer). Holiday weeks come later:
-// check them against the CFTC release calendar (COT_LATE below).
-export const COT_LATE: Record<string, string> = {};   // as_of -> available_from_utc, for the holiday weeks (from the CFTC calendar)
+// COT: released 15:30 New York (20:30 UTC in US winter, 19:30 UTC in US summer), normally the Friday after the as_of Tuesday.
+// COT_RELEASES = release days read from the CFTC release schedule (cftc.gov, Commitments of Traders, Release Schedule; checked
+// 21 Dec 2026): inside that span a report is out on the first listed release day after its as_of. December 2026 had two reports in
+// one week (as of Mon 14 Dec, out Wed 16 Dec; as of Wed 16 Dec, out Fri 18 Dec). Outside the span: the Friday rule, and an as_of
+// that is not a Tuesday (holiday weeks) is flagged so it can be checked.
+export const COT_RELEASES = ["2026-12-04", "2026-12-11", "2026-12-16", "2026-12-18", "2026-12-23", "2026-12-30", "2027-01-04"];
+const cotRelease = (d: string): string | null => {
+  if (d < addDays(COT_RELEASES[0], -7) || d >= COT_RELEASES[COT_RELEASES.length - 1]) return null;
+  return COT_RELEASES.find((x) => x > d) ?? null;
+};
 export const cotAvailable = (d: string) => {
-  if (COT_LATE[d]) return COT_LATE[d];
-  let f = addDays(d, 1); while (dow(f) !== 5) f = addDays(f, 1);
+  let f = cotRelease(d);
+  if (!f) { f = addDays(d, 1); while (dow(f) !== 5) f = addDays(f, 1); }
   return iso(nyWall(f, 15.5));
 };
 // PBoC China gold: the day it was published (a column in the file), else the 7th of the next month, 10:00 UTC
@@ -70,52 +77,63 @@ export function detect(head: string[]): Kind {
   const h = head.map((x) => x.toLowerCase());
   if (h.includes("series_id") && h.includes("as_of") && h.includes("value")) return "six";
   if (h.some((x) => /report_date|as_of_date_in_form|cftc|m_money|managed|prod_merc|swap/.test(x))) return "cot";
-  if (h.some((x) => /china|pboc|tonnes/.test(x))) return "pboc";
-  if ((h[0] === "observation_date" || h[0] === "date") && h.length >= 2 && h.slice(1).every((x) => /^[a-z0-9_]+$/.test(x))) return "fred";
+  if (h.some((x) => /china|pboc/.test(x))) return "pboc";   // only a file that says China / PBoC (a gold ETF file also has tonnes)
+  // FRED download: observation_date (or DATE) and the series ids in capitals, e.g. DFII10
+  if ((h[0] === "observation_date" || h[0] === "date") && head.length >= 2 && head.slice(1).every((x) => /^[A-Z0-9_]+$/.test(x.trim()))) return "fred";
   return "other";
 }
-const dateCol = (h: string[]) => { const i = h.findIndex((x) => /report_date|as_of_date|observation_date|^date$|_date$|^as_of$|quarter_end|month_end|^month$|^period$/.test(x.toLowerCase())); return i >= 0 ? i : 0; };
+// the date column: the first of these names found (a full date before a short form such as YYMMDD)
+const DATE_COLS = [/^report_date_as_yyyy_mm_dd$|^report_date/, /^observation_date$|^date$|^as_of$/, /quarter_end|month_end/, /_date$|^month$|^period$/, /as_of_date/];
+const dateCol = (h: string[]) => { const l = h.map((x) => x.toLowerCase().replace(/[^a-z0-9]+/g, "_")); for (const re of DATE_COLS) { const i = l.findIndex((x) => re.test(x)); if (i >= 0) return i; } return 0; };
 
 // ---- converters ----
-const FRED_UNIT: Record<string, string> = { DFII10: "%", DFII5: "%", DGS10: "%", DGS2: "%", T10YIE: "%", T5YIE: "%", DFF: "%", DTWEXBGS: "index", VIXCLS: "index" };
+const fredUnit = (id: string) => /^(DFII|DGS|DTB|DFF|DFEDTAR|T\d+Y|BAML|DPRIME|SOFR|IORB|EFFR)/.test(id) ? "%" : /^(VIXCLS|GVZCLS|OVXCLS|VXNCLS|DTWEX|SP500|NASDAQ)/.test(id) ? "index" : /^DCOIL/.test(id) ? "USD/barrel" : /^DEX/.test(id) ? "rate" : "";
 function fred(t: string[][]): Converted {
   const [head, ...body] = t, rows: SeriesRow[] = []; let skipped = 0;
   for (const r of body) { const d = ymd(r[0]); if (!d) { skipped++; continue; }
     for (let j = 1; j < head.length; j++) { const v = num(r[j]); if (v == null) { skipped++; continue; }
-      const id = snake(head[j]); rows.push({ series_id: id, as_of: d, available_from_utc: nextBusinessNoon(d), value: v, unit: FRED_UNIT[id] ?? "", source: "FRED" }); } }
+      const id = snake(head[j]); rows.push({ series_id: id, as_of: d, available_from_utc: nextBusinessNoon(d), value: v, unit: fredUnit(id), source: "FRED" }); } }
   return { kind: "fred", rows, skipped, notes: ["available_from_utc = the next business day, 12:00 UTC (US holidays are not skipped)", "a missing value (\".\") is not written"], checks: [] };
 }
 
-// COT: the key columns -> COT_GOLD_* series (OI, MM / producer / swap long and short, nets, trader counts); any other number
-// column -> COT_GOLD_<COLUMN>. Rows of other markets are left out when the file has a market column.
-function cotName(c: string): string | null {
-  const x = c.toLowerCase().replace(/[^a-z0-9]+/g, "_");
-  if (/spread/.test(x) || /^(market|contract|cftc_|commodity|fut_only|report_date|as_of)/.test(x) && !/open_interest/.test(x)) return /open_interest/.test(x) ? "COT_GOLD_OI" : null;
-  const tr = /trader|traders|^t_|_count/.test(x) ? "TRADERS_" : "", side = /long/.test(x) ? "LONG" : /short/.test(x) ? "SHORT" : /net/.test(x) ? "NET" : "";
-  const grp = /m_money|managed|mm_|^mm/.test(x) ? "MM" : /prod|merc/.test(x) ? "PROD" : /swap/.test(x) ? "SWAP" : /other_rept|other/.test(x) ? "OTHER" : /nonrept|non_rept|small/.test(x) ? "NONREPT" : /tot_rept|total_rept/.test(x) ? "TOTAL_REPT" : "";
-  if (!tr && /open_interest|^oi$|^oi_/.test(x)) return "COT_GOLD_OI";
-  if (/^traders_tot|tot_traders|total_traders/.test(x)) return "COT_GOLD_TRADERS_TOTAL";
-  if (grp && side) return `COT_GOLD_${tr}${grp}_${side}`;
-  return `COT_GOLD_${snake(c)}`;
+// COT: the CFTC disaggregated columns (the full 191-column file or the key-columns file) -> COT_GOLD_* series. Only the "All"
+// figures are kept: the "_Old" / "_Other" crop-year splits, "Change_in_*", "Pct_of_*" and the spreads are left out (the full file
+// stays as the archive). Positions in contracts, trader counts in traders, concentration in % of open interest.
+const COT_GRP: [RegExp, string][] = [[/m_money|managed_money|^mm_|_mm_/, "MM"], [/prod_merc|producer|^prod_/, "PROD"], [/swap/, "SWAP"], [/other_rept/, "OTHER"], [/tot_rept|total_rept/, "TOTAL_REPT"], [/nonrept|non_rept|nonreportable/, "NONREPT"]];
+function cotName(c: string): { id: string; unit: string } | null {
+  const x = c.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (/_old$|_other$|change|chg|pct|percent|spread|^market|contract_market|cftc_|commodity|units|futonly|fut_only|report_date|as_of|yymmdd|_code/.test(x)) return null;
+  if (/^conc_/.test(x)) { const m = /^conc_(gross|net)_le_(\d)_tdr_(long|short)/.exec(x); return m ? { id: `COT_GOLD_CONC_${m[1].toUpperCase()}_TOP${m[2]}_${m[3].toUpperCase()}`, unit: "% of OI" } : null; }
+  if (/^(open_interest|oi)(_all)?$/.test(x)) return { id: "COT_GOLD_OI", unit: "contracts" };
+  const tr = /^traders?_|_traders?$|trader_count/.test(x);
+  if (tr && /tot(al)?(_all)?$|^traders?_tot(al)?_all$/.test(x) && !/rept/.test(x)) return { id: "COT_GOLD_TRADERS_TOTAL", unit: "traders" };
+  const side = /long/.test(x) ? "LONG" : /short/.test(x) ? "SHORT" : /net/.test(x) ? "NET" : "", grp = COT_GRP.find(([re]) => re.test(x))?.[1];
+  if (!grp || !side) return null;
+  return tr ? { id: `COT_GOLD_TRADERS_${grp}_${side}`, unit: "traders" } : { id: `COT_GOLD_${grp}_${side}`, unit: "contracts" };
 }
 function cot(t: string[][]): Converted {
   const [head, ...body0] = t, di = dateCol(head), mi = head.findIndex((x) => /market_and_exchange|market_name|^market$|contract_market_name|commodity_name/i.test(x));
   const body = mi >= 0 ? body0.filter((r) => /gold/i.test(r[mi] ?? "") && !/micro|mini|e-mini|options/i.test(r[mi] ?? "")) : body0;
-  const cols = head.map((c, j) => (j === di || j === mi ? null : cotName(c)));
+  // each series from one column only (the first one that maps to it); the rest are listed
+  const taken = new Map<string, number>(), cols = head.map((c, j) => { if (j === di || j === mi) return null; const n = cotName(c); if (!n || taken.has(n.id)) return null; taken.set(n.id, j); return n; });
+  const left = head.filter((_, j) => j !== di && j !== mi && !cols[j]);
   const rows: SeriesRow[] = []; let skipped = 0; const dates = new Set<string>(), checks: string[] = [];
   for (const r of body) { const d = ymd(r[di]); if (!d) { skipped++; continue; } dates.add(d);
-    const got: Record<string, number> = {};
-    cols.forEach((id, j) => { if (!id) return; const v = num(r[j]); if (v == null) { skipped++; return; } got[id] = v; });
+    const got: Record<string, [number, string]> = {};
+    cols.forEach((n, j) => { if (!n) return; const v = num(r[j]); if (v == null) { skipped++; return; } got[n.id] = [v, n.unit]; });
     // the nets, when the file has only the long and short columns
-    for (const g of ["MM", "PROD", "SWAP", "OTHER", "NONREPT"]) { const L = got[`COT_GOLD_${g}_LONG`], S = got[`COT_GOLD_${g}_SHORT`]; if (got[`COT_GOLD_${g}_NET`] == null && L != null && S != null) got[`COT_GOLD_${g}_NET`] = L - S; }
-    for (const [id, v] of Object.entries(got)) rows.push({ series_id: id, as_of: d, available_from_utc: cotAvailable(d), value: v, unit: "contracts", source: "CFTC" }); }
+    for (const g of ["MM", "PROD", "SWAP", "OTHER", "NONREPT"]) { const L = got[`COT_GOLD_${g}_LONG`], S = got[`COT_GOLD_${g}_SHORT`]; if (got[`COT_GOLD_${g}_NET`] == null && L && S) got[`COT_GOLD_${g}_NET`] = [L[0] - S[0], "contracts"]; }
+    for (const [id, [v, unit]] of Object.entries(got)) rows.push({ series_id: id, as_of: d, available_from_utc: cotAvailable(d), value: v, unit, source: "CFTC" }); }
   // checks: one report a week, on a Tuesday
   const ds = [...dates].sort(), wk = new Map<string, string[]>();
-  for (const d of ds) { if (dow(d) !== 2) checks.push(`${d} is not a Tuesday (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(d)]}): COT reports are as of a Tuesday`);
+  for (const d of ds) { if (dow(d) !== 2 && !cotRelease(d)) checks.push(`${d} is not a Tuesday (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(d)]}): COT reports are as of a Tuesday`);
     const mon = addDays(d, -((dow(d) + 6) % 7)); wk.set(mon, [...(wk.get(mon) ?? []), d]); }
-  for (const [mon, xs] of wk) if (xs.length > 1) checks.push(`week of ${mon} has ${xs.length} reports (${xs.join(", ")}): one week has one report`);
+  for (const [mon, xs] of wk) if (xs.length > 1 && !xs.every((x) => cotRelease(x))) checks.push(`week of ${mon} has ${xs.length} reports (${xs.join(", ")}): one week has one report`);
   for (let i = 1; i < ds.length; i++) { const gap = (Date.parse(ds[i]) - Date.parse(ds[i - 1])) / 86400000; if (gap > 7.5) checks.push(`gap of ${Math.round(gap)} days between ${ds[i - 1]} and ${ds[i]}`); }
-  return { kind: "cot", rows, skipped, notes: [`${ds.length} reports${mi >= 0 ? " (gold rows only)" : ""}`, "available_from_utc = the Friday after the as_of Tuesday, 15:30 New York (20:30 UTC winter, 19:30 UTC summer); holiday weeks are later: check them against the CFTC release calendar"], checks };
+  const two = [...wk.values()].filter((xs) => xs.length > 1 && xs.every((x) => cotRelease(x)));
+  return { kind: "cot", rows, skipped, notes: [`${ds.length} reports${mi >= 0 ? " (gold rows only)" : ""}`, `${taken.size} columns kept${left.length ? `, ${left.length} left out (changes, % of open interest, old / other crop, spreads, codes)` : ""}`,
+    "available_from_utc = 15:30 New York (20:30 UTC winter, 19:30 UTC summer) on the release day: the Friday after the as_of Tuesday, or the CFTC release schedule day (Dec 2026 on); holiday weeks before that are flagged",
+    ...two.map((xs) => `${xs.join(" and ")}: two reports in one week, both on the CFTC release schedule (out ${xs.map((x) => cotRelease(x)).join(" and ")})`)], checks };
 }
 
 // PBoC China gold: CHINA_GOLD_TONNES (and any other number column as CHINA_GOLD_<COLUMN>); the published date when the file has it
@@ -129,6 +147,8 @@ function pboc(t: string[][]): Converted {
   // checks: missing months (monthly files) or quarters
   const checks: string[] = [], sorted = [...new Set(ds)].sort();
   const step = sorted.length > 2 && (Date.parse(sorted[1]) - Date.parse(sorted[0])) / 86400000 > 45 ? 3 : 1;
+  const gaps = sorted.slice(1).map((d, i) => (Date.parse(d) - Date.parse(sorted[i])) / 86400000).sort((x, y) => x - y);
+  if (gaps.length && gaps[Math.floor(gaps.length / 2)] < 20) checks.push("this file has a number almost every day: it is not the PBoC monthly reserves (a gold ETF file?). Pick \"Other\" and give the series their own names");
   for (let i = 1; i < sorted.length; i++) { const a = sorted[i - 1], b = sorted[i], ma = +a.slice(0, 4) * 12 + +a.slice(5, 7), mb = +b.slice(0, 4) * 12 + +b.slice(5, 7);
     if (mb - ma > step) for (let k = ma + step; k < mb; k += step) checks.push(`missing ${step === 3 ? "quarter" : "month"}: ${monthEnd(Math.floor((k - 1) / 12), ((k - 1) % 12) + 1)}`); }
   if (sorted.length) { const last = sorted[sorted.length - 1], now = new Date(), lm = +last.slice(0, 4) * 12 + +last.slice(5, 7), nm = now.getUTCFullYear() * 12 + now.getUTCMonth() + 1 - (now.getUTCDate() >= 8 ? 1 : 2);

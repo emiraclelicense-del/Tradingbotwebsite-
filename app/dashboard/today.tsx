@@ -21,16 +21,16 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
 
   return <div className="gd-sec">
-    {/* 1. the 5 boxes (Kaiser 21 Dec): phone = Closed today across, then Open now | If closed now, At the stops | At first targets */}
-    <div className="gd-strip5">
-      <Box cls="full" label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed ${sg0(T.fullUsd)}`, `${T.partN} part-closed ${sg0(T.partUsd)}`]}
-        tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost), by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %), each after its own share of the $17 cost`} />
-      <Box label="Open now" v={bk.n ? open : 0} notes={[`${bk.n} open · ${lots(bk.lots.t)} lots`, "only the part still running"]} tip={bk.pxT ? `after the cost of its own lots; at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : "no price yet"} />
-      <Box label="If closed now" v={T.closed + open} notes={["closed today + open now"]} />
-      <Box label="At the stops" v={bk.n ? stops : 0} notes={bk.n ? [`day then ${sg0(T.closed + stops)}`, bk.m5n ? "at least; can be more" : "if all hit them"] : ["no open trade"]}
-        tip={`The part still running if every open trade hits its stop. ${bk.m5n} of the open trades have a stop that acts on an M5 close, so they can end beyond it. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
-      <Box label="At first targets" v={bk.n ? tgt : 0} notes={bk.n ? [`day then ${sg0(T.closed + tgt)}`, "if all reach them"] : ["no open trade"]}
-        tip={`The part still running if every open trade reaches its first target, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
+    {/* 1. the 4 boxes (Kaiser 21 Dec, second pack): each big number is the day's result; desktop 4 across, phone 2 x 2 */}
+    <div className="gd-strip5 gd-strip4">
+      <Box label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed`, `${T.partN} part-closed`]}
+        tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost) ${sg0(T.fullUsd)}, by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %) ${sg0(T.partUsd)}, each after its own share of the $17 cost`} />
+      <Box label="If closed now" v={T.closed + (bk.n ? open : 0)} notes={[<span key="o" className="gd-opn"><i className={`gd-opn-dot ${tone(Math.round(bk.n ? open : 0))}`} /><span className="gd-opn-l">Open now</span><b className={tone(Math.round(bk.n ? open : 0))}>{money(bk.n ? open : 0)}</b></span>, `${bk.n} open · ${lots(bk.lots.t)} lots`]}
+        tip={`Closed today + open now (only the part still running, after the cost of its own lots)${bk.pxT ? `, at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : ""}`} />
+      <Box label="If stops hit" v={T.closed + (bk.n ? stops : 0)} notes={bk.n ? [<span key="s">open trades <b className={tone(Math.round(stops))}>{money(stops)}</b></span>, bk.m5n ? "at least; can be more" : "at the stops"] : ["no open trade"]}
+        tip={`The day if every open trade hits its stop: closed today + the part still running at the stops. ${bk.m5n} of the open trades have a stop that acts on an M5 close, so they can end beyond it. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
+      <Box label="If targets hit" v={T.closed + (bk.n ? tgt : 0)} notes={bk.n ? [<span key="t">open trades <b className={tone(Math.round(tgt))}>{money(tgt)}</b></span>, "at the first targets"] : ["no open trade"]}
+        tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
     </div>
 
     {/* 2. today's results */}
@@ -75,8 +75,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading 
 }
 
 // one of the 5 boxes: profit green, loss red, zero in the text colour as $0
-function Box({ label, v, notes, cls = "", tip }: { label: string; v: number; notes: string[]; cls?: string; tip?: string }) {
-  return <div className={`gd-sbox ${cls}`} title={tip}><span className="gd-sl">{label}</span><span className={`gd-sv ${tone(Math.round(v))}`}>{money(v)}</span>{notes.map((n) => <span key={n} className="gd-sn">{n}</span>)}</div>;
+function Box({ label, v, notes, cls = "", tip }: { label: string; v: number; notes: React.ReactNode[]; cls?: string; tip?: string }) {
+  return <div className={`gd-sbox ${cls}`} title={tip}><span className="gd-sl">{label}</span><span className={`gd-sv ${tone(Math.round(v))}`}>{money(v)}</span>{notes.map((n, i) => <span key={i} className="gd-sn">{n}</span>)}</div>;
 }
 // $0 for zero (no sign), otherwise signed
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));

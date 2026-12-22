@@ -173,7 +173,7 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 .news-admin{white-space:nowrap}.news-admin button{margin-right:6px}
 .news-form form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.news-form select{width:100%}
 @media (max-width:800px){.news-form form{grid-template-columns:1fr}}
-.news-import{cursor:pointer;margin-right:10px;display:inline-flex;align-items:center}.news-info{border-color:#2f6b55;color:#9fe8c8}
+.news-import{cursor:pointer;margin-right:10px;display:inline-flex;align-items:center}.news-export,.news-delete-shown{margin-right:10px}.news-delete-shown{background:#7a2b2b;border-color:#7a2b2b}.news-info{border-color:#2f6b55;color:#9fe8c8}
 /* News table: readable text (released rows stay bright, the note on its own line) */
 .news-table th{color:#cfdcd8;font-size:12px}
 .news-table td{padding:12px 16px;font-size:14px;color:#e6efec;vertical-align:top}

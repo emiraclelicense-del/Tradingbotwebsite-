@@ -138,6 +138,9 @@ export default function M1DataPage() {
   const [upToken, setUpToken] = useState("");
   const [upMsg, setUpMsg] = useState("");
   const [upBusy, setUpBusy] = useState(false);
+  const [delFrom, setDelFrom] = useState(pktToday());   // UTC days of the range delete, both days included
+  const [delTo, setDelTo] = useState(pktToday());
+  const [delSrc, setDelSrc] = useState("all");
   const parsed = useMemo(() => (upText ? parseCsv(upText, upZone) : null), [upText, upZone]);
   // the timeframe of the file: the most common step between its candles
   const fileTf = useMemo<Tf>(() => {
@@ -342,6 +345,24 @@ export default function M1DataPage() {
     } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
   }
 
+  // delete the candles of one symbol and timeframe between two UTC days (both included), of every source or one: the way to
+  // replace wrong candles, since an upload keeps the minutes already stored
+  async function removeRange() {
+    const sym = upSym.toUpperCase().trim();
+    if (!upToken) { setUpMsg("Enter the upload key (the M1 Feed token) first."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(delFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(delTo) || delTo < delFrom) { setUpMsg("Pick the first and the last day (the last day not before the first)."); return; }
+    const to = new Date(Date.parse(`${delTo}T00:00:00Z`) + 86400000).toISOString();
+    const srcName = delSrc === "all" ? "every source (TradingView included)" : `source "${SOURCE_NAMES[delSrc] ?? delSrc}"`;
+    if (!window.confirm(`Delete the ${upTfUsed} candles of ${sym} from ${delFrom} 00:00 to ${delTo} 23:59 UTC, ${srcName}? Download them first if you may want them back.`)) return;
+    setUpBusy(true);
+    try {
+      const res = await fetch("/api/m1-feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: upToken, symbol: sym, tf: upTfUsed, delete: { from: `${delFrom}T00:00:00Z`, to, source: delSrc } }) });
+      const j = await res.json().catch(() => ({}));
+      setUpMsg(res.ok && j.ok ? `Deleted ${Number(j.deleted ?? 0).toLocaleString()} ${upTfUsed} candles of ${sym} (${delFrom} to ${delTo} UTC, ${srcName}).` : `Not deleted: ${res.status === 401 ? "wrong upload key" : j.error ?? res.status}`);
+      setTick((n) => n + 1);
+    } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
+  }
+
   const shown = [...view].reverse().slice(page * PAGE, page * PAGE + PAGE);
   const pages = Math.max(1, Math.ceil(view.length / PAGE));
   const ageMin = latest ? Math.round((Date.now() - Date.parse(latest)) / 60000) : null;
@@ -438,6 +459,15 @@ export default function M1DataPage() {
       <div className="history-filters"><fieldset className="time-filter"><legend>Take back a wrong upload</legend><div className="time-filter-buttons">
         <button type="button" disabled={upBusy} onClick={removeUpload}>Delete the uploaded {upTfUsed} candles of {upSym}</button>
         <span className="tv-dates">Only candles with source &quot;CSV upload&quot; are deleted; TradingView and the other back-fills stay. Needs the upload key.</span>
+      </div></fieldset>
+      <fieldset className="time-filter"><legend>Delete a time range (to replace wrong candles: delete them, then upload the right file)</legend><div className="time-filter-buttons">
+        <span className="tv-dates"><label>From (UTC day) <input type="date" value={delFrom} onChange={(e) => setDelFrom(e.target.value)} aria-label="Delete from" /></label></span>
+        <span className="tv-dates"><label>To (UTC day, included) <input type="date" value={delTo} onChange={(e) => setDelTo(e.target.value)} aria-label="Delete to" /></label></span>
+        <span className="tv-dates"><label>Source <select value={delSrc} onChange={(e) => setDelSrc(e.target.value)} aria-label="Delete source">
+          <option value="all">Every source</option>{Object.entries(SOURCE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select></label></span>
+        <button type="button" disabled={upBusy} onClick={removeRange}>Delete the {upTfUsed} candles of {upSym} in this range</button>
+        <span className="tv-dates">Symbol and timeframe as picked above; needs the upload key.</span>
       </div></fieldset></div>
     </section>
   </main>;

@@ -5,16 +5,12 @@
 // also its with / without figures of the 22 Dec changes, worked out on request (the same code as the Golden Harvest page).
 import { useMemo, useState } from "react";
 import { GRID_SW, type GoldenData } from "../golden-demos/engine";
-import { HV_CHANGES, HV_FAMILIES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../golden-harvest/harvest";
+import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../golden-harvest/harvest";
 import { ALL_FILTERS as SIG_SW, planSources } from "../golden-signals/report";
 import type { Product } from "./model";
+import { FAMS, isOn } from "./switch-fams";
 import { Card, tone } from "./ui";
 
-// how the engine reads a switch left out: these are off unless set true, every other one is on unless set false (engine.ts)
-const OFF_UNLESS_TRUE = new Set(["c1", "d2", "gbl", "n1", "q1", "s5b", "s6a", "s6b", "t4r", "v1s", "zl", "scF", "wsw", "na11"]);
-const isOn = (f: object, k: string) => { const v = (f as Record<string, unknown>)[k]; return OFF_UNLESS_TRUE.has(k) ? v === true : v !== false; };
-const FAMS: [string, string, [string, string][]][] = HV_FAMILIES.map(([n, w, l]) => [n, w, n === "Exit"
-  ? [...l, ["sc15", "Second close · the $15 line"], ["scF", "Second close · further against"], ["btL", "Bounce target · the $7 lock"]] : l] as [string, string, [string, string][]]);
 const usd0 = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const sg0 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 

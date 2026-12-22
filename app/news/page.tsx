@@ -190,10 +190,33 @@ export default function NewsPage() {
     setShowForm(false); setEditing(null); setError(""); setReload((n) => n + 1);
   }
   async function remove(e: Ev) {
-    if (!confirm(`Delete "${e.title}"?`)) return;
+    if (!confirm(`Delete "${e.title}" (${e.country}, ${nyDay(e.at)})?${e.source === "feed" && e.week_start >= weekStartOf(Date.now()) ? " It comes back at the next calendar update while it is in this or next week's calendar." : ""}`)) return;
     const { error: deleteError } = await supabase.from("news_events").delete().eq("id", e.id);
     if (deleteError) { setError(deleteError.message); return; }
     setReload((n) => n + 1);
+  }
+  // the news shown (the filters above) as a calendar CSV: the same columns Import CSV reads, so the file can be imported back
+  function exportCsv() {
+    const q2 = (x: string) => (/[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+    const head = ["title", "currency", "date", "time", "datetimeUtc", "impact", "actual", "forecast", "previous", "notice", "source"];
+    const body = [...shown].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id))
+      .map((e) => [e.title, e.country, nyDay(e.at), NY_HM.format(new Date(e.at)), e.at, e.impact, e.actual ?? "", e.forecast, e.previous, e.note ?? "", e.source].map((x) => q2(String(x ?? ""))).join(","));
+    const blob = new Blob([[head.join(","), ...body].join("\r\n") + "\r\n"], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    const ds = shown.map((e) => nyDay(e.at)).sort();
+    a.download = `news_${ds[0] ?? "none"}_to_${ds[ds.length - 1] ?? "none"}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  }
+  // delete every news shown (the filters above); calendar-feed news of this and next week come back at the next calendar update
+  async function removeShown() {
+    if (!shown.length) return;
+    if (!confirm(`Delete the ${shown.length} news shown (${nyDay(shown.reduce((m, e) => (e.at < m ? e.at : m), shown[0].at))} to ${nyDay(shown.reduce((m, e) => (e.at > m ? e.at : m), shown[0].at))})? Export them first if you may want them back. Calendar news of this and next week come back at the next calendar update.`)) return;
+    setSaving(true); setError(""); setInfo("");
+    const ids = shown.map((e) => e.id);
+    for (let i = 0; i < ids.length; i += 200) {
+      const { error: delErr } = await supabase.from("news_events").delete().in("id", ids.slice(i, i + 200));
+      if (delErr) { setSaving(false); setError(delErr.message); setReload((n) => n + 1); return; }
+    }
+    setSaving(false); setInfo(`Deleted ${ids.length} news.`); setReload((n) => n + 1);
   }
   async function importCsv(file: File) {
     setError(""); setInfo("");
@@ -234,6 +257,8 @@ export default function NewsPage() {
     <SiteNav />
     <section className="hero"><div className="hero-copy"><div className="hero-top"><p className="eyebrow">ECONOMIC CALENDAR · ALL PAIRS · ★ KEY FOR GOLD</p><div className="hero-actions">
       {isAdmin && <label className="primary news-import" title="ForexFactory calendar export (.csv): adds the news and fills the actual figures">{saving ? "Importing…" : "Import CSV"}<input type="file" accept=".csv,text/csv" hidden disabled={saving} onChange={(ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) importCsv(f); }} /></label>}
+      <button className="primary news-export" onClick={exportCsv} disabled={!shown.length} title="The news shown (the filters below) as a CSV file; Import CSV reads it back">Export CSV</button>
+      {isAdmin && <button className="primary news-delete-shown" onClick={removeShown} disabled={saving || !shown.length} title="Delete every news shown by the filters below">Delete shown ({shown.length})</button>}
       <button className="primary" onClick={() => isAdmin ? (setEditing(null), setShowForm((x) => !x)) : setLoginOpen(true)}>{isAdmin ? (showForm ? "Close form" : "+ Add news") : "Admin Login"}</button>
     </div></div><h1>Market <span>News</span></h1>
       <p className="subhead">Every currency's releases (USD first: gold moves on them; ★ = key for gold), with impact, forecast, previous and actual, in New York time or Pakistan time. Updated by itself every week (previous weeks are kept, next week appears on Sunday); news can also be added by hand.</p></div></section>
@@ -298,7 +323,7 @@ export default function NewsPage() {
                   return st === "pending" ? <span className="news-pending" title="Released 30 minutes ago or more and still not found in the calendars: missing, not zero">pending</span>
                     : st === "checking" ? <span className="news-checking" title="Looked for every minute for 30 minutes after the release">checking…</span> : <b title={e.actual && e.actual_source ? `Actual from ${SRC_NAME[e.actual_source] ?? e.actual_source}` : undefined}>{e.actual || "—"}</b>; })()}</td><td>{e.forecast || "—"}</td><td>{e.previous || "—"}</td>
                 <td className="news-when">{past ? <span className="news-done">released</span> : <span className="news-soon">{until(ms - now)}</span>}</td>
-                {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{isManual(e) && <button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
+                {isAdmin && <td className="news-admin"><button className="edit" onClick={() => startEdit(e)}>{isManual(e) ? "Edit" : "Actual"}</button>{<button className="delete" onClick={() => remove(e)} aria-label={`Delete ${e.title}`}>×</button>}</td>}</tr>; })}</Fragment>)}
         </tbody></table></div>
       <p className="news-source">Source: ForexFactory economic calendar (weekly feed) and the news added by hand; actual figures from the FXStreet calendar, with the FXEmpire calendar as the backup (looked for every minute for 30 minutes after each release, filled by themselves when the release is surely the same one; "pending" = still missing after 30 minutes; speeches, statements and unsure ones by hand) and from imported calendar files. ★ = key release for gold (Fed / FOMC, jobs, inflation, growth). Times in {zone === "ny" ? "New York time (summer / winter time by itself)" : "Pakistan time"}.</p>
     </section>

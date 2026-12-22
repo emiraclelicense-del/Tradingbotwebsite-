@@ -37,6 +37,7 @@ const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].r
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("exit")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : r.details.some((d) => d.startsWith("Exit time = the row's closed time")) ? "the row's closed time (chart candle; the script did not send the minute)" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
 import { DASH_TOOL, dashboardTool, liveToday } from "./dashboard";
+import { REPLAY_TOOLS, replayTool } from "./replay";
 import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
@@ -88,6 +89,7 @@ const lim = (v: unknown, def: number, max: number) => {
 
 const TOOLS = [
   DASH_TOOL,
+  ...REPLAY_TOOLS,
   {
     name: "demo_accounts",
     description: "Demo Accounts page (Kaiser 16 Dec, 7 MT5 demo accounts): the kill switch state (one switch for all accounts) and every account-protection guard the EAs reported (missing stop loss, stop kept, lot capped by the 3% cap, max lots, daily / equity stop, kill switch, new trade refused). Times UTC, newest first.",
@@ -843,6 +845,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "golden_dashboard") return r2(await dashboardTool(pub, a, db));
+  if (name === "replay" || name === "product_switches") return await replayTool(name, a, pub);   // prices kept at 3 places, as the replay page
   if (name === "history_page") return r2(await historyTool(pub, a));
   if (name === "zones") return zonesTool(db, pub, a);
   throw new Error(`unknown tool: ${name}`);
@@ -861,7 +864,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) and the Tick Data table (tick_summary: one row per minute summing up the ticks, per symbol, e.g. XAUUSD_DUKA) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) and the Tick Data table (tick_summary: one row per minute summing up the ticks, per symbol, e.g. XAUUSD_DUKA) and the Golden Replay page (replay: days, a day's trades, a trade with its 1-minute candles) and the dashboard's switches of each product (product_switches) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

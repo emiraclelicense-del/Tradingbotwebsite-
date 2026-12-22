@@ -89,8 +89,24 @@ export async function POST(request: Request) {
   const htf = tfIn !== "M1" ? (tfIn as Tf) : null;
 
   // M1 Data page: take back a wrong CSV upload ({"delete":"csv-upload"}): only candles of that source are removed, never the feed
+  // or delete a time range of every source ({"delete":{"from":ISO,"to":ISO,"source"?:name}}; from inclusive, to exclusive): the way to
+  // replace wrong candles, since an upload keeps the minutes already stored
+  if (body.delete && typeof body.delete === "object") {
+    const d = body.delete as Record<string, unknown>;
+    const from = typeof d.from === "string" ? Date.parse(d.from) : NaN, to = typeof d.to === "string" ? Date.parse(d.to) : NaN;
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return Response.json({ error: "delete needs from and to (ISO times, to after from)" }, { status: 400 });
+    const src = d.source === undefined || d.source === "all" ? null : typeof d.source === "string" && /^[a-z0-9-]{1,30}$/.test(d.source) ? d.source : undefined;
+    if (src === undefined) return Response.json({ error: "bad source" }, { status: 400 });
+    const db = createClient(url, key, { auth: { persistSession: false } });
+    let qd = htf ? db.from("htf_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("tf", htf) : db.from("m1_candles").delete({ count: "exact" }).eq("symbol", symbol);
+    qd = qd.gte("t", new Date(from).toISOString()).lt("t", new Date(to).toISOString());
+    if (src) qd = qd.eq("source", src);
+    const { error, count } = await qd;
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ ok: true, deleted: count ?? 0 });
+  }
   if (body.delete !== undefined) {
-    if (body.delete !== "csv-upload") return Response.json({ error: "only csv-upload candles can be deleted" }, { status: 400 });
+    if (body.delete !== "csv-upload") return Response.json({ error: "only csv-upload candles, or a time range, can be deleted" }, { status: 400 });
     const db = createClient(url, key, { auth: { persistSession: false } });
     const { error, count } = htf
       ? await db.from("htf_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("tf", htf).eq("source", "csv-upload")

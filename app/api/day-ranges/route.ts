@@ -33,7 +33,7 @@ export async function GET() {
     const db = createClient(url, key, { auth: { persistSession: false } });
     const { count, error: ce } = await db.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", "XAUUSD").gte("t", FROM);
     if (ce) throw new Error(ce.message);
-    const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>(), op = new Map<string, number>();
+    const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>(), op = new Map<string, number>(), nc = new Map<string, number>();
     const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
     const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
     let lastT = 0;
@@ -48,6 +48,7 @@ export async function GET() {
         for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number; v: number | null }[]) {
           const d = tradingDayOf(Date.parse(c.t)), h = Number(c.h), l = Number(c.l);
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
+          nc.set(d, (nc.get(d) ?? 0) + 1);   // Kaiser 23 Dec Move-day targets: 1-minute candles of the trading day (fewer than 300: not counted)
           if (!op.has(d)) op.set(d, Number(c.o));
           if (!(hi.get(d)! >= h)) hi.set(d, h);
           if (!(lo.get(d)! <= l)) lo.set(d, l);
@@ -64,14 +65,14 @@ export async function GET() {
       }
     }
     const list = [...hi.keys()].sort(), today = tradingDayOf(Date.now());
-    const days: Record<string, { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number }> = {};
+    const days: Record<string, { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number; n?: number }> = {};
     // the days before `d` that are closed (every listed day before today is closed)
     for (let i = 0; i < list.length; i++) {
       const d = list[i], prev = list.slice(Math.max(0, i - QUIET_DAYS), i);
       const r = Math.round((hi.get(d)! - lo.get(d)!) * 1000) / 1000;
-      if (prev.length < QUIET_DAYS) { days[d] = { r, y: null, a: null, q: null }; continue; }
+      if (prev.length < QUIET_DAYS) { days[d] = { r, y: null, a: null, q: null, n: nc.get(d) ?? 0 }; continue; }
       const rs = prev.map((x) => hi.get(x)! - lo.get(x)!), y = rs[rs.length - 1], a = rs.reduce((s, x) => s + x, 0) / rs.length;
-      days[d] = { r, y: Math.round(y * 1000) / 1000, a: Math.round(a * 1000) / 1000, q: y < QUIET_RATIO * a };
+      days[d] = { r, y: Math.round(y * 1000) / 1000, a: Math.round(a * 1000) / 1000, q: y < QUIET_RATIO * a, n: nc.get(d) ?? 0 };
     }
     // the next trading day (no candle yet, e.g. at the weekend): read from the last closed days already
     const last = list[list.length - 1];

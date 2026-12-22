@@ -47,7 +47,7 @@ import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
 import { HV_ACCT, HV_FAMILIES, HV_PART, HV_SW, HV_X, hvGolden, hvRecord, hvStats, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
-import { LISTS, type Signal } from "../../golden-signals/signals";
+import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 // News: where a row came from / where its actual came from, in words (Kaiser 18 Dec)
@@ -328,6 +328,9 @@ const TOOLS = [
         list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view), the Reclaim M5-M6 list (Kaiser 22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
         section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
         rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
+        switch_m15_wide: { type: "string", description: "Kaiser 23 Dec 'Signals M15 filter' for the Wide-tier signals (not Top, not Core): a signal is not sent when the last closed M15 candle at its entry minute closed against its side of the M15 EMA 50 (buy below, sell above; on it = sent); on (default, as the page opens) or off" },
+        switch_m15_reclaim_ny: { type: "string", description: "The same M15 rule on the Reclaim New York test: off (default: on paper, worked out and shown, not applied) or on" },
+        switch_m15_break_m5: { type: "string", description: "The same M15 rule on the Break M5 test: off (default: on paper) or on" },
       },
     },
   },
@@ -829,7 +832,9 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const data = await goldenForTools(pub);
     if (data.error) throw new Error(data.error);
     const fromMs = f ? Date.parse(f) : CHECK_FROM, toMs = t ? Date.parse(t) : CHECK_TO;
-    const rep = signalsReport(data, fromMs, toMs);
+    // Kaiser 23 Dec: the M15 filter as the page opens (M15_DEFAULT: on for the Wide tier, the two tests on paper)
+    const m15 = { wide: oo(a.switch_m15_wide, M15_DEFAULT.wide ? "on" : "off"), rny: oo(a.switch_m15_reclaim_ny, M15_DEFAULT.rny ? "on" : "off"), bm5: oo(a.switch_m15_break_m5, M15_DEFAULT.bm5 ? "on" : "off") };
+    const rep = signalsReport(data, fromMs, toMs, undefined, m15);
     const fig = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ ...x, weeks: { ...x.weeks } });
     const want = typeof a.list === "string" ? LISTS.find((l) => l.toLowerCase() === a.list!.toString().trim().toLowerCase()) : undefined;
     const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "community";
@@ -863,6 +868,15 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together
       tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, what: x.what, test_lot: x.lot, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot), golden_map_at_test_lot: mf(x.mapTestLot), golden_map_one_lot: mf(x.mapOneLot), with_the_tide_and_quiet: x.tagged ? { signals: x.tagged.n, golden_map_at_test_lot: mf(x.tagged.mapTestLot) } : null })),
       // Kaiser 22 Dec item 17: paper lists (data only, not traded) and the Wide-only signals with the Guard exit
+      // Kaiser 23 Dec "Signals M15 filter": what it held back, with and without it (Golden Map after cost), day by day
+      m15_filter: (() => { const M = rep.m15, sm = (x: typeof M.one.withF) => ({ signals: x.n, profit: x.total, worst_drawdown: x.drop.amount, losing_days: x.days.losing });
+        const dayT = (w: typeof M.one.withF, o: typeof M.one.withF) => [...new Set([...w.days.list, ...o.days.list].map((d) => d.day))].sort().map((d) => ({ day: d, with: w.days.list.find((x) => x.day === d)?.total ?? 0, without: o.days.list.find((x) => x.day === d)?.total ?? 0 }));
+        return { note: "Wide-tier signals (not Top, not Core) whose last closed M15 candle at the entry minute closed against their side of the M15 EMA 50 (reason 'M15 against'); only left out: no other signal is let in, no limit or count changes; Golden Grid and Golden Harvest unchanged",
+          wide_signals: M.set.wide ? "on" : "off", reclaim_new_york_test: M.set.rny ? "on" : "paper", break_m5_test: M.set.bm5 ? "on" : "paper", wide_lot: M.lotWide,
+          wide_list_one_lot: { with_filter: sm(M.one.withF), without: sm(M.one.without) }, wide_list_tier_lot: { with_filter: sm(M.tier.withF), without: sm(M.tier.without), by_day: dayT(M.tier.withF, M.tier.without) },
+          held_back: M.held.map((x) => ({ time_utc: x.t0, play: x.play, chart: x.tf, side: x.side, entry: x.entry, reason: "M15 against", golden_map_one_lot: x.mapNet, golden_map_tier_lot: x.mapTierNet, exit: x.mapHow || null })),
+          tests: rep.tests.filter((x) => x.m15).map((x) => ({ test: x.name, applied: x.m15!.on, held_back: x.m15!.held.length, with_filter: sm(x.m15!.withF), without: sm(x.m15!.without),
+            held_list: x.m15!.held.map((y) => ({ time_utc: y.t0, chart: y.tf, side: y.side, golden_map_at_test_lot: y.mapLotNet })) })) }; })(),
       paper_lists: rep.paper.map((x) => ({ list: x.name, hours: x.hours, what: x.what, one_lot: fig(x.oneLot), golden_map_one_lot: mf(x.mapOneLot) })),
       wide_only_guard_exit: { signals: rep.wideGuard.n, one_lot: fig(rep.wideGuard.oneLot), tier_lot: fig(rep.wideGuard.tierLot), golden_map_one_lot: mf(rep.wideGuard.mapOneLot) },
       all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); Reclaim M5-M6 at the Core lot; the other tests at 0.5 lot" },

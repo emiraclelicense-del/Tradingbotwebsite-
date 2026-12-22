@@ -169,12 +169,15 @@ export function stallAt(f: FourData | undefined, entryMs: number, side: string):
 }
 // switch 6 (tide): the four signs at the entry (true = on the trade's side, false = not, null = no reading) and the day's run in
 // H1 ATRs (the larger of high - open and open - low, + = up, - = down; null before 18:05 New York or with no reading)
-export function tideAt(f: FourData | undefined, entryMs: number, side: string): { h1: boolean | null; m15: boolean | null; run: number | null; dayRun: boolean | null } {
-  const none = { h1: null, m15: null, run: null, dayRun: null };
+// m15c = the raw sign of the last closed M15 candle against its EMA 50 ("+", "-", "0" = on it; null = no reading): Kaiser 23 Dec
+// Signals M15 filter (a close exactly on the EMA 50 does not hold a signal back)
+export function tideAt(f: FourData | undefined, entryMs: number, side: string): { h1: boolean | null; m15: boolean | null; m15c: string | null; run: number | null; dayRun: boolean | null } {
+  const none = { h1: null, m15: null, m15c: null, run: null, dayRun: null };
   if (!f || !Number.isFinite(entryMs)) return none;
   const buy = side.toLowerCase() === "buy", m = Math.floor(entryMs / 60000), i = m - f.base / 60;
   const at = (s?: string) => { const c = s && i >= 0 && i < s.length ? s[i] : "?"; return c === "?" ? null : buy ? c === "+" : c === "-"; };
-  const out = { h1: at(f.h1), m15: at(f.m15), run: null as number | null, dayRun: null as boolean | null };
+  const c15 = f.m15 && i >= 0 && i < f.m15.length ? f.m15[i] : "?";
+  const out = { h1: at(f.h1), m15: at(f.m15), m15c: c15 === "?" ? null : c15, run: null as number | null, dayRun: null as boolean | null };
   if (beforeDayOpen(m * 60000)) return { ...out, dayRun: false };   // before 18:05 New York: no day run yet (does not count)
   const d = f.days[tradingDayOf(m * 60000)], lim = (m - 1) * 60;
   if (!d || lim < d.s) return { ...out, dayRun: false };

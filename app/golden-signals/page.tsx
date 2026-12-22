@@ -8,7 +8,7 @@ import { watchTvSync } from "../golden-demos/tvwatch";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
-import { dayOf, figures, LISTS, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
+import { dayOf, figures, LISTS, M15_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
 
 // Golden Signals (Kaiser's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
 // nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
@@ -36,6 +36,8 @@ export default function GoldenSignalsPage() {
   // Kaiser 15 Dec: the time sections (Total = Early + Community, the signal hours as before; the Night is data only)
   const [sec, setSec] = useState<"Total" | Section>("Total");
   const [test, setTest] = useState<TestName>("Reclaim M5-M6");   // Kaiser 15 Dec: the tagged test shown below
+  // Kaiser 23 Dec "Signals M15 filter": on for the Wide-tier signals; the Reclaim New York and Break M5 tests on paper unless ticked
+  const [m15, setM15] = useState<M15Set>(M15_DEFAULT);
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
@@ -54,7 +56,7 @@ export default function GoldenSignalsPage() {
 
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
     : [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity];
-  const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots)), [data, loading, fromMs, toMs, lots]);
+  const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots, m15)), [data, loading, fromMs, toMs, lots, m15]);
   const sigOf = (l: ListName): Signal[] => (!rep ? [] : sec === "Total" ? rep.lists[l].signals : rep.lists[l].sec[sec].signals);
   const figOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].fig : rep.lists[l].sec[sec].fig);
   const mapFigOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].mapFig : rep.lists[l].sec[sec].mapFig);
@@ -171,6 +173,11 @@ export default function GoldenSignalsPage() {
         {(["top", "core", "wide"] as const).map((k) => <label key={k}>{k === "top" ? "Top lot" : k === "core" ? "Core lot" : "Wide lot"}<input type="number" min={0} step={0.1} value={lots[k]} onChange={(e) => setLots((o) => ({ ...o, [k]: Math.max(0, Number(e.target.value) || 0) }))} /></label>)}
         <button type="button" className="primary" onClick={exportExcel} disabled={!rep}>Export Excel</button>
       </div></fieldset>
+      <fieldset className="time-filter"><legend>Signals M15 filter (Kaiser 23 Dec)</legend><div className="time-filter-buttons">
+        <button type="button" className={m15.wide ? "active" : ""} aria-pressed={m15.wide} onClick={() => setM15((o) => ({ ...o, wide: !o.wide }))} title="Wide-tier signals (not Top, not Core): not sent when the last closed M15 candle at the entry minute closed against their side of the M15 EMA 50 (buy below, sell above; a close on it does not hold back)">Wide signals: {m15.wide ? "on" : "off"}</button>
+        <label className="gs-tick"><input type="checkbox" checked={m15.rny} onChange={(e) => setM15((o) => ({ ...o, rny: e.target.checked }))} /> Reclaim New York test {m15.rny ? "(on)" : "(paper)"}</label>
+        <label className="gs-tick"><input type="checkbox" checked={m15.bm5} onChange={(e) => setM15((o) => ({ ...o, bm5: e.target.checked }))} /> Break M5 test {m15.bm5 ? "(on)" : "(paper)"}</label>
+      </div></fieldset>
     </section>
 
     {/* Kaiser 18 Dec (C1): the account planner for Golden Signals on its own page (Top / Core / Wide, whole record since 26 Oct) */}
@@ -196,6 +203,26 @@ export default function GoldenSignalsPage() {
         <tbody>{LISTS.map((l) => <tr key={l} className={l.startsWith("Confirmed") ? "gs-conf" : ""}><td><b>{l}</b></td>{[...SECTIONS.map((k) => rep.lists[l].sec[k].fig), rep.lists[l].fig].map((f, i) => <td key={i} className={cls(f.total)}><b>{f.n}</b> · {f.winRate == null ? "—" : `${f.winRate.toFixed(0)}%`} · {usd(f.total)}<span className="entry-sub">Golden Map {usd([...SECTIONS.map((k) => rep.lists[l].sec[k].mapFig), rep.lists[l].mapFig][i].total)}</span></td>)}</tr>)}</tbody></table></div>
       <p className="news-source">Signals · win rate · total after the $17 cost, one lot (Run); below it the Golden Map total of the same signals. The section is read from the touch time (Bounce) or the trigger time (Rebound), start included, end excluded. Night signals from 02:00 PKT fall in the bot&apos;s late-hours pause: recorded with their paper result (own exit, one lot, flat at the daily close 16:45 New York) and marked &quot;bot paused&quot;.</p>
     </section>}
+
+    {rep && (() => { // Kaiser 23 Dec "Signals M15 filter": what it held back, every day, with and without it beside each other
+      const M = rep.m15, W = M.tier.withF, O = M.tier.without, dv = (f: Figures, d: string) => f.days.list.find((x) => x.day === d)?.total ?? 0;
+      const heldBy = new Map<string, { n: number; v: number }>(); for (const x of M.held) { const d = dayOf(x.min), o = heldBy.get(d) ?? { n: 0, v: 0 }; o.n++; o.v += x.mapTierNet ?? 0; heldBy.set(d, o); }
+      const days = [...new Set([...O.days.list.map((x) => x.day), ...heldBy.keys()])].sort().reverse();
+      const tl = rep.tests.filter((t) => t.m15);
+      return <section className="table-card"><div className="table-title"><div><p className="eyebrow">SIGNALS M15 FILTER (KAISER 23 DEC)</p><h2>Wide signals held back: M15 against</h2>
+        <p className="entry-sub">Wide-tier signals (not Top, not Core) · not sent when the last closed M15 candle at the entry minute closed against their side of the M15 EMA 50 (buy below, sell above; on it = sent) · only left out: no other signal is let in, no limit or count changes · Golden Map after cost · Wide list at the tier lot ({lots.top} / {lots.core} / {lots.wide}) · Golden Grid and Golden Harvest unchanged · {M.set.wide ? "on" : "off (paper)"}</p></div>
+        <span>{M.held.length} held back · with <b className={cls(W.total)}>{usd(W.total)}</b> · without <b className={cls(O.total)}>{usd(O.total)}</b></span></div>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>Trading day</th><th>Held back</th><th>They would have made<span className="entry-sub">tier lot {lots.wide}</span></th><th>Wide list with the filter</th><th>Wide list without</th></tr></thead>
+          <tbody><tr><td><b>Total</b></td><td><b>{M.held.length}</b></td><td className={cls(O.total - W.total)}><b>{usd(O.total - W.total)}</b></td><td className={cls(W.total)}><b>{usd(W.total)}</b></td><td className={cls(O.total)}><b>{usd(O.total)}</b></td></tr>
+            {days.map((d) => { const h = heldBy.get(d); return <tr key={d}><td>{shortDay(d)}</td><td>{h?.n ?? "—"}</td><td className={cls(h?.v)}>{h ? usd(h.v) : "—"}</td><td className={cls(dv(W, d))}>{usd(dv(W, d))}</td><td className={cls(dv(O, d))}>{usd(dv(O, d))}</td></tr>; })}</tbody></table></div>
+        <details className="gs-m15"><summary>Every signal held back ({M.held.length})</summary>
+          <div className="table-wrap"><table className="gs-table"><thead><tr><th>Time UTC</th><th>PKT</th><th>Play</th><th>Chart</th><th>Side</th><th>Entry</th><th>Reason</th><th>Golden Map (1 lot)</th><th>At the tier lot</th></tr></thead>
+            <tbody>{M.held.length === 0 ? <tr><td className="empty" colSpan={9}>None in this period.</td></tr> : [...M.held].reverse().map((x) => <tr key={`${x.key}|${x.t0}`}><td><b>{utc(x.t0)}</b></td><td>{pkt(x.t0).slice(11)}</td><td>{x.play}</td><td><b>{tfLabel(String(x.tf))}</b></td>
+              <td><span className={`pill ${x.side === "buy" ? "gain" : "loss"}`}>{x.side.toUpperCase()}</span></td><td>{x.entry}</td><td>M15 against</td><td className={cls(x.mapNet)}>{x.mapNet == null ? "open" : usd(x.mapNet)}<span className="entry-sub">{x.mapHow}</span></td><td className={cls(x.mapTierNet)}>{usd(x.mapTierNet)}</td></tr>)}</tbody></table></div></details>
+        <div className="table-wrap"><table className="gs-table"><thead><tr><th>Test (the same rule)</th><th>State</th><th>Held back</th><th>With the filter<span className="entry-sub">test lot, Golden Map</span></th><th>Without</th><th>Change</th></tr></thead>
+          <tbody>{tl.map((t) => { const q = t.m15!, ch = q.withF.total - q.without.total; return <tr key={t.name}><td><b>{t.name}</b><span className="entry-sub">{t.lot} lot</span></td><td>{q.on ? "on" : <i>paper</i>}</td><td>{q.held.length}</td>
+            <td className={cls(q.withF.total)}>{usd(q.withF.total)}</td><td className={cls(q.without.total)}>{usd(q.without.total)}</td><td className={cls(ch)}>{usd(ch)}</td></tr>; })}</tbody></table></div>
+      </section>; })()}
 
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW</p><h2>What the community receives</h2><p className="entry-sub">Core signals 09:00–17:59 PKT · label at the signal: Top · Confirmed (a live double), Top (M20 or above), Core · no daily cap</p></div><span>{rep.community.length} signals</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>Lot</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>A week</th><th>A day</th></tr></thead>

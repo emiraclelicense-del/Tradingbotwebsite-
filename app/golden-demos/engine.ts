@@ -76,7 +76,7 @@ export type RtcTag = { on: boolean; k3: boolean; ed: number; v0: number | null; 
 // al = how many of the 10 charts are on its side (Bounce) / M5 on its side (Reclaim); x13 = aligned, lot x1.3 (switch 2 on)
 // switch 6 (tide): tide = how many of the four signs are on the trade's side; td = the signs (daily trend, day run, H1, M15);
 // run = the day's run in H1 ATRs (+ up, - down); x113 = lot x1.13 (switch 6b on, tide 4, taken)
-export type Tide = { n: number; daily: boolean | null; dayRun: boolean | null; h1: boolean | null; m15: boolean | null; run: number | null };
+export type Tide = { n: number; daily: boolean | null; dayRun: boolean | null; h1: boolean | null; m15: boolean | null; m15c?: string | null; run: number | null };
 export type Four4 = { dw?: Rule[]; w0?: Rule[]; t0x?: boolean; tide?: Tide; x113?: boolean; fedClose?: number | null; pre: boolean; hit: Rule[]; would: Rule[]; al: number | null; m5: boolean | null; aligned: boolean; x13: boolean; move: number | null; mins: number | null };
 // Kaiser 18 Dec (open trades window): a live 1-minute candle (m = UTC minute, ms / 60000) and the book of the open trades
 export type LiveBar = { m: number; h: number; l: number; c: number };
@@ -182,8 +182,12 @@ export const NEW22E_LIVE = "2026-12-22T19:50:00Z";
 export const NYL_LIVE = "2026-12-22T21:20:00Z";
 // Kaiser 22 Dec note 1: the Rebound two-close stop went on the website (UTC); worked out from 26 Oct
 export const RTC_LIVE = "2026-12-22T21:32:00Z";
-export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest"; sw: string; to: "on" | "off" | "on paper"; note: string };
+// Kaiser 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
+export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
+export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper"; note: string };
 export const SWITCH_LOG: SwitchLogRow[] = [
+  { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Wide signals", to: "on", note: "Kaiser 23 Dec note 4: a Wide-tier signal is not sent when the last closed M15 candle closed against its side of the M15 EMA 50; Top, Core, Reclaim M5-M6, Golden Grid and Golden Harvest unchanged" },
+  { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Reclaim New York and Break M5 tests", to: "on paper", note: "Kaiser 23 Dec note 4: the same rule, worked out and shown, not applied" },
   { at: RTC_LIVE, where: "Golden Grid", sw: "Rebound two-close stop", to: "on", note: "Kaiser 22 Dec note 1: Rebounds with the 3-zone target and on M10 and up: 2 M5 closes beyond the zone stop, emergency 1.5 x; Golden Signals and Harvest unchanged" },
   { at: NYL_LIVE, where: "Golden Grid + Harvest", sw: "New York lock", to: "on", note: "Kaiser 22 Dec (decided): day line 60,000, 1.5 x H1 ATR; 1.25 and 1.0 worked out on paper; Golden Signals unchanged" },
   ...["Double turn pause", "Bull→Bear Asia only", "NY first hour release", "Rebound 3-zone target"].map((sw): SwitchLogRow => ({ at: NEW_LIVE, where: "Golden Grid", sw, to: "on", note: "Kaiser 18 Dec v2, on trial" })),
@@ -1099,7 +1103,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // switch 6: the tide at the entry, every play (daily trend = the trading day's reading, last completed daily candle)
     const tdr = tideAt(data.four, ms, r.side), dtd = Number.isFinite(ms) ? quiet[tradingDayOf(ms)] : undefined;
     const daily = dtd?.t == null ? null : dtd.t !== 0 && dtd.t === (r.side.toLowerCase() === "buy" ? 1 : -1);
-    const tide: Tide = { daily, dayRun: tdr.dayRun, h1: tdr.h1, m15: tdr.m15, run: tdr.run, n: [daily, tdr.dayRun, tdr.h1, tdr.m15].filter((v) => v === true).length };
+    const tide: Tide = { daily, dayRun: tdr.dayRun, h1: tdr.h1, m15: tdr.m15, m15c: tdr.m15c, run: tdr.run, n: [daily, tdr.dayRun, tdr.h1, tdr.m15].filter((v) => v === true).length };
     // 6a; with 6c only when the day's run is 2.0 H1 ATR or more against the trade (run x side <= -2.0; t0x = tide 0 but not that)
     const dirS = r.side.toLowerCase() === "buy" ? 1 : -1, ranAgainst = tide.run != null && tide.run * dirS <= -2.0, t0x = r.play === 3 && tide.n === 0 && !ranAgainst;
     if (r.play === 3 && tide.n === 0 && (!s6c || ranAgainst)) would.push("Tide 0 Reclaim");

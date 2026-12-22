@@ -35,6 +35,7 @@ export type Trade = {
   mapPl: number | null; mapHow: string;   // Kaiser 16 Dec: the Golden Map exit of the same trade (one lot, before cost) and which exit it is
   block: number; hours: boolean;     // in the signal hours
   section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
+  m15x: boolean;                     // Kaiser 23 Dec Signals M15 filter: the last closed M15 candle at the entry minute closed against the trade's side of its EMA 50
 };
 export type Signal = Trade & {
   net: number | null;                // one lot after cost
@@ -45,6 +46,15 @@ export type Signal = Trade & {
 };
 
 const cutMin = (iso: string) => Math.floor(Date.parse(iso) / 60000);
+// Kaiser 23 Dec "Signals M15 filter": the last M15 candle closed at or before the entry minute (quarter hours, built from the same
+// 1-minute prices as the page) against its EMA 50: a buy below it, a sell above it; a close exactly on the EMA 50 does not count
+const m15Against = (r: Row) => { const c = r.f4?.tide?.m15c ?? null; return r.side.toLowerCase() === "sell" ? c === "+" : c === "-"; };
+// wide = on for the Wide-tier signals (not Top, not Core); rny / bm5 = the Reclaim New York and Break M5 tests (paper while off)
+export type M15Set = { wide: boolean; rny: boolean; bm5: boolean };
+export const M15_DEFAULT: M15Set = { wide: true, rny: false, bm5: false };
+// a signal the switch holds back: only left out (blocks, doubles, confirmed labels and every count stay as they were worked out)
+export const m15Held = (s: { tier: "Top" | "Core" | "Wide"; m15x: boolean }) => s.tier === "Wide" && s.m15x;
+export const M15_TESTS: Partial<Record<TestName, keyof M15Set>> = { "Reclaim New York": "rny", "Break M5": "bm5" };
 // the daily close 16:45 New York at or after minute m (both plays close there at the latest)
 const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const nyClose = (m: number) => {
@@ -70,7 +80,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
     const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
       t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS });
+      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS, m15x: m15Against(r) });
   }
   trades.sort(byTime);
   // blocks: per play and side, 5 minutes or less after the block's last trade
@@ -195,7 +205,7 @@ export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAU
       const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
       trades.push({ r, key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
         t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-        entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false });
+        entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false, m15x: m15Against(r) });
     }
     let firsts: (Trade & { r: Row })[] = [];
     if (T.mode === "block") {

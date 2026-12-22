@@ -204,6 +204,10 @@ main.tv-wide .tv-table td.tv-runs{font-size:13px}
 /* M1 Data: the selected filter button stands out from the hover look */
 .m1-filters .time-filter-buttons button.active{background:#70f1bb;border-color:#70f1bb;color:#06251a;box-shadow:0 0 0 2px rgba(112,241,187,.35)}.m1-filters .time-filter-buttons button.active:hover{background:#8ff5ca;color:#06251a}.m1-filters .time-filter legend b{color:#70f1bb}
 body[data-theme="light"] .m1-filters .time-filter-buttons button.active{background:#1aae72;border-color:#1aae72;color:#fff}body[data-theme="light"] .m1-filters .time-filter legend b{color:#11623c}
+/* M1 Data filters: "Stored for" and From/To on their own line under the buttons; Days right under Timeframe */
+.m1-filters .time-filter-buttons .tv-dates{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px;color:#aebcb8;font-size:12px;font-weight:700}.m1-filters .tv-dates button{width:auto;min-height:30px;padding:5px 10px;font-size:12px;font-weight:700;white-space:nowrap}body[data-theme="light"] .m1-filters .time-filter-buttons .tv-dates{color:#36564d}
+@media(min-width:761px){.m1-filters[aria-label="Filters"]{grid-template-rows:auto 1fr}.m1-filters[aria-label="Filters"]>.time-filter:nth-child(1){grid-column:1;grid-row:1}.m1-filters[aria-label="Filters"]>.time-filter:nth-child(2){grid-column:2;grid-row:1/3}.m1-filters[aria-label="Filters"]>.time-filter:nth-child(3){grid-column:1;grid-row:2}}
+@media(max-width:760px){.m1-filters .time-filter:nth-child(n) .time-filter-buttons button{white-space:normal;line-height:1.2}}
 .period-line{margin:10px 0 0;font-size:13px;color:#aebcb8}.period-line b{color:#edf5f3}.period-line .entry-sub{display:block;margin-top:3px;font:12px 'DM Mono',monospace;color:#8a9a96}
 /* Golden Gate Updated (17 Dec): the summary in two rows - five counts, then the six P/L cards (no lone card on its own line) */
 .tv-stats.tv-stats-counts{margin-bottom:8px}

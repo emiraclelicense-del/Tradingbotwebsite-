@@ -2,6 +2,7 @@
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
+import { goldenForTools } from "../../golden-snapshot";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
@@ -119,7 +120,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const section = pick(a.section, SECTIONS, "today");
   if (!READY.includes(section)) return { page: "Golden Dashboard (/)", section, ready: false, note: `This section is not built yet; it comes in the order of Kaiser's design. Ready now: ${READY.join(", ")}.` };
   const f = filtersOf(a);
-  const data = await loadGolden(pub);
+  const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
   const grid = gridOf(data, false), p = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",

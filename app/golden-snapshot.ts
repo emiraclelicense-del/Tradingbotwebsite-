@@ -1,0 +1,66 @@
+// The Golden rows (Golden Bounce / Break / Rebound / Reclaim from tv_trades with the same fixes, Part K readings, quiet days, H4 ADX,
+// C1 bars, 1-minute and daily candles) read ONCE on this server and kept in memory: /api/golden-data sends this copy to the pages,
+// and the connector (/api/mcp) uses the same copy (22 Dec, speed: before, each connector call read about 12 MB again, about 4 s).
+// Kept on globalThis, so every route of this server process shares the one copy.
+import { createClient } from "@supabase/supabase-js";
+import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
+import { addKm, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
+
+/** gz = gzip of the JSON; br = brotli of the same JSON (about 30 % smaller), made in the background after the copy is read */
+export type Snap = { at: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
+type Store = { last: Snap | null; building: Promise<Snap> | null; brBusy: boolean };
+const store: Store = ((globalThis as { __goldenSnap?: Store }).__goldenSnap ??= { last: null, building: null, brBusy: false });
+
+export const SNAP_FRESH_MS = 60_000;
+
+async function build(v: string): Promise<Snap> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("no database settings");
+  // the publishable key: exactly what a visitor's browser may read (no demo account trades)
+  const d = await loadGolden(createClient(url, key, { auth: { persistSession: false } }), { live: false });
+  if (d.error) throw new Error(d.error);
+  // about 15 MB of JSON, about 2 MB gzip / 1.4 MB brotli
+  // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
+  const json = Buffer.from(JSON.stringify({ ...d, live: [] }));
+  const snap: Snap = { at: Date.now(), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
+  store.last = snap;
+  // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready
+  if (!store.brBusy) {
+    store.brBusy = true;
+    brotliCompress(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: json.length } }, (err, out) => {
+      store.brBusy = false;
+      if (!err) snap.br = new Uint8Array(out);
+    });
+  }
+  return snap;
+}
+
+/**
+ * The kept copy. fresh: read again now. v: the copy of that mark of the TradingView rows (/api/tv-sync "sig").
+ * maxAgeMs: wait for a new read when the kept copy is older (default: never wait; an older copy is served and a new one read behind it).
+ */
+export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: number } = {}): Promise<Snap> {
+  const v = o.v ?? "", last = store.last, age = last ? Date.now() - last.at : Infinity;
+  const hit = last && !o.fresh && (v ? last.v === v : true) && (o.maxAgeMs == null || age <= o.maxAgeMs) ? last : null;
+  if (hit && !v && age >= SNAP_FRESH_MS && !store.building) {
+    store.building = build("").finally(() => { store.building = null; });
+    store.building.catch(() => undefined);
+  }
+  return hit ?? (await (store.building ??= build(v).finally(() => { store.building = null; })));
+}
+
+/**
+ * The connector's Golden data: the kept copy (at most about 90 s old) + the demo account trades read with the given client,
+ * the same way the pages get it (loadGoldenFast). Each call gets its own parsed copy. Falls back to a full read on any failure.
+ */
+export async function goldenForTools(db: Parameters<typeof loadGolden>[0]): Promise<GoldenData> {
+  try {
+    const [snap, lv] = await Promise.all([goldenSnap({ maxAgeMs: 90_000 }), loadLive(db)]);
+    const d = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
+    if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
+    addKm(d.km);
+    return { ...d, live: lv.live, error: lv.error };
+  } catch {
+    return loadGolden(db);
+  }
+}

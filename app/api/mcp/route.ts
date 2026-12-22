@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { goldenForTools } from "../../golden-snapshot";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
 const ISO_T = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
@@ -357,7 +358,7 @@ function goldenFilter(a: Record<string, unknown>) {
 
 async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f, strat, demo } = goldenFilter(a);
-  const data = await loadGolden(pub);
+  const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, f);
   // Kaiser 18 Dec (open trades window): today's 1-minute candles, for the open P/L at the last close
@@ -516,7 +517,7 @@ async function zonesTool(db: Db, pub: Db, a: Record<string, unknown>) {
   const got = await paged(build, 60000).catch(async (e: Error) => { if (!/touch_n|touches|src/.test(e.message)) throw e; cols = /touch_n|touches/.test(e.message) ? cols.replace(",touch_n,touches,src", "") : cols.replace(",src", ""); return paged(build, 60000); });
   const { rows: zr, more } = got;
   const zones = (zr as ZoneRow[]).map((z) => ({ ...z, zid: Number(z.zid), dir: Number(z.dir), top: Number(z.top), bottom: Number(z.bottom), sl: z.sl == null ? null : Number(z.sl) }));
-  const data = await loadGolden(pub);
+  const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
   const g = computeGolden(data, goldenFilter({}).f);
   const rep = zonesReport(zones, g.all, data.four, reasonOf, { plays });
@@ -701,7 +702,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     return { count: out.length, ...note(more), ...(seen ? { seen_at: seen } : {}), rows: out };
   }
   if (name === "golden_harvest") {
-    const data = await loadGolden(pub);
+    const data = await goldenForTools(pub);
     if (data.error) throw new Error(data.error);
     const sw: HvSw = { ...HV_SW };
     if (typeof a.switches === "string") for (const kv of a.switches.split(",")) { const [k, v] = kv.split("=").map((x) => x.trim().toLowerCase()); if (k in sw && (v === "on" || v === "off")) sw[k as HvKey] = v === "on"; }
@@ -731,7 +732,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     };
   }
   if (name === "golden_signals") {
-    const data = await loadGolden(pub);
+    const data = await goldenForTools(pub);
     if (data.error) throw new Error(data.error);
     const fromMs = f ? Date.parse(f) : CHECK_FROM, toMs = t ? Date.parse(t) : CHECK_TO;
     const rep = signalsReport(data, fromMs, toMs);

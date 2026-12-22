@@ -48,17 +48,19 @@ export default function GoldenHarvestPage() {
   const per = useMemo(() => rec.filter((t) => t.s0 >= g.from / 60000 && t.s0 < g.to / 60000), [rec, g.from, g.to]);
   const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
   const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
-  // Kaiser 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
-  const [wo, setWo] = useState<{ key: string; v: Record<string, { profit: number; dd: number; n: number } | null> }>({ key: "", v: {} });
-  const woKey = JSON.stringify([data.readAt, sw]);
-  const runWo = () => {
-    if (!src) return;
-    const out: Record<string, { profit: number; dd: number; n: number } | null> = {};
-    setWo({ key: woKey, v: {} });
-    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, sw, c); const h = R ? hvStats(R, data.four, tier) : null;
-      out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd, n: h.st.n } : null; setWo({ key: woKey, v: { ...out } }); } })();
-  };
   const full = useMemo(() => hvStats(rec, data.four, tier), [rec, data.four, tier]);
+  // Kaiser 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
+  const [wo, setWo] = useState<{ key: string; base: { profit: number; dd: number } | null; v: Record<string, { profit: number; dd: number; n: number } | null> }>({ key: "", base: null, v: {} });
+  // kept until a switch changes (the page reads the newest rows every minute; that does not wipe the table, "Work out" again refreshes it)
+  const woKey = JSON.stringify(sw);
+  const runWo = () => {
+    if (!src || !full) return;
+    const base = { profit: full.st.profit, dd: full.st.eq.peak.usd };   // "with" from the same data as the "without" lines
+    const out: Record<string, { profit: number; dd: number; n: number } | null> = {};
+    setWo({ key: woKey, base, v: {} });
+    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, sw, c); const h = R ? hvStats(R, data.four, tier) : null;
+      out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd, n: h.st.n } : null; setWo({ key: woKey, base, v: { ...out } }); } })();
+  };
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
 
   return <main className="dark-theme gm-page gm-hv">
@@ -134,13 +136,13 @@ export default function GoldenHarvestPage() {
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
 
-    {full && <section className="table-card"><div className="table-title"><h2>With / without each change (Kaiser 22 Dec, items 14-16)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board</span></div>
+    {full && <section className="table-card"><div className="table-title"><h2>With / without each change (Kaiser 22 Dec, items 14-16)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board{wo.key === woKey ? <> · <button type="button" onClick={runWo} disabled={!src}>Work out again</button></> : null}</span></div>
       {wo.key !== woKey ? <p className="gm-plan-note"><button type="button" className="primary" onClick={runWo} disabled={!src}>Work out</button> (about a second a line)</p>
         : <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Change</th><th>With (now)</th><th>Without</th><th>The change makes</th><th>Drawdown with / without</th></tr></thead>
-          <tbody>{HV_CHANGES.map((c) => { const w = wo.v[c.k]; return <tr key={c.k}><td><b>{c.label}</b></td><td className={cls(full.st.profit)}>{usd0(full.st.profit)}</td>
+          <tbody>{HV_CHANGES.map((c) => { const w = wo.v[c.k], B = wo.base ?? { profit: full.st.profit, dd: full.st.eq.peak.usd }; return <tr key={c.k}><td><b>{c.label}</b></td><td className={cls(B.profit)}>{usd0(B.profit)}</td>
             <td>{c.k in wo.v ? (w ? <span className={cls(w.profit)}>{usd0(w.profit)}</span> : "off on the board") : "working out…"}</td>
-            <td>{w ? <b className={cls(full.st.profit - w.profit)}>{sg0(full.st.profit - w.profit)}</b> : "—"}</td>
-            <td>{w ? `${usd0(full.st.eq.peak.usd)} / ${usd0(w.dd)}` : "—"}</td></tr>; })}</tbody></table></div>}
+            <td>{w ? <b className={cls(B.profit - w.profit)}>{sg0(B.profit - w.profit)}</b> : "—"}</td>
+            <td>{w ? `${usd0(B.dd)} / ${usd0(w.dd)}` : "—"}</td></tr>; })}</tbody></table></div>}
     </section>}
 
     {weeks.length > 0 && <section className="table-card"><div className="table-title"><h2>By week</h2><span className="tv-title-right">its lot plan, after cost · weeks from Monday (trading days to 17:00 New York)</span></div>

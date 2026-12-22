@@ -48,12 +48,19 @@ const CANDLE_DAYS = 3;
 export default function GoldenDashboard() {
   // light / dark: the device's own setting first; the sun button switches the whole page and is remembered
   // Kaiser 21 Dec: light by default (a new key, so everyone starts light), dark for Presentation
+  // 22 Dec: Presentation starts dark but has its own sun button too (white view), remembered separately
   const [theme0, setTheme] = useState<"dark" | "light">("light");
-  useEffect(() => { const s = localStorage.getItem("gd-theme-21dec"); if (s === "light" || s === "dark") setTheme(s); }, []);
+  const [presTheme, setPresTheme] = useState<"dark" | "light">("dark");
+  useEffect(() => {
+    const s = localStorage.getItem("gd-theme-21dec"); if (s === "light" || s === "dark") setTheme(s);
+    const p = localStorage.getItem("gd-pres-theme"); if (p === "light" || p === "dark") setPresTheme(p);
+  }, []);
   const [present, setPresent] = useState(false);
-  const theme = present ? "dark" : theme0;
+  const theme = present ? presTheme : theme0;
   useEffect(() => { document.body.dataset.theme = theme; }, [theme]);
-  const flipTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-theme-21dec", n); return n; });
+  const flipTheme = () => present
+    ? setPresTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-pres-theme", n); return n; })
+    : setTheme((t) => { const n = t === "dark" ? "light" : "dark"; localStorage.setItem("gd-theme-21dec", n); return n; });
   const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
   useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
 

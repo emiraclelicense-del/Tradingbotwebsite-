@@ -14,7 +14,9 @@ let mem={};try{mem=JSON.parse(localStorage.gr||'{}')}catch{}
 const opt={vp:!!mem.vp,zz:!!mem.zz};
 const save=()=>{try{localStorage.gr=JSON.stringify({day:S.day,tf:S.tf,spd,vp:opt.vp,zz:opt.zz})}catch{}};
 const S={day:DAYS.length?DAYS[DAYS.length-1][0]:'',tf:mem.tf||'own',play:'All',ch:'All',kind:'Taken',sel:null,clock:0,lo:0,hi:0,on:false,follow:true};
-let K=[],T=[],trades=[],shown=[],bars=[],lastB=null,ema=[],i0=0;
+let K=[],T=[],trades=[],shown=[],bars=[],lastB=null,ema=[],i0=0,E5=[];
+/* (Kaiser 22 Dec replay) the runner's line: EMA 50 of the M5 closes, whatever chart is shown (value at each minute, the open M5 bar counted as it stands) */
+function m5ema(){const k=2/51;E5=new Array(K.length);let prev=null,cur=null,last=null;for(let i=0;i<K.length;i++){const q=Math.floor(K[i][0]/5);if(last!==null&&q!==last)prev=cur;last=q;cur=prev==null?K[i][4]:prev+k*(K[i][4]-prev);E5[i]=cur}}
 const cache={};
 // (site, user 22 Dec) the play and chart filters act on the whole replay: the list, the chart marks, the day's figures and the line
 const inF=t=>(S.play==='All'||t.play===S.play)&&(S.ch==='All'||t.chart===S.ch),fOn=()=>S.play!=='All'||S.ch!=='All',fName=()=>[S.play,S.ch].filter(x=>x!=='All').join(' ');
@@ -25,7 +27,7 @@ const rows=w=>cache['t'+w]??=api.trades(w).then(([h,...r])=>r.map(a=>Object.from
 const chart=LC.createChart($('chart'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:12},rightPriceScale:{scaleMargins:{top:.12,bottom:.16}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7,minBarSpacing:1.5},crosshair:{mode:0},handleScroll:{vertTouchDrag:false}});
 const cs=chart.addCandlestickSeries({priceLineVisible:true,lastValueVisible:true,priceFormat:{type:'price',precision:2,minMove:.01}});
 const vs=chart.addHistogramSeries({priceScaleId:'v',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false});chart.priceScale('v').applyOptions({scaleMargins:{top:.88,bottom:0}});
-const es=chart.addLineSeries({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+const es=chart.addLineSeries({lineWidth:1,priceLineVisible:false,lastValueVisible:true,title:'M5 EMA 50',crosshairMarkerVisible:false});
 const eqc=LC.createChart($('eq'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:11},rightPriceScale:{scaleMargins:{top:.18,bottom:.18}},timeScale:{timeVisible:true,secondsVisible:false},handleScroll:false,handleScale:false,crosshair:{mode:0}});
 const eqs=eqc.addBaselineSeries({baseValue:{type:'price',price:0},lineWidth:2,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',minMove:1,formatter:v=>usd(v)}});
 // (site fix) the low / high marks ask the price scale for room above and below; early in a day (few minutes, wide bars) they ask
@@ -39,18 +41,20 @@ const paint=()=>{C=Object.fromEntries(['card','in','line','ink','soft','up','dn'
 const box={_c:null,attached(p){this._c=p},detached(){this._c=null},updateAllViews(){},paneViews(){return[{zOrder:()=>'bottom',renderer:()=>({draw:t=>this.draw(t)})}]},
  draw(tg){const t=S.sel;if(!t||!bars.length||S.clock<t.entryMin)return;const ts=chart.timeScale(),x1=ts.timeToCoordinate(bt(t.entryMin)),x2=ts.timeToCoordinate(bt(Math.min(S.clock,t.exitMin))),y=p=>cs.priceToCoordinate(p);if(x1==null||x2==null)return;
  tg.useBitmapCoordinateSpace(({context:c,horizontalPixelRatio:h,verticalPixelRatio:v})=>{const w=Math.max(x2-x1,ts.options().barSpacing)+ts.options().barSpacing/2,X=(x1-ts.options().barSpacing/2)*h,E=y(t.entry),r=(p,col,a)=>{const q=y(p);if(q==null||E==null)return;c.globalAlpha=a;c.fillStyle=col;c.fillRect(X,Math.min(E,q)*v,(w+ts.options().barSpacing/2)*h,Math.abs(q-E)*v);c.globalAlpha=1};
-  const best=t.side*(t.exit-t.target)>0&&S.clock>=t.exitMin?t.exit:t.target;r(best,C.up,.10);r(t.target,C.up,.10);r(t.stop,C.dn,.16)})}};
-cs.attachPrimitive(box);cs.applyOptions({autoscaleInfoProvider:o=>{const r=o(),t=S.sel;if(r&&r.priceRange&&t){const q=r.priceRange;q.minValue=Math.min(q.minValue,t.stop,t.target);q.maxValue=Math.max(q.maxValue,t.stop,t.target)}return r}});
+  const best=t.side*(t.exit-t.target)>0&&S.clock>=t.exitMin?t.exit:t.target;r(best,C.up,.10);r(t.target,C.up,.10);r(sl(t),C.dn,.16)})}};
+/* M5-close trades: the stop is an M5 close $10 against the entry; the emergency stop on touch is $20 ($15 on Guard rows) */
+const sl=t=>t.m5stop?t.entry-t.side*10:t.stop,emg=t=>t.entry-t.side*(t.exitUsed==='Guard'?15:20);
+cs.attachPrimitive(box);cs.applyOptions({autoscaleInfoProvider:o=>{const r=o(),t=S.sel;if(r&&r.priceRange&&t){const q=r.priceRange;const z=t.m5stop?emg(t):t.stop;q.minValue=Math.min(q.minValue,z,t.target);q.maxValue=Math.max(q.maxValue,z,t.target)}return r}});
 const tfMin=()=>{if(S.tf!=='own')return+S.tf;const c=S.sel?S.sel.chart:'M5';return c[0]==='H'?60:+c.slice(1)},buck=m=>{const n=tfMin();return Math.floor(m/n)*n},bt=m=>(buck(m)+PKT)*60;
 const idx=m=>{let a=0,b=K.length-1;while(a<b){const c=(a+b+1)>>1;K[c][0]<=m?a=c:b=c-1}return a};
 const alpha=(c,a)=>c.startsWith('rgb(')?c.replace('rgb(','rgba(').replace(')',`,${a})`):c;
 function build(){const n=tfMin(),e=idx(S.clock),from=Math.max(0,e-n*400);bars=[];ema=[];let b=null,x=null;const k=2/51;
- for(let i=from;i<=e;i++){const c=K[i],t=Math.floor(c[0]/n)*n;if(!b||b.t!==t){if(b)push();b={t,o:c[1],h:c[2],l:c[3],c:c[4],v:c[5]}}else{b.h=Math.max(b.h,c[2]);b.l=Math.min(b.l,c[3]);b.c=c[4];b.v+=c[5]}}
+ for(let i=from;i<=e;i++){const c=K[i],t=Math.floor(c[0]/n)*n;if(!b||b.t!==t){if(b)push();b={t,o:c[1],h:c[2],l:c[3],c:c[4],v:c[5]}}else{b.h=Math.max(b.h,c[2]);b.l=Math.min(b.l,c[3]);b.c=c[4];b.v+=c[5]}b.li=i}
  function push(){x=x==null?b.c:x+k*(b.c-x);bars.push(b);ema.push(x)}
- push();cs.setData(bars.map(cb));vs.setData(bars.map(vb));es.setData(bars.map((q,i)=>({time:(q.t+PKT)*60,value:ema[i]})).slice(Math.min(50,bars.length-1)));i0=e}
+ push();cs.setData(bars.map(cb));vs.setData(bars.map(vb));es.setData(bars.filter(q=>q.li>=250).map(q=>({time:(q.t+PKT)*60,value:E5[q.li]})));i0=e}
 const cb=b=>({time:(b.t+PKT)*60,open:b.o,high:b.h,low:b.l,close:b.c}),vb=b=>({time:(b.t+PKT)*60,value:b.v,color:alpha(b.c>=b.o?C.up:C.dn,.35)});
-function advance(e){const n=tfMin(),k=2/51;for(let i=i0+1;i<=e;i++){const c=K[i],t=Math.floor(c[0]/n)*n;let b=bars[bars.length-1];if(b.t!==t){b={t,o:c[1],h:c[2],l:c[3],c:c[4],v:c[5]};bars.push(b);ema.push(0)}else{b.h=Math.max(b.h,c[2]);b.l=Math.min(b.l,c[3]);b.c=c[4];b.v+=c[5]}
-  const p=ema[ema.length-2]??b.c;ema[ema.length-1]=p+k*(b.c-p);if(i===e||Math.floor(K[i+1][0]/n)*n!==t){cs.update(cb(b));vs.update(vb(b));es.update({time:(b.t+PKT)*60,value:ema[ema.length-1]})}}i0=e}
+function advance(e){const n=tfMin(),k=2/51;for(let i=i0+1;i<=e;i++){const c=K[i],t=Math.floor(c[0]/n)*n;let b=bars[bars.length-1];if(b.t!==t){b={t,o:c[1],h:c[2],l:c[3],c:c[4],v:c[5]};bars.push(b);ema.push(0)}else{b.h=Math.max(b.h,c[2]);b.l=Math.min(b.l,c[3]);b.c=c[4];b.v+=c[5]}b.li=i;
+  const p=ema[ema.length-2]??b.c;ema[ema.length-1]=p+k*(b.c-p);if(i===e||Math.floor(K[i+1][0]/n)*n!==t){cs.update(cb(b));vs.update(vb(b));if(i>=250)es.update({time:(b.t+PKT)*60,value:E5[i]})}}i0=e}
 /* profit of a trade at the clock */
 const part={Strike:1,Run:.5,Split:.5,Guard:.3},fin=t=>(t.result1lot-17)*t.lot,frac=t=>part[t.exitUsed]??0,hitAt=t=>t.targetMin!=null&&t.targetMin<=t.exitMin&&frac(t)?t.targetMin:null;
 const pl=(t,m,p)=>{if(m<t.entryMin)return null;if(m>=t.exitMin)return{done:1,v:fin(t),bank:0};const h=hitAt(t),f=h!=null&&h<=m?frac(t):0,bank=f*t.side*(t.target-t.entry)*100*t.lot;return{v:bank+(1-f)*t.side*(p-t.entry)*100*t.lot-17*t.lot,bank,half:f}};
@@ -98,14 +102,14 @@ function zzDraw(){if(!opt.zz||bars.length<3){zs.setData([]);return}const B=bars,
  const D=[];let last=-1;for(const[i,v]of P){if(i>last){D.push({time:(B[i].t+PKT)*60,value:v});last=i}}zs.applyOptions({color:C.buy});zs.setData(D)}
 function marks(){const m=S.clock,A=[],L=S.sel?[S.sel]:shown;for(const t of L){if(t.entryMin<=m)A.push({time:bt(t.entryMin),position:t.side>0?'belowBar':'aboveBar',shape:t.side>0?'arrowUp':'arrowDown',color:t.side>0?C.buy:C.sell,size:S.sel?1.6:1,text:S.sel?(t.side>0?'Buy ':'Sell ')+px(t.entry):''});
   if(S.sel){const h=hitAt(t);if(h!=null&&h<=m&&h<t.exitMin)A.push({time:bt(h),position:t.side>0?'aboveBar':'belowBar',shape:'circle',color:C.up,size:1,text:`${frac(t)*100}% closed`})}
-  if(t.exitMin<=m){const v=t.result1lot,h=S.sel&&hitAt(t);A.push({time:bt(t.exitMin),position:(t.side>0)!==(h!=null&&h!==0&&h<t.exitMin)?'aboveBar':'belowBar',shape:'circle',color:v>0?C.up:v<0?C.dn:'#8A9692',size:S.sel?1.4:.8,text:S.sel?'Closed':''})}}
+  if(t.exitMin<=m){const v=t.result1lot-17,h=S.sel&&hitAt(t);A.push({time:bt(t.exitMin),position:(t.side>0)!==(h!=null&&h!==0&&h<t.exitMin)?'aboveBar':'belowBar',shape:'circle',color:v>0?C.up:v<0?C.dn:'#8A9692',size:S.sel?1.4:.8,text:S.sel?'Closed':''})}}
  const key=A.length+'|'+S.tf+(S.sel?.id||'')+C.up;if(key===mkey)return;mkey=key;A.sort((a,b)=>a.time-b.time);const f=(bars[0].t+PKT)*60;cs.setMarkers(A.filter(a=>a.time>=f))}
-function setLines(){lines.forEach(l=>cs.removePriceLine(l.o));lines=[];const t=S.sel;if(!t)return;const add=(p,c,s,n)=>lines.push({n,o:cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:true,title:n})});add(t.entry,t.side>0?C.buy:C.sell,2,'Entry');add(t.stop,C.dn,0,'Stop');add(t.target,C.up,0,'Target')}
+function setLines(){lines.forEach(l=>cs.removePriceLine(l.o));lines=[];const t=S.sel;if(!t)return;const add=(p,c,s,n)=>lines.push({n,o:cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:true,title:n})});add(t.entry,t.side>0?C.buy:C.sell,2,'Entry');if(t.m5stop){add(sl(t),C.dn,1,'Stop (M5 close)');add(emg(t),C.dn,0,'Emergency stop')}else add(t.stop,C.dn,0,'Stop');add(t.target,C.up,0,'Target')}
 const put=(e,v,c='')=>{e.textContent=v;e.className=c};
 function draw(full){const e=idx(S.clock);if(full||e<i0||e-i0>600){mkey='';build()}else if(e>i0)advance(e);if(full)setLines();marks();
- const m=S.clock,p=price();let done=0,open=0,n=0,w=0,l=0;for(const t of trades)if(t.taken&&inF(t)){const r=pl(t,m,p);if(!r)continue;if(r.done){done+=r.v;t.result1lot>0?w++:t.result1lot<0?l++:0}else{done+=r.bank;open+=r.v-r.bank;n++}}
+ const m=S.clock,p=price();let done=0,open=0,n=0,w=0,l=0;for(const t of trades)if(t.taken&&inF(t)){const r=pl(t,m,p);if(!r)continue;if(r.done){done+=r.v;const nt=t.result1lot-17;nt>0?w++:nt<0?l++:0}else{done+=r.bank;open+=r.v-r.bank;n++}}
  put($('s2'),usd(done),cl(Math.round(done)));put($('s3'),n?usd(open):'none',n?cl(Math.round(open)):'soft');$('l3').textContent=n?`Open now (${n})`:'Open now';
- const t=S.sel;if(t){const r=pl(t,m,p);$('l1').textContent=!r?'Waiting for entry':r.done?'Closed':r.half?'Open, target hit':'Open';put($('s1'),r?usd(r.v):hm(t.entryMin),r?cl(Math.round(r.v)):'')}else{$('l1').textContent='Won / lost';put($('s1'),`${w} / ${l}`)}
+ const t=S.sel;if(t){const r=pl(t,m,p);$('l1').textContent=!r?'Waiting for entry':r.done?'Closed':r.half?'Open, target hit':'Open';put($('s1'),r?usd(r.v):hm(t.entryMin),r?cl(Math.round(r.v)):'')}else{$('l1').textContent='Won / lost after cost';put($('s1'),`${w} / ${l}`)}
  eqDraw();vpUpd();zzDraw();$('now').textContent=hm(m);$('pos').value=e;$('leg').textContent=`Gold, ${S.tf==='own'&&S.sel?S.sel.chart[0]==='H'?'H1':S.sel.chart:tfMin()===60?'H1':'M'+tfMin()}  ${px(p)}`;
  if(done_!==(done_=trades.filter(x=>x.exitMin<=m).length+'|'+(t?pl(t,m,p)?.done:''))){if($('hide').checked)list();card()}}
 let done_='';
@@ -122,9 +126,9 @@ function card(){const c=$('tcard');c.replaceChildren();const t=S.sel;if(!t){cons
  if(!t.taken)c.append(el('p','say soft',`Skipped by the rules: ${t.skip||'no reason logged'}. The result is on paper.`));
  c.append(el('p','say',open?story(t):'Result hidden. Press play and see how it goes.'));
  const kv=el('div','kv'),a=(k,v,z)=>{const d=el('div');d.append(el('span','',k),el('b',z||'',v));kv.append(d)};
- a('Entry',`${hm(t.entryMin)}  ${px(t.entry)}`);a(t.m5stop?'Stop (M5 close)':'Stop',px(t.stop));a('First target',px(t.target));if(open)a('Exit',`${hm(t.exitMin)}  ${px(t.exit)}`);a('Lot',String(t.lot));if(open)a('Result',usd(fin(t)),cl(fin(t)));a('Market',t.dot||'–');a('H1 / H4 ADX',`${t.h1adx??'–'} / ${t.h4adx??'–'}`);a('Tide',t.tide==null?'–':`${t.tide} of 4`);a('Golden Map',t.how||t.exitUsed);c.append(kv);
+ a('Entry',`${hm(t.entryMin)}  ${px(t.entry)}`);if(t.m5stop){a('Stop (M5 close)',px(sl(t)));a('Emergency stop',px(emg(t)))}else a('Stop',px(t.stop));a('First target',px(t.target));if(open)a('Exit',`${hm(t.exitMin)}  ${px(t.exit)}`);a('Lot',String(t.lot));if(open)a('Result',usd(fin(t)),cl(fin(t)));a('Market',t.dot||'–');a('H1 / H4 ADX',`${t.h1adx??'–'} / ${t.h4adx??'–'}`);a('Tide',t.tide==null?'–':`${t.tide} of 4`);a('Golden Map',t.how||t.exitUsed);c.append(kv);
  if(open){const x=el('div','ex'),f=(n,v,on)=>{const d=el('div',on?'on':'');d.append(el('span','',n),el('b',v==null?'':cl(v-17),v==null?'–':usd((v-17)*t.lot)));x.append(d)};f('Golden Map',t.result1lot,1);f('Run',t.run);f('Strike',t.strike);f('Guard',t.guard);c.append(x)}}
-function list(){const hd=$('hide').checked,L=$('list');shown=trades.filter(t=>inF(t)&&(S.kind==='Taken'?t.taken:S.kind==='Skipped'?!t.taken:S.kind==='Won'?t.taken&&t.result1lot>0:t.taken&&t.result1lot<0));
+function list(){const hd=$('hide').checked,L=$('list');shown=trades.filter(t=>inF(t)&&(S.kind==='Taken'?t.taken:S.kind==='Skipped'?!t.taken:S.kind==='Won'?t.taken&&t.result1lot>17:t.taken&&t.result1lot<17));
  L.replaceChildren(...shown.map(t=>{const b=el('button','it'+(t===S.sel?' sel':'')),n=el('span');n.append(el('b','',`${t.play} ${t.chart}`),el('small','',t.taken?`${t.lot} lot`:t.skip));const k=!hd||S.clock>=t.exitMin;b.append(el('b','',hm(t.entryMin)),el('span',t.side>0?'buy':'sell',t.side>0?'▲':'▼'),n,el('b',k?cl(fin(t)):'soft',k?usd(fin(t)):'hidden'));b.onclick=()=>{pick(t);if(innerWidth<1000)$('stage').scrollIntoView({block:'start'})};return b}));if(!shown.length)L.append(el('p','say',' No trades here. Change the filter.'));const q=L.querySelector('.sel');if(q){const r=q.getBoundingClientRect(),o=L.getBoundingClientRect();if(r.top<o.top)L.scrollTop-=o.top-r.top;else if(r.bottom>o.bottom)L.scrollTop+=r.bottom-o.bottom}}
 function pick(t){stop();S.sel=t||null;const d=DAYS.find(x=>x[0]===S.day);if(t){const n=tfMin();S.lo=Math.max(K[0][0],t.entryMin-Math.max(30,6*n));S.hi=t.exitMin+Math.max(20,4*n);S.clock=S.lo}else{S.lo=d[1];S.hi=Math.max(d[2],...trades.filter(x=>x.taken&&inF(x)).map(x=>x.exitMin));S.clock=S.lo}
  const p=$('pos');p.min=idx(S.lo);p.max=idx(S.hi);$('t0').textContent=hm(S.lo);$('t1').textContent=hm(S.hi);done_='';draw(true);view();list();card()}
@@ -152,7 +156,7 @@ group('fplay',['All','Bounce','Break','Rebound','Reclaim'].map(x=>[x,x]),()=>S.p
 group('fkind',['Taken','Won','Lost','Skipped'].map(x=>[x,x]),()=>S.kind,v=>{S.kind=v;re()});
 function fillDays(){const s=$('day'),h=$('hide').checked;s.replaceChildren();let g,w='';for(const d of [...DAYS].reverse()){const k=weekOf(d[0]);if(k!==w){w=k;g=document.createElement('optgroup');g.label='Week of '+dn(k).slice(4).trim();s.append(g)}const o=el('option','',h?dn(d[0]):`${dn(d[0])}   ${usd(d[4])}`);o.value=d[0];g.append(o)}s.value=S.day}
 async function load(day){stop();S.day=day;S.sel=null;$('day').value=day;const i=DAYS.findIndex(d=>d[0]===day);$('dprev').disabled=i<1;$('dnext').disabled=i>=DAYS.length-1;$('now').textContent='Loading…';
- try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);trades=t.filter(x=>x.day===day);fillCh();eqBuild();vpPrev();pick(null);save()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
+ try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);m5ema();trades=t.filter(x=>x.day===day);fillCh();eqBuild();vpPrev();pick(null);save()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
 $('day').onchange=e=>load(e.target.value);const go=n=>{const i=DAYS.findIndex(d=>d[0]===S.day)+n;if(DAYS[i])load(DAYS[i][0])};$('dprev').onclick=()=>go(-1);$('dnext').onclick=()=>go(1);
 const mo=new MutationObserver(paint);mo.observe(root,{attributes:true,attributeFilter:['data-theme']});const mq=matchMedia('(prefers-color-scheme:dark)');mq.addEventListener('change',paint);
 paint();fillDays();

@@ -175,6 +175,7 @@ export const SWITCH_LIVE: Record<string, string> = { dtp: NEW_LIVE, bba: NEW_LIV
 // Kaiser 22 Dec (general): the switch log - when each switch of the Golden Grid (and Harvest) was turned on or off on the website
 // (UTC). NEW22_LIVE = the time the 22 Dec switches went on the website; they are worked out from 26 Oct (not a trial)
 export const NEW22_LIVE = "2026-12-22T12:18:00Z";
+const NEW22_MS = Date.parse(NEW22_LIVE);
 // the time Kaiser's 22 Dec evening switches (wider second close, Reclaim target at tide 4, W on) went on the website
 export const NEW22E_LIVE = "2026-12-22T19:50:00Z";
 // Kaiser 22 Dec (decided) New York lock: the time it went on the website (UTC); worked out from 26 Oct like the 22 Dec switches
@@ -1374,7 +1375,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // the distance from the entry to the zone stop, on touch, before a target in the same minute). Targets, the runner (stop at the
     // entry after the first target, the M5 EMA 50 exit), the 4-hour limit of the 3-zone target and the 16:45 New York close stay.
     // Replayed on the 1-minute candles twice, with the old stop and with the new one; the row moves by the difference. A Run trade
-    // whose old replay does not give its result (within $1, or the same exit minute within $25) is kept as it is (nr).
+    // whose old replay does not give its result (within $1, or the same exit minute, one either way) is kept as it is (nr).
     type RbSim = { v: number; t: string; px: number; why: string } | null;
     const simRb = (r: Row, k3: boolean, two: boolean, N: number, E: number): RbSim | undefined => {
       const e = num(r.entry), st0 = num(r.stop), dir = r.side.toLowerCase() === "buy" ? 1 : -1, s0 = Math.floor(T0(r) / 60000), F = data.four;
@@ -1413,10 +1414,12 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const base = { k3, ed, t0: vO?.t ?? "", px0: vO?.px ?? null, why0: vO?.why ?? "still open" };
       if (x.pl == null || r.map == null || !vO || !vN) { e.row = { ...r, rtc: { on: rtc, ...base, v0: vO?.v ?? null, v: vN?.v ?? null, t: vN?.t ?? "", px: vN?.px ?? null, why: vN?.why ?? "still open" } }; continue; }
       const xMin = (iso: string | undefined) => Math.floor(Date.parse(iso ?? "") / 60000);
-      const fits = k3 || Math.abs(vO.v - r.map) <= 1 || (Math.abs(xMin(vO.t) - xMin(r.mx?.t)) <= 1 && Math.abs(vO.v - r.map) <= 25);
-      if (!fits) { e.row = { ...r, rtc: { on: rtc, ...base, v0: vO.v, v: null, t: "", px: null, why: `not replayed: the 1-minute replay of today's exit gives ${vO.v.toFixed(2)} at 1 lot (${vO.why}); the row has ${r.map.toFixed(2)}`, nr: true } }; continue; }
-      const tag: RtcTag = { on: rtc, ...base, v0: vO.v, v: vN.v, t: vN.t, px: vN.px, why: vN.why };
-      const dv = vN.v - vO.v, ch = Math.abs(dv) >= 0.005 || vN.t !== vO.t;
+      const fits = k3 || Math.abs(vO.v - r.map) <= 1 || Math.abs(xMin(vO.t) - xMin(r.mx?.t)) <= 1;
+      // Kaiser 23 Dec (163 trades): a new trade (after the switch went live) is never left on its old exit: the new replay is used as it is
+      const fresh = !fits && T0(r) >= Date.parse(RTC_LIVE), o0 = fresh ? r.map : vO.v;
+      if (!fits && !fresh) { e.row = { ...r, rtc: { on: rtc, ...base, v0: vO.v, v: null, t: "", px: null, why: `not replayed: the 1-minute replay of today's exit gives ${vO.v.toFixed(2)} at 1 lot (${vO.why}); the row has ${r.map.toFixed(2)}`, nr: true } }; continue; }
+      const tag: RtcTag = { on: rtc, ...base, ...(fresh ? { t0: r.mx?.t ?? "", px0: r.mx?.px ?? null, why0: "the row's own exit" } : {}), v0: o0, v: vN.v, t: vN.t, px: vN.px, why: fresh ? `${vN.why} · new trade: replayed from its entry (its old exit is not on the 1-minute feed)` : vN.why };
+      const dv = vN.v - o0, ch = Math.abs(dv) >= 0.005 || vN.t !== vO.t;
       e.row = rtc && ch ? { ...r, rtc: tag, map: Math.round((r.map + dv) * 100) / 100, mx: { ...r.mx!, t: vN.t, px: vN.px, fix: true }, ...(k3 && r.a1 ? { a1: { ...r.a1, v: vN.v, t: vN.t, px: vN.px, why: vN.why } } : {}) } : { ...r, rtc: tag };
     }
     // ===== Kaiser 22 Dec part 1: the new Golden Grid switches, in Kaiser's order: W (skip), the quiet-day lines (the Golden Map label),
@@ -1555,19 +1558,27 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const btAll = r.play === 0 && tf <= 6 && um >= 240, btRow = btAll && (btT === "all" || tide === 4);
       const rtRow = r.play === 3 && tf >= 1 && tf <= 6 && tide === 4 && um >= 240;
       if (!scAny && !btAll && !rtRow) continue;
-      const base: SimO = { sc: false, n: scN, c15: sc15, far: false, tgt: null, lk: 0 }, vOld = simGG(r, base);
-      if (!vOld) continue;
+      const base: SimO = { sc: false, n: scN, c15: sc15, far: false, tgt: null, lk: 0 }, vOld0 = simGG(r, base);
+      if (!vOld0) continue;
       const scO: SimO = { ...base, sc: true, far: scF }, vSc0 = scAny ? simGG(r, scO) : null, vF0 = scRow ? simGG(r, { ...scO, far: true }) : null;
       // the replay must give today's result (within $1, 1 lot) before a new rule may change it. A trade it does not reproduce (the
       // script's own Guard / runner steps differ) is kept as it is and marked not replayed (nr) when the rule would change its path;
       // when the rule leaves the replayed path as it is, the change is 0 either way
-      const same = (v: Sim) => !v || (Math.abs(v.v - vOld.v) < 0.005 && v.t === vOld.t);
-      // fits: within $1, or the same exit (within one minute) within $25 at 1 lot (the script's own M5 close / last price on its feed
+      // fits: within $1, or the same exit (within one minute) (the script's own M5 close / last price on its feed
       // differs from the 1-minute candles by a few cents)
       const xMin = (iso: string | undefined) => Math.floor(Date.parse(iso ?? "") / 60000);
-      const fits = Math.abs(vOld.v - r.map) <= 1 || (Math.abs(xMin(vOld.t) - xMin(r.mx.t)) <= 1 && Math.abs(vOld.v - r.map) <= 25);
+      // Kaiser 23 Dec (163 trades): the same exit minute (one either way) is the same exit, whatever the price - the script's M5 close
+      // comes from TradingView's M5 candle, the replay's from the 1-minute candles, a dollar or two apart at times
+      const fits0 = Math.abs(vOld0.v - r.map) <= 1 || Math.abs(xMin(vOld0.t) - xMin(r.mx.t)) <= 1;
+      // Kaiser 23 Dec (163 trades): "New trades must never be left on the old exit" - a trade entered after these rules went live
+      // whose old exit is not on the 1-minute feed takes the new rule's replay from its entry as it is (the row's result is the base)
+      const fresh = !fits0 && T0(r) >= NEW22_MS, fits = fits0 || fresh, vOld: NonNullable<Sim> = fresh ? { ...vOld0, v: r.map } : vOld0;
+      const nw = fresh ? " · new trade: replayed from its entry (its old exit is not on the 1-minute feed)" : "";
+      // a rule that leaves the replayed path as it is changes nothing (also on a new trade: it keeps the row's own result)
+      const keep = (v: Sim): Sim => (fresh && v && Math.abs(v.v - vOld0.v) < 0.005 && v.t === vOld0.t ? vOld : v);
+      const same = (v: Sim) => !v || (Math.abs(v.v - vOld.v) < 0.005 && v.t === vOld.t) || keep(v) === vOld;
       const scNrAny = scAny && !fits && !(same(vSc0) && same(vF0)), scNr = !!scRow && !fits && !(same(vSc0) && same(vF0)), btNr = btAll && !fits;
-      const vSc = scNr ? null : vSc0, vF = scNr ? null : vF0;
+      const vSc = scNr ? null : keep(vSc0), vF = scNr ? null : keep(vF0);
       // Kaiser 22 Dec evening, item 5: each row not replayed says why (the replay's own result and exit against the row's)
       const hmU = (iso: string | undefined) => (iso && iso.length >= 16 ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : "?"), f2 = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}`;
       const nrWhy = `not replayed: the 1-minute replay of today's exit gives ${f2(vOld.v)} at 1 lot (${vOld.why}, ${hmU(vOld.t)} UTC at ${vOld.px}); the row has ${f2(r.map)} (${r.mx.used}, exit ${hmU(r.mx.t)} UTC at ${r.mx.px})`;
@@ -1575,19 +1586,19 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (scNr && (btNr || !btAll)) { e.row = { ...r, sc: { on: sc, v0: vOld.v, d: 0, dF: null, t: "", why: nrWhy, nr: true }, ...(btAll ? { bt: { on: false, v0: vOld.v, d: 0, d12: null, d10: null, t: "", why: nrWhy, nr: true } } : {}), ...(rtNr ? { rt: rtNr } : {}) }; continue; }
       if (btNr) { e.row = { ...r, ...(scRow ? { sc: { on: sc, v0: vOld.v, d: 0, dF: 0, t: vOld.t, why: vOld.why } } : {}), bt: { on: false, v0: vOld.v, d: 0, d12: null, d10: null, t: "", why: nrWhy, nr: true } }; continue; }
       const pre = sc && scRow && vSc ? scO : base, vPre = pre === base ? vOld : vSc!;
-      const vBt = btRow ? simGG(r, { ...pre, tgt: btU, lk: btL ? 7 : 0 }) : null;
-      const v12 = btAll ? simGG(r, { ...pre, tgt: 12, lk: btL ? 7 : 0 }) : null, v10 = btAll ? simGG(r, { ...pre, tgt: 10, lk: btL ? 7 : 0 }) : null;
+      const vBt = btRow ? keep(simGG(r, { ...pre, tgt: btU, lk: btL ? 7 : 0 })) : null;
+      const v12 = btAll ? keep(simGG(r, { ...pre, tgt: 12, lk: btL ? 7 : 0 })) : null, v10 = btAll ? keep(simGG(r, { ...pre, tgt: 10, lk: btL ? 7 : 0 })) : null;
       // the Reclaim target at tide 4 (and its two paper lines), only on a trade whose replay gives today's result
-      const vRt = rtRow && fits ? simGG(r, { ...pre, tgt: rtU, lk: rtL }) : null;
-      const p169 = rtRow && fits ? simGG(r, { ...pre, tgt: 16, lk: 9 }) : null, p207 = rtRow && fits ? simGG(r, { ...pre, tgt: 20, lk: 7 }) : null;
+      const vRt = rtRow && fits ? keep(simGG(r, { ...pre, tgt: rtU, lk: rtL })) : null;
+      const p169 = rtRow && fits ? keep(simGG(r, { ...pre, tgt: 16, lk: 9 })) : null, p207 = rtRow && fits ? keep(simGG(r, { ...pre, tgt: 20, lk: 7 })) : null;
       const dd = (a: Sim, b: Sim) => (a && b ? Math.round((a.v - b.v) * 100) / 100 : 0);
       let row: Row = r;
-      const dS = scAny && !scNrAny && vSc0 ? { i1: inS.i1 ? dd(vSc0, vOld) : 0, ball: inS.ball ? dd(vSc0, vOld) : 0, t4: inS.t4 ? dd(vSc0, vOld) : 0 } : undefined;
-      if (scRow && vSc) row = { ...row, sc: { on: sc, v0: vOld.v, d: dd(vSc, vOld), dF: vF ? dd(vF, vOld) : null, t: vSc.t, why: vSc.why, dS } };
+      const dS = scAny && !scNrAny && vSc0 ? { i1: inS.i1 ? dd(keep(vSc0), vOld) : 0, ball: inS.ball ? dd(keep(vSc0), vOld) : 0, t4: inS.t4 ? dd(keep(vSc0), vOld) : 0 } : undefined;
+      if (scRow && vSc) row = { ...row, sc: { on: sc, v0: vOld.v, d: dd(vSc, vOld), dF: vF ? dd(vF, vOld) : null, t: vSc.t, why: vSc.why + nw, dS } };
       else if (!scRow && dS) row = { ...row, sc: { on: false, v0: vOld.v, d: 0, dF: null, t: "", why: "outside the chosen scope (paper)", dS } };
       else if (scRow && scNr) row = { ...row, sc: { on: sc, v0: vOld.v, d: 0, dF: null, t: "", why: nrWhy, nr: true } };
-      if (btAll) row = { ...row, bt: { on: bt && btRow && !!vBt, v0: vPre.v, d: btRow ? dd(vBt, vPre) : 0, d12: v12 ? dd(v12, vPre) : null, d10: v10 ? dd(v10, vPre) : null, t: vBt?.t ?? "", why: vBt?.why ?? "" } };
-      if (rtRow) row = { ...row, rt: vRt ? { on: rt && !!vRt, v0: vPre.v, d: dd(vRt, vPre), d169: p169 ? dd(p169, vPre) : null, d207: p207 ? dd(p207, vPre) : null, t: vRt.t, why: vRt.why } : rtNr! };
+      if (btAll) row = { ...row, bt: { on: bt && btRow && !!vBt, v0: vPre.v, d: btRow ? dd(vBt, vPre) : 0, d12: v12 ? dd(v12, vPre) : null, d10: v10 ? dd(v10, vPre) : null, t: vBt?.t ?? "", why: vBt ? vBt.why + nw : "" } };
+      if (rtRow) row = { ...row, rt: vRt ? { on: rt && !!vRt, v0: vPre.v, d: dd(vRt, vPre), d169: p169 ? dd(p169, vPre) : null, d207: p207 ? dd(p207, vPre) : null, t: vRt.t, why: vRt.why + nw } : rtNr! };
       const fin = bt && btRow && vBt ? vBt : rt && rtRow && vRt ? vRt : vPre;
       if (fin !== vOld && Math.abs(fin.v - vOld.v) >= 0.005) row = { ...row, map: Math.round((r.map + fin.v - vOld.v) * 100) / 100, mx: { ...r.mx, t: fin.t, px: fin.px, fix: true } };
       // Kaiser 22 Dec fixes, item 2: a trade that used the new first target ($12 Bounce / $20 Reclaim) shows that target's price and minute
@@ -1989,7 +2000,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const on4 = [s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, gbl, bba, nyr, a1s, b24, qa, qa4, qb, qc, qdl, qe, sc, scF, bt, false, false, wsw, na11, false, false, false, rt, false, false, nyl, false, false, false, rtc];
     const z = () => FOUR_LINES.map((): FourAgg => ({ n: 0, usd: 0, won: 0, lost: 0 })), wk = new Map<string, FourAgg[]>(), dy = new Map<string, FourAgg[]>(), total = z();
     // Kaiser 22 Dec: the trades the second close / Bounce target replay could not reproduce (kept as they are)
-    const nr = { sc: 0, bt: 0, rt: 0 };
+    // Kaiser 23 Dec (163 trades): "show how many there are next to the total" - any = trades counted once (any rule, also the Rebound two-close stop)
+    const nr = { sc: 0, bt: 0, rt: 0, any: 0 };
     for (const r of all) {
       const x = r.rl, f = r.f4;
       if (!x || !f || x.pl == null || r.map == null) continue;
@@ -1997,6 +2009,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (x.inR && r.sc?.nr) nr.sc++;
       if (x.inR && r.bt?.nr && (btT === "all" || r.f4?.tide?.n === 4)) nr.bt++;
       if (x.inR && r.rt?.nr) nr.rt++;
+      if (x.inR && (r.sc?.nr || (r.bt?.nr && (btT === "all" || r.f4?.tide?.n === 4)) || r.rt?.nr || r.rtc?.nr)) nr.any++;
       const put = (k: number, v: number, t = 0) => { for (const a of [o, od, total]) { a[k].n++; a[k].usd += v; if (t > 0) a[k].won++; else if (t < 0) a[k].lost++; } };
       const mv = (r.map - COST) * lotOf(r);
       // the new switches (Kaiser 17 Dec switches note): 6c = the tide 0 Reclaims 6a no longer skips (taken; paper when off);

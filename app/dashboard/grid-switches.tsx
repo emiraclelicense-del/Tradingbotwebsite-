@@ -12,12 +12,12 @@ const k1 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(v / 1000).toLocaleS
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = (iso: string) => { const t = new Date(iso); return `${DOW[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]} ${t.toISOString().slice(11, 16)} UTC`; };
 // what a line counts: skipped trades (default), trades taken, a lot change, an exit / label change
-const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18]), EXIT = new Set([12, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37]);
+const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18]), EXIT = new Set([12, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37, 42]);
 const kindOf = (k: number) => (TAKE.has(k) ? "taken" : LOT.has(k) ? "lot changed" : EXIT.has(k) ? "changed" : "skipped");
 type Agg = { n: number; usd: number; won: number; lost: number };
-// the switch of each line (engine fourTable, FOUR_LINES 0-41); null = a paper line with no switch of its own
+// the switch of each line (engine fourTable, FOUR_LINES 0-42); null = a paper line with no switch of its own
 const LINE_SW: (string | null)[] = ["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b", "s6c", "t4r", "v1s", "n1", "q1", "dtp", "gbl", "bba", "nyr", "a1s", "b24",
-  "qa", "qa4", "qb", "qc", "qd", "qe", "sc", "scF", "bt", null, null, "wsw", "na11", null, null, null, "rt", null, null, "nyl", null, null, null];
+  "qa", "qa4", "qb", "qc", "qd", "qe", "sc", "scF", "bt", null, null, "wsw", "na11", null, null, null, "rt", null, null, "nyl", null, null, null, "rtc"];
 // the Golden Grid switches with no line of their own
 const MORE_SW: [string, string][] = [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["zl", "Reclaim lot by zone size"], ["c1", "C1 trend day (Reclaim M1-M6)"],
   ["sc15", "Second close · the $15 line"], ["btL", "Bounce target · the $7 lock"]];

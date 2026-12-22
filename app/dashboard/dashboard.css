@@ -468,3 +468,8 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd .gd-fig4{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:6px}
 @media (max-width:1100px){.gd .gd-fig4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.gd .gd-fig4{grid-template-columns:1fr}}
+
+/* Switches tab: the switches of each product (user 22 Dec) */
+.gd-vtable th.gd-sw-me,.gd-vtable td.gd-sw-me{background:color-mix(in srgb,var(--gd-accent) 10%,transparent)}
+.gd-vtable th,.gd-vtable td{vertical-align:middle}
+.gd-vtable tr.gd-sw-fam td{text-align:left;background:var(--gd-card2);padding-top:12px}

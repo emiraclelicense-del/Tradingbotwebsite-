@@ -9,7 +9,7 @@ import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
 export const CHECK_TO = Date.parse("2026-12-11T22:00:00Z");
 
-const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false,
+export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false,
   // Kaiser 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
   s1: false, s2: false, s3: false, s4: false, s5a: false, s5b: false, s6a: false, s6b: false,
   // Kaiser 18 Dec v4 item 9: the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target),

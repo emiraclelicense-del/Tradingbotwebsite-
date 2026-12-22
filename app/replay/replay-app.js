@@ -25,6 +25,9 @@ const vs=chart.addHistogramSeries({priceScaleId:'v',priceFormat:{type:'volume'},
 const es=chart.addLineSeries({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
 const eqc=LC.createChart($('eq'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:11},rightPriceScale:{scaleMargins:{top:.18,bottom:.18}},timeScale:{timeVisible:true,secondsVisible:false},handleScroll:false,handleScale:false,crosshair:{mode:0}});
 const eqs=eqc.addBaselineSeries({baseValue:{type:'price',price:0},lineWidth:2,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',minMove:1,formatter:v=>usd(v)}});
+// (site fix) the low / high marks ask the price scale for room above and below; early in a day (few minutes, wide bars) they ask
+// more than the 150-pixel line has, the room left goes below zero and the scale turns upside down. The room is capped here.
+eqs.applyOptions({autoscaleInfoProvider:o=>{const r=o();if(r&&r.margins){r.margins.above=Math.min(r.margins.above,20);r.margins.below=Math.min(r.margins.below,20)}return r}});
 let C={};
 const paint=()=>{C=Object.fromEntries(['card','in','line','ink','soft','up','dn','buy','sell','gold'].map(n=>[n,css(n)]));
  chart.applyOptions({layout:{background:{color:C.card},textColor:C.soft},grid:{vertLines:{color:C.line+''},horzLines:{color:C.line}},rightPriceScale:{borderColor:C.line},timeScale:{borderColor:C.line}});

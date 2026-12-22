@@ -3,7 +3,7 @@
 // The same code for the page and the connector's golden_dashboard section "signals".
 import type { GoldenData } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
-import { TESTS, TEST_LOT } from "../golden-signals/signals";
+import { TESTS, TIER_LOTS_DEFAULT, testLot } from "../golden-signals/signals";
 import { DOTS, PARTS, SHORT, closedOf, partOf, statOf, type CT, type Filters, type G, type Prod } from "./model";
 import type { Group } from "./data-time";
 
@@ -11,7 +11,9 @@ import type { Group } from "./data-time";
 export function testsProd(data: GoldenData, grid: G): Prod {
   const src = planSources(data), tier = new Map<string, string>(), mapNet = new Map<string, number>(), rows = [];
   for (const { r, v1, test } of src.tests) { const k = r.tk ?? r.key; if (tier.has(k)) continue; tier.set(k, test); if (v1 != null) mapNet.set(k, v1); rows.push(r); }
-  return { rows, lotOf: () => TEST_LOT, tier, g: grid, mapNet, note: `the three tests at the test lot (${TEST_LOT})` };
+  // Kaiser 22 Dec item 15: Reclaim M5-M6 at the Core tier lot, the other tests at the test lot
+  const lotByTest = new Map(TESTS.map((T) => [T.name as string, testLot(T)]));
+  return { rows, lotOf: (r) => lotByTest.get(tier.get(r.tk ?? r.key) ?? "") ?? 0.5, tier, g: grid, mapNet, note: `the tests: Reclaim M5-M6 at the Core tier lot (${TIER_LOTS_DEFAULT.core}), the others at 0.5` };
 }
 
 export type SigSource = "signals" | "tests" | "harvest";
@@ -20,7 +22,7 @@ export function signalsData(f: Filters, from: number, to: number, sig: Prod, tes
   const S = closedOf(sig, ff, from, to, false), T = closedOf(tests, ff, from, to, false), H = closedOf(hv, ff, from, to, false);
   const byTier = (ts: CT[], names: string[]): Group[] => names.map((n) => ({ k: n, label: n, ts: ts.filter((t) => t.tier === n) }));
   const blocks: Group[] = [...byTier(S, ["Top", "Core", "Wide"]).map((g) => ({ ...g, label: `${g.label} (tier lot)` })), { k: "signals", label: "All signals (Top + Core + Wide)", ts: S },
-    ...byTier(T, TESTS.map((x) => x.name)).map((g) => ({ ...g, label: `Test: ${g.label} (lot ${TEST_LOT})` })), { k: "harvest", label: "Golden Harvest (its own lots)", ts: H }];
+    ...byTier(T, TESTS.filter((x) => !x.paper).map((x) => x.name)).map((g) => ({ ...g, label: `${g.label === "Reclaim M5-M6" ? "List" : "Test"}: ${g.label} (lot ${testLot(TESTS.find((x) => x.name === g.label)!)})` })), { k: "harvest", label: "Golden Harvest (its own lots)", ts: H }];
   const cuts = (ts: CT[]) => ({
     parts: PARTS.map(([k, l, a, b]) => ({ k, label: `${l} ${String(a).padStart(2, "0")}:00-${String(b - 1).padStart(2, "0")}:59 PKT`, ts: ts.filter((t) => partOf(t.t0) === k) })),
     plays: SHORT.map((s, i) => ({ k: String(i), label: s, ts: ts.filter((t) => t.play === i) })),

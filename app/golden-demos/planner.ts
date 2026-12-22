@@ -27,7 +27,7 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - CO
   const x = Math.max(s0, Math.floor(rowMapExitMs(r) / 60000)), dir = r.side.toLowerCase() === "buy" ? 1 : -1;
   const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0, pm = t1?.hit && t1.t && t1.px != null ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   const m5 = (r.play === 2 || r.play === 3) && (r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)")), st = leadNum(r.stop);
-  return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: m5 ? 10 : st == null ? null : Math.abs(st - e), day: tradingDayOf(s0 * 60000),
+  return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: r.es ?? (m5 ? 10 : st == null ? null : Math.abs(st - e)), day: tradingDayOf(s0 * 60000),
     ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}) };
 }
 
@@ -141,14 +141,27 @@ export const ddOf = (st: ReturnType<typeof planStats>, b: Basis) => st.eq[b];
 
 // Golden Harvest's own lot plan (the Harvest demo): every Golden Grid trade at the base lot 0.05 (a Reclaim x its zone-size lot,
 // min(3, 5.42 / stop distance)); a trade that is also a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1) and a test
-// trade at 0.1 (x the zone-size lot); signal and test trades that are not Golden Grid trades are added; no trade twice
+// trade at 0.1 (x the zone-size lot); signal and test trades that are not Golden Grid trades are added; no trade twice. Kaiser 22 Dec
+// item 16: Core 0.2 only 05:00-08:59 PKT, else (and Wide) the base 0.05 x1.3 aligned
 export const HV_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
+// Kaiser 22 Dec item 16: a signal's Harvest lot - Top keeps its lot; Core (not Top) 0.2 only when entered 05:00-08:59 PKT (00:00-03:59
+// UTC), else the base 0.05 (x1.3 when aligned); Wide (not Core) the base 0.05 (x1.3 when aligned); rounded down to 0.01
+export function hvSigLot(r: Row, tier: "Top" | "Core" | "Wide") {
+  if (tier === "Top") return HV_LOTS.top;
+  const um = Math.floor(Date.parse(r.rl?.t0 ?? "") / 60000) % 1440;
+  if (tier === "Core" && um >= 0 && um < 240) return HV_LOTS.core;
+  return Math.floor(HV_LOTS.gate * (r.f4?.aligned ? 1.3 : 1) * 100 + 1e-9) / 100;
+}
+// Kaiser 22 Dec item 15: a test trade's Harvest lot - the Reclaim M5-M6 list 0.2, the other tests 0.1 x the zone-size lot
+export const hvTestLot = (test: string | undefined, zl: number) => (test === "Reclaim M5-M6" ? 0.2 : HV_LOTS.test * zl);
 // gateMul = the Golden Grid trade's lot factor (default: the Reclaim zone-size lot); the Harvest page passes its lot switches
-export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" | "Wide"; v1: number | null }[], tests: { r: Row; v1: number | null }[], gateMul?: (r: Row) => number) {
+// old (Kaiser 22 Dec item 18, the with / without figures): oldSig = the signal lots before item 16 (Core 0.2, Wide 0.1); oldTest = the
+// Reclaim M5-M6 list at the old test lot (0.1 x the zone-size lot) instead of 0.2 (item 15)
+export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" | "Wide"; v1: number | null }[], tests: { r: Row; v1: number | null; test?: string }[], gateMul?: (r: Row) => number, old: { oldSig?: boolean; oldTest?: boolean } = {}) {
   const zl = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1), m = new Map<string, PTrade>();
   for (const r of gate) if (r.rl?.inR) { const t = ptOf(r, HV_LOTS.gate * (gateMul ? gateMul(r) : zl(r))); if (t) m.set(t.key, t); }
-  for (const s of sigs) { const t = ptOf(s.r, s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide, s.v1); if (t) m.set(t.key, t); }
-  for (const s of tests) { const t = ptOf(s.r, HV_LOTS.test * zl(s.r), s.v1); if (t) m.set(t.key, t); }
+  for (const s of sigs) { const t = ptOf(s.r, old.oldSig ? (s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide) : hvSigLot(s.r, s.tier), s.v1); if (t) m.set(t.key, t); }
+  for (const s of tests) { const t = ptOf(s.r, old.oldTest ? HV_LOTS.test * zl(s.r) : hvTestLot(s.test, zl(s.r)), s.v1); if (t) m.set(t.key, t); }
   return [...m.values()];
 }
 

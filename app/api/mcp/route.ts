@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, SWITCH_LOG, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 import { goldenForTools, goldenSnapReadAt, toolTimer } from "../../golden-snapshot";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
@@ -24,6 +24,12 @@ const newActed = (r: GRow, b24On = true): string[] | null => { const f = r.f4, o
   if (r.n1 === "hit") o.push("N1 New York lock: held back");
   if (r.gb === "hit") o.push("Give-back lock: held back");
   if (r.b24 && b24On) o.push(`Bounce 24-hour move: lot x${r.b24.m}`);
+  if (r.qd?.on) o.push(`${r.qd.line}: ${r.qd.was} -> ${r.qd.line === "Q1d" ? "Run" : "Strike"} (${r.qd.d >= 0 ? "+" : ""}${r.qd.d} at 1 lot)`);
+  if (r.sc?.on && r.sc.d) o.push(`Second close: exit changed (${r.sc.d >= 0 ? "+" : ""}${r.sc.d} at 1 lot, ${r.sc.why})`);
+  if (r.bt?.on && r.bt.d) o.push(`Bounce target: exit changed (${r.bt.d >= 0 ? "+" : ""}${r.bt.d} at 1 lot, ${r.bt.why})`);
+  if (r.sc?.nr || r.bt?.nr) o.push("Second close / Bounce target: not replayed (kept as it is)");
+  if (r.w === "hit") o.push("W against the daily trend: held back");
+  if (r.na?.on) o.push("NA 11: held back");
   return o.length ? o : null; };
 const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].replace(/[^\d.-]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && n > 0 ? n : null; };
 // Kaiser 16 Dec: every golden_demos row carries its exit time (UTC) and where it comes from
@@ -191,6 +197,23 @@ const TOOLS = [
         switch_bull_bear_asia: { type: "string", description: "Kaiser 18 Dec v2 'Bull→Bear Asia only' (dot switch): while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry on any play 05:00-21:00 UTC: on (default) or off" },
         switch_ny_first_hour_release: { type: "string", description: "Kaiser 18 Dec v2 'NY first hour release' (gate): in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit): on (default) or off" },
         switch_bounce_24h: { type: "string", description: "Kaiser 18 Dec v4 'Bounce with the 24-hour move' (lot switch, on trial, Golden Grid only): a Bounce's 24-hour position = (entry - low) / (high - low) of the 1,440 1-minute candles before the entry minute (sell: 1 minus that); 0.5 or more = lot x1.15, below = x0.69, after every other lot rule, rounded down to 0.01: on (default) or off" },
+        switch_q1a: { type: "string", description: "Kaiser 22 Dec item 1 'Q1a' (quiet-day line, Golden Map label): trigger = the trading day's first taken Reclaim M1-M6 labelled Strike (quiet day ...); after it a Reclaim M1-M6 labelled Run (H1 ADX ...) gets Strike; not at tide 0, not when strong (tide 4 with the dot's H1 ADX 25+); no change on a Fed decision day: on (default) or off" },
+        switch_q1a_tide4: { type: "string", description: "Kaiser 22 Dec item 1: Q1a at tide 4 (off = Q1a does not act at tide 4): on (default) or off" },
+        switch_q1b: { type: "string", description: "Kaiser 22 Dec item 1 'Q1b': after the trigger a Golden Break labelled Run gets Strike (not tide 0, not strong): on (default) or off" },
+        switch_q1c: { type: "string", description: "Kaiser 22 Dec item 1 'Q1c': after the trigger a Reclaim M20 / M30 labelled Run gets Strike (not tide 0, not strong): on (default) or off" },
+        switch_q1d: { type: "string", description: "Kaiser 22 Dec item 1 'Q1d': a Reclaim M1-M6 labelled Strike (quiet day ... at tide 4, entered 04:00-12:59 UTC, gets Run: on (default) or off" },
+        switch_q1e: { type: "string", description: "Kaiser 22 Dec item 1 'Q1e': before the trigger (all day when none) a Reclaim M1-M6 labelled Run (H1 ADX ...) with H1 ADX under 15 and day run x side -1 H1 ATR or less gets Strike: on (default) or off" },
+        switch_second_close: { type: "string", description: "Kaiser 22 Dec item 2 'Second close' (exit): taken M1-M6 with the M5-close stop at tide 4 (or 3+4): the first M5 close $10+ against keeps the trade (unless $15+ against with the $15 line: closed as today), the next close $10+ against closes it, a close back inside resets; emergency stop $20 ($15 Guard), counted in the risk and lot cut: on (default) or off" },
+        second_close_tides: { type: "string", description: "Kaiser 22 Dec item 2: the tides the second close covers: 4 (default) or 3_4" },
+        second_close_closes: { type: "number", description: "Kaiser 22 Dec item 2: the M5 closes against that close the trade: 2 (default) or 3" },
+        switch_second_close_15: { type: "string", description: "Kaiser 22 Dec item 2: the $15 line on the first stop close (closed as today): on (default) or off" },
+        switch_second_close_further: { type: "string", description: "Kaiser 22 Dec item 2 'further against' (paper unless on): closed on a later M5 close $10+ against that is further against than the first: off (default) or on" },
+        switch_bounce_target: { type: "string", description: "Kaiser 22 Dec item 3 'Bounce target at tide 4' (exit): taken Bounce M1-M6 at tide 4, entered outside 05:00-08:59 PKT: first target $12, the $7 lock (stop to entry from the next minute), runner +$1 stop and EMA exit from $12, Strike closes whole at $12, Guard -$2 from +$4 until the lock: on (default) or off" },
+        bounce_target_usd: { type: "number", description: "Kaiser 22 Dec item 3: the Bounce first target in USD: 12 (default) or 10" },
+        bounce_target_tides: { type: "string", description: "Kaiser 22 Dec item 3: tides the Bounce target covers: 4 (default) or all" },
+        switch_bounce_lock: { type: "string", description: "Kaiser 22 Dec item 3: the $7 lock: on (default) or off" },
+        switch_w_against_daily: { type: "string", description: "Kaiser 22 Dec item 4 'W' (gate, paper unless on): a Reclaim M1-M6 against the daily trend entered 00:45-01:15 UTC is skipped: off (default) or on" },
+        switch_na11: { type: "string", description: "Kaiser 22 Dec item 4 'NA 11' (gate, paper unless on): at tide 4 no new trade while the same side's open trades stand $11+ against on average (lot-weighted): off (default) or on" },
         switch_d2_rebuilt: { type: "string", description: "Kaiser 18 Dec reply D2 (data switch): the 14 M1 Bounce zones of 9-13 Nov the script lost to the same-candle bug, rebuilt on the 1-minute candles with the script's rules (gate decision of the nearest Bounce M1 row of the same side; row detail 'REBUILT (same-candle bug, 9-13 Nov)'): off (default, as the script sent) or on" },
         switch_rebound_3zone: { type: "string", description: "Kaiser 18 Dec v2 'Rebound 3-zone target' (A1s, exit switch): a taken Rebound with H4 ADX 20 or more at the entry, the highest chart of the taken Rebounds on its side whose entries fall in the same 5 minutes: target = entry + 3 x the stop distance, stop where it is, else closed at the 4-hour mark (1-minute candles from the minute after the entry, stop first inside a minute); replaces its Golden Map: on (default) or off" },
         double_turn_candles: { type: "number", description: "Kaiser 18 Dec: N, the H1 candles of the Double turn pause structure (default 8); the answer also gives the pause on paper with 10 and 12" },
@@ -275,7 +298,7 @@ const TOOLS = [
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
-        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view), or one of the tagged tests: Reclaim M5-M6, Reclaim New York, Break M5" },
+        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view), the Reclaim M5-M6 list (Kaiser 22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
         section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
         rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
       },
@@ -336,6 +359,7 @@ const rowsWanted = (v: unknown) => lim(v ?? 0, 0, 3000);
 const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux", "Touch & Go History (/tv-history)"], golden_gate: ["bgate", "Golden Gate History (/gate-history)"] };
 
 // the page's filters from the tool arguments (defaults = the page's defaults); also used by the zones tool
+const oo = (v: unknown, d: "on" | "off") => pick(v, ["on", "off"] as const, d) === "on";
 function goldenFilter(a: Record<string, unknown>) {
   const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
   const demo = pick(a.source, ["script", "demo"] as const, "script") === "demo";
@@ -352,7 +376,12 @@ function goldenFilter(a: Record<string, unknown>) {
     gbl: pick(a.switch_give_back, ["on", "off"] as const, "off") === "on",
     dtm: (pick(a.double_turn_length, ["until_clear", "4_hours"] as const, "until_clear") === "4_hours" ? "4h" : "clear") as "4h" | "clear",
     bba: pick(a.switch_bull_bear_asia, ["on", "off"] as const, "on") === "on", nyr: pick(a.switch_ny_first_hour_release, ["on", "off"] as const, "on") === "on", a1s: pick(a.switch_rebound_3zone, ["on", "off"] as const, "on") === "on", b24: pick(a.switch_bounce_24h, ["on", "off"] as const, "on") === "on",
-    d2: pick(a.switch_d2_rebuilt, ["on", "off"] as const, "off") === "on" };
+    d2: pick(a.switch_d2_rebuilt, ["on", "off"] as const, "off") === "on",
+    qa: oo(a.switch_q1a, "on"), qa4: oo(a.switch_q1a_tide4, "on"), qb: oo(a.switch_q1b, "on"), qc: oo(a.switch_q1c, "on"), qd: oo(a.switch_q1d, "on"), qe: oo(a.switch_q1e, "on"),
+    sc: oo(a.switch_second_close, "on"), scT: (pick(a.second_close_tides, ["4", "3_4"] as const, "4") === "3_4" ? "34" : "4") as "4" | "34", scN: Number(a.second_close_closes) === 3 ? 3 : 2,
+    sc15: oo(a.switch_second_close_15, "on"), scF: oo(a.switch_second_close_further, "off"),
+    bt: oo(a.switch_bounce_target, "on"), btU: Number(a.bounce_target_usd) === 10 ? 10 : 12, btT: (pick(a.bounce_target_tides, ["4", "all"] as const, "4") === "all" ? "all" : "4") as "4" | "all", btL: oo(a.switch_bounce_lock, "on"),
+    wsw: oo(a.switch_w_against_daily, "off"), na11: oo(a.switch_na11, "off") };
   return { f, strat, demo };
 }
 
@@ -396,7 +425,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     return [r.rl?.t0, r.t, ex, r.mx?.t].some((v) => typeof v === "string" && Date.parse(v) >= since); };
   const rowsSel = since == null ? g.shown : g.shown.filter(changed);
   return {
-    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off", switch_bounce_24h: f.b24 ? "on" : "off", switch_d2_rebuilt: f.d2 ? "on" : "off" },
+    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off", switch_bounce_24h: f.b24 ? "on" : "off", switch_d2_rebuilt: f.d2 ? "on" : "off", switch_q1a: f.qa ? "on" : "off", switch_q1a_tide4: f.qa4 ? "on" : "off", switch_q1b: f.qb ? "on" : "off", switch_q1c: f.qc ? "on" : "off", switch_q1d: f.qd ? "on" : "off", switch_q1e: f.qe ? "on" : "off", switch_second_close: f.sc ? "on" : "off", second_close_tides: f.scT === "34" ? "3_4" : "4", second_close_closes: f.scN, switch_second_close_15: f.sc15 ? "on" : "off", switch_second_close_further: f.scF ? "on" : "off", switch_bounce_target: f.bt ? "on" : "off", bounce_target_usd: f.btU, bounce_target_tides: f.btT, switch_bounce_lock: f.btL ? "on" : "off", switch_w_against_daily: f.wsw ? "on" : "off", switch_na11: f.na11 ? "on" : "off" },
     // Kaiser 18 Dec (E1): the switch board as the page groups it - gate, three families (dot / event / lot), the exit switch under the Golden Map
     switch_board: demo ? null : (() => { const F = f as unknown as Record<string, unknown>, on = (k: string) => (F[k] === true ? "on" : "off");
       const fam = (l: [string, string][]) => Object.fromEntries(l.map(([k, n]) => [n, on(k)]));
@@ -404,7 +433,11 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         a_dot_switches: { ...fam([["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]), double_turn_candles: F.dtN, double_turn_length: F.dtm === "4h" ? "4 hours" : "until clear" },
         b_event_switches: fam([["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "N1 New York lock"], ["gbl", "Give-back lock"]]),
         c_lot_switches: fam([["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move (on trial)"]]),
-        golden_map_exit_switch: fam([["a1s", "Rebound 3-zone target"]]),
+        golden_map_exit_switch: fam([["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["sc15", "Second close · the $15 line"], ["scF", "Second close · further against"], ["bt", "Bounce target at tide 4"], ["btL", "Bounce target · the $7 lock"]]),
+        second_close_settings: { tides: F.scT === "34" ? "3 + 4" : "4", closes: F.scN }, bounce_target_settings: { usd: F.btU, tides: F.btT },
+        quiet_day_lines: fam([["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]),
+        gate_22_dec: fam([["wsw", "W · No Reclaim against the daily trend 05:45-06:15 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"]]),
+        switch_log_utc: SWITCH_LOG,
         // Kaiser 18 Dec reply: the go-live time of each switch on trial (UTC); rows of that trading day before it are paper for it
         live_since_utc: { "Double turn pause": SWITCH_LIVE.dtp, "Bull→Bear Asia only": SWITCH_LIVE.bba, "NY first hour release": SWITCH_LIVE.nyr, "Rebound 3-zone target": SWITCH_LIVE.a1s, "Bounce with the 24-hour move (on trial)": SWITCH_LIVE.b24 } }; })(),
     calculated_at: new Date().toISOString(),
@@ -746,7 +779,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     // Kaiser 16 Dec: the Golden Map result of the same signals (results above = Run, the play's own exit)
     const mf = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ signals: x.n, wins: x.wins, losses: x.losses, win_rate: x.winRate, total: x.total, deepest_drop: x.drop.amount });
     const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
-    const wantTest = typeof a.list === "string" ? rep.tests.find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
+    const wantTest = typeof a.list === "string" ? [...rep.tests, ...rep.paper].find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
@@ -767,9 +800,12 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
       community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
       // Kaiser 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together
-      tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, test_lot: 0.5, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot) })),
-      all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); the tests at 0.5 lot" },
-      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
+      tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, what: x.what, test_lot: x.lot, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot), golden_map_at_test_lot: mf(x.mapTestLot), golden_map_one_lot: mf(x.mapOneLot), with_the_tide_and_quiet: x.tagged ? { signals: x.tagged.n, golden_map_at_test_lot: mf(x.tagged.mapTestLot) } : null })),
+      // Kaiser 22 Dec item 17: paper lists (data only, not traded) and the Wide-only signals with the Guard exit
+      paper_lists: rep.paper.map((x) => ({ list: x.name, hours: x.hours, what: x.what, one_lot: fig(x.oneLot), golden_map_one_lot: mf(x.mapOneLot) })),
+      wide_only_guard_exit: { signals: rep.wideGuard.n, one_lot: fig(rep.wideGuard.oneLot), tier_lot: fig(rep.wideGuard.tierLot), golden_map_one_lot: mf(rep.wideGuard.mapOneLot) },
+      all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); Reclaim M5-M6 at the Core lot; the other tests at 0.5 lot" },
+      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null, tag: x.tag || null, tide: x.tide, h1_adx: x.adx })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "golden_dashboard") return r2(await dashboardTool(pub, a, db));

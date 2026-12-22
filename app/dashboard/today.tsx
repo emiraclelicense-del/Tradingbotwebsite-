@@ -1,7 +1,7 @@
 "use client";
 // Golden Dashboard, section A "Today, live" (Kaiser 18 Dec design): the first thing on the page, read again every minute.
 import { useEffect, useId, useMemo, useState } from "react";
-import { COST, type LiveBar, type OpenBook } from "../golden-demos/engine";
+import { COST, swNames, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
@@ -127,12 +127,12 @@ function marksOf(D: Day, p: Prod, d0: number, f: Filters): Mark[] {
   const out: Mark[] = [];
   // open: the entry, and the half closed at the first target (Run / Split half, Guard 30 %) once the target is hit
   for (const b of D.bk.rows) if (b.e != null) { const id = b.r.tk ?? b.r.key, ht = b.hitT ? Date.parse(b.hitT) : NaN;
-    out.push({ id: `o|${id}`, play: b.r.play, tf: b.r.tf, dir: b.dir, t0: Date.parse(b.r.rl!.t0), e: b.e, open: true, won: null, stop: b.stopMin ?? b.stop, t1: b.t1, lot: b.lot, v: b.pl == null ? null : b.banked + b.pl + D.adj * b.lot, tier: p.tier.get(id),
+    out.push({ id: `o|${id}`, play: b.r.play, tf: b.r.tf, dir: b.dir, t0: Date.parse(b.r.rl!.t0), e: b.e, open: true, won: null, stop: b.stopMin ?? b.stop, t1: b.t1, lot: b.lot, v: b.pl == null ? null : b.banked + b.pl + D.adj * b.lot, tier: p.tier.get(id), sw: swNames(b.r),
       x: null, xpx: null, half: b.f > 0 && b.hit && b.t1 != null && Number.isFinite(ht) ? { t: ht, px: b.t1 } : null }); }
   // closed today: the entry (if it was today) and the exit at its exit time and price (the Golden Map exit's own point when chosen)
   for (const t of D.closed) { const e = leadNum(t.r.entry); if (e == null) continue;
     const xp = f.exit === "map" ? t.r.mx?.px : f.exit === "run" || f.exit === "split" ? t.r.xp?.run?.px : f.exit === "strike" ? t.r.xp?.strike?.px : t.r.xp?.guard?.px;
-    out.push({ id: `c|${t.r.tk ?? t.r.key}`, play: t.play, tf: t.tf, dir: t.dir, t0: t.t0, e, open: false, won: t.won, stop: leadNum(t.r.stop), t1: t.r.xp?.t1?.px ?? null, lot: t.lot, v: t.v, tier: t.tier,
+    out.push({ id: `c|${t.r.tk ?? t.r.key}`, play: t.play, tf: t.tf, dir: t.dir, t0: t.t0, e, open: false, won: t.won, stop: leadNum(t.r.stop), t1: t.r.xp?.t1?.px ?? null, lot: t.lot, v: t.v, tier: t.tier, sw: swNames(t.r),
       x: t.x, xpx: xp ?? null, half: null, before: t.t0 < d0 }); }
   return out;
 }

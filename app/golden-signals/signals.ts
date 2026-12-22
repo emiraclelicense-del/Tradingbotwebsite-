@@ -158,36 +158,69 @@ export function figures(xs: { min: number; play: string }[], val: (i: number) =>
 // whole day from the test's own charts (same play and side, 5 minutes or less after the block's last trade); the test lists the
 // block's first trade (same minute: the higher chart first) when it falls inside the test's hours (PKT = UTC + 5). Entry, stop and
 // exit: the play's own. Results at 1 lot and at the test lot 0.5, after $17 a lot.
-export type TestName = "Reclaim M5-M6" | "Reclaim New York" | "Break M5";
-export const TESTS: { name: TestName; play: number; tfs: number[] | null; hours: string; inHours: (utcMin: number) => boolean }[] = [
-  { name: "Reclaim M5-M6", play: 3, tfs: [5, 6], hours: "09:00-17:59 PKT (04:00-12:59 UTC)", inHours: (m) => m >= 240 && m < 780 },
-  { name: "Reclaim New York", play: 3, tfs: null, hours: "19:00-20:59 PKT (14:00-15:59 UTC)", inHours: (m) => m >= 840 && m < 960 },
-  { name: "Break M5", play: 1, tfs: [5], hours: "all hours (outside the rule pauses)", inHours: () => true },
+// Kaiser 22 Dec item 15: "Reclaim M5-M6" is now its own list beside Top (demo only, not in the Community view): Reclaim M5 / M6
+// entered 00:00-12:59 UTC (05:00-17:59 PKT), one per side per 15 minutes (M5 and M6 in the same minute: M5), the Golden Map exit,
+// lot = the Core tier lot on Golden Signals (0.2 on Golden Harvest), tagged "with the tide and quiet" at tide 3-4 with H1 ADX
+// under 20. Item 17: paper lists (data only, not traded, not on Harvest): R1 / R1-18 (Reclaim M1-M6, tide 3-4, H1 ADX under 20 /
+// 18, 05:00-17:59 PKT, one per side per 15 minutes), RT (Reclaim M3-M6 at tide 3-4), BT (Break at tide 4 or 3); the lowest
+// chart wins in the same minute. mode "block" = the old test blocks (5 minutes); "q15" = one per side per 15 minutes; "minute" =
+// one per side per minute.
+export type TestName = "Reclaim M5-M6" | "Reclaim New York" | "Break M5" | "R1" | "R1-18" | "RT" | "BT";
+type TestDef = { name: TestName; play: number; tfs: number[] | null; hours: string; inHours: (utcMin: number) => boolean; mode: "block" | "q15" | "minute"; paper?: boolean;
+  keep?: (r: Row) => boolean; lot?: "core"; tag?: (r: Row) => string; what: string };
+const tideOf = (r: Row) => r.f4?.tide?.n ?? null, adxOf = (r: Row) => r.hadx ?? r.h1s?.adx ?? null;
+const t34 = (r: Row) => { const t = tideOf(r); return t === 3 || t === 4; };
+const q20 = (n: number) => (r: Row) => { const a = adxOf(r); return t34(r) && a != null && a < n; };
+export const TESTS: TestDef[] = [
+  { name: "Reclaim M5-M6", play: 3, tfs: [5, 6], hours: "05:00-17:59 PKT (00:00-12:59 UTC)", inHours: (m) => m < 780, mode: "q15", lot: "core", tag: (r) => (q20(20)(r) ? "with the tide and quiet" : ""),
+    what: "Reclaim M5 / M6, one per side per 15 minutes (M5 first in the same minute), Golden Map exit, the Core tier lot; tag: tide 3-4 with H1 ADX under 20" },
+  { name: "Reclaim New York", play: 3, tfs: null, hours: "19:00-20:59 PKT (14:00-15:59 UTC)", inHours: (m) => m >= 840 && m < 960, mode: "block", what: "every Reclaim chart, the block's first trade" },
+  { name: "Break M5", play: 1, tfs: [5], hours: "all hours (outside the rule pauses)", inHours: () => true, mode: "block", what: "Break M5, the block's first trade" },
+  { name: "R1", play: 3, tfs: [1, 2, 3, 4, 5, 6], hours: "05:00-17:59 PKT (00:00-12:59 UTC)", inHours: (m) => m < 780, mode: "q15", paper: true, keep: q20(20), what: "Reclaim M1-M6 at tide 3-4 with H1 ADX under 20, one per side per 15 minutes" },
+  { name: "R1-18", play: 3, tfs: [1, 2, 3, 4, 5, 6], hours: "05:00-17:59 PKT (00:00-12:59 UTC)", inHours: (m) => m < 780, mode: "q15", paper: true, keep: q20(18), what: "as R1 with H1 ADX under 18" },
+  { name: "RT", play: 3, tfs: [3, 4, 5, 6], hours: "all hours", inHours: () => true, mode: "minute", paper: true, keep: t34, what: "every Reclaim M3-M6 at tide 3-4" },
+  { name: "BT", play: 1, tfs: null, hours: "all hours", inHours: () => true, mode: "minute", paper: true, keep: t34, what: "every Break at tide 3-4" },
 ];
 export const TEST_LOT = 0.5;
-export type TestSignal = Trade & { test: TestName; net: number | null; lotNet: number | null; mapNet: number | null; mapLotNet: number | null };
+export const testLot = (T: { lot?: "core" }, lots: { core: number } = TIER_LOTS_DEFAULT) => (T.lot === "core" ? lots.core : TEST_LOT);
+export type TestSignal = Trade & { test: TestName; lot: number; tag: string; tide: number | null; adx: number | null; net: number | null; lotNet: number | null; mapNet: number | null; mapLotNet: number | null };
 const PLAY_NAME = ["Bounce", "Break", "Rebound", "Reclaim"] as const;
-export function buildTests(rows: Row[]): Record<TestName, TestSignal[]> {
+export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAULT): Record<TestName, TestSignal[]> {
   const out = {} as Record<TestName, TestSignal[]>;
   for (const T of TESTS) {
-    const trades: Trade[] = [];
+    const trades: (Trade & { r: Row })[] = [];
     for (const r of rows) {
-      if (r.play !== T.play || !r.rl || !r.rl.inR || !Number.isFinite(Date.parse(r.rl.t0)) || (T.tfs && !T.tfs.includes(Number(r.tf)))) continue;
+      if (r.play !== T.play || !r.rl || !r.rl.inR || !Number.isFinite(Date.parse(r.rl.t0)) || (T.tfs && !T.tfs.includes(Number(r.tf))) || (T.keep && !T.keep(r))) continue;
       const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", min = cutMin(r.rl.t0);
       const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
-      trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
+      trades.push({ r, key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
         t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
         entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false });
     }
-    trades.sort(byTime);
-    let nb = 0;
-    const last = new Map<string, { block: number; min: number }>(), firsts: Trade[] = [];
-    for (const t of trades) {
-      const k = t.side, o = last.get(k);
-      if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); firsts.push(t); }
+    let firsts: (Trade & { r: Row })[] = [];
+    if (T.mode === "block") {
+      trades.sort(byTime);
+      let nb = 0;
+      const last = new Map<string, { block: number; min: number }>();
+      for (const t of trades) {
+        const k = t.side, o = last.get(k);
+        if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); firsts.push(t); }
+      }
+      firsts = firsts.filter((t) => T.inHours(t.min % 1440));
+    } else {
+      // the lowest chart first in the same minute; q15: the next one of a side 15 minutes or more after the last one taken
+      trades.sort((a, b) => a.min - b.min || a.tf - b.tf);
+      const last = new Map<string, number>();
+      for (const t of trades) {
+        if (!T.inHours(t.min % 1440)) continue;
+        const o = last.get(t.side);
+        if (o != null && (T.mode === "minute" ? t.min === o : t.min - o < 15)) continue;
+        last.set(t.side, t.min); firsts.push(t);
+      }
     }
-    out[T.name] = firsts.filter((t) => T.inHours(t.min % 1440)).map((t) => { const net = t.pl == null ? null : t.pl - COST, mapNet = t.mapPl == null ? null : t.mapPl - COST;
-      return { ...t, test: T.name, net, lotNet: net == null ? null : net * TEST_LOT, mapNet, mapLotNet: mapNet == null ? null : mapNet * TEST_LOT }; });
+    const L = testLot(T, lots);
+    out[T.name] = firsts.map(({ r, ...t }) => { const net = t.pl == null ? null : t.pl - COST, mapNet = t.mapPl == null ? null : t.mapPl - COST;
+      return { ...t, test: T.name, lot: L, tag: T.tag ? T.tag(r) : "", tide: tideOf(r), adx: adxOf(r), net, lotNet: net == null ? null : net * L, mapNet, mapLotNet: mapNet == null ? null : mapNet * L }; });
   }
   return out;
 }

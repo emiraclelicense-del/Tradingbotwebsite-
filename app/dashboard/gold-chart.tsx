@@ -16,7 +16,7 @@ const MARK_BUY = "var(--gd-buy)", MARK_SELL = "var(--gd-sell)", X_POS = "var(--g
 
 export type Candle = { m: number; o: number; h: number; l: number; c: number };   // m = UTC minute (ms / 60000)
 export type Mark = { id: string; play: number; tf: string; dir: number; t0: number; e: number; open: boolean; won: boolean | null; stop: number | null; t1: number | null; lot: number; v: number | null; tier?: string;
-  x?: number | null; xpx?: number | null; half?: { t: number; px: number } | null; before?: boolean };   // x / xpx = the exit time and price; half = the part closed at the first target; before = entered before today
+  x?: number | null; xpx?: number | null; half?: { t: number; px: number } | null; before?: boolean; sw?: string[] };   // sw = the switches that changed it; x / xpx = the exit time and price; half = the part closed at the first target; before = entered before today
 const TFS: [string, number][] = [["M1", 1], ["M3", 3], ["M5", 5], ["M15", 15], ["H1", 60], ["H4", 240]];
 const hmP = (ms: number) => new Date(ms + PKT).toISOString().slice(11, 16);
 const hmU = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -221,7 +221,7 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
       {hov && hovMarks.length > 0 && <div className="gd-tip" style={{ left: Math.min(W - 250, Math.max(0, hov.x + 12)), top: Math.max(0, hov.y - 10) }} role="tooltip">
         {hovMarks.slice(0, 6).map((m) => <div key={m.id}><i className="gd-sq" style={{ background: PLAY_COL[m.play] }} /><b>{SHORT[m.play]} {tfName(m.tf)} {m.dir === 1 ? "buy" : "sell"}</b>{m.tier ? ` · ${m.tier}` : ""} · lot {m.lot.toFixed(2)}<br />
           {hmP(m.t0)} PKT ({hmU(m.t0)} UTC) · entry {m.e.toFixed(2)} · stop {m.stop?.toFixed(2) ?? "—"} · target {m.t1?.toFixed(2) ?? "—"}<br />
-          {m.open ? <>open{m.half ? ` · half closed at the first target ${hmP(m.half.t)} PKT` : ""}</> : <>closed {m.x != null ? `${hmP(m.x)} PKT` : ""}{m.xpx != null ? ` at ${m.xpx.toFixed(2)}` : ""} · {(m.v ?? 0) > 0.5 ? "profit" : (m.v ?? 0) < -0.5 ? "loss" : "zero"}</>}{m.v != null ? ` ${money(m.v)}` : ""}</div>)}
+          {m.open ? <>open{m.half ? ` · half closed at the first target ${hmP(m.half.t)} PKT` : ""}</> : <>closed {m.x != null ? `${hmP(m.x)} PKT` : ""}{m.xpx != null ? ` at ${m.xpx.toFixed(2)}` : ""} · {(m.v ?? 0) > 0.5 ? "profit" : (m.v ?? 0) < -0.5 ? "loss" : "zero"}</>}{m.v != null ? ` ${money(m.v)}` : ""}{m.sw?.length ? <><br />switch: {m.sw.join(", ")}</> : null}</div>)}
         {hovMarks.length > 6 && <div>+ {hovMarks.length - 6} more</div>}
       </div>}
     </div>

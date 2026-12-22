@@ -13,6 +13,7 @@ import Today from "./today";
 import Timeframes from "./timeframes";
 import Results from "./results";
 import Switches from "./switches";
+import GridSwitches from "./grid-switches";
 import { watchTvSync } from "../golden-demos/tvwatch";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { hmP, hmU, tfName } from "./ui";
@@ -235,7 +236,7 @@ export default function GoldenDashboard() {
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />
-            : s.k === "switches" && isGrid ? (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)
+            : s.k === "switches" && isGrid ? (<>{!loading && <GridSwitches g={grid} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} />}{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}</>)
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
             : s.k === "combinations" ? <Combos f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} />
             : s.k === "day" ? <DayView f={f} p={prods[f.product]} day={dayPick} setDay={setDayPick} utc={utc} data={data} />

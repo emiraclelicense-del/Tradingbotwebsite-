@@ -11,7 +11,7 @@ import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } fro
 import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
 import { planSources } from "../golden-signals/report";
-import { HV_ACCT as ACCT, HV_FAMILIES as FAMILIES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, type HvKey as SwKey } from "./harvest";
+import { HV_ACCT as ACCT, HV_CHANGES, HV_FAMILIES as FAMILIES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -48,12 +48,23 @@ export default function GoldenHarvestPage() {
   const per = useMemo(() => rec.filter((t) => t.s0 >= g.from / 60000 && t.s0 < g.to / 60000), [rec, g.from, g.to]);
   const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
   const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
+  // Kaiser 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
+  const [wo, setWo] = useState<{ key: string; v: Record<string, { profit: number; dd: number; n: number } | null> }>({ key: "", v: {} });
+  const woKey = JSON.stringify([data.readAt, sw]);
+  const runWo = () => {
+    if (!src) return;
+    const out: Record<string, { profit: number; dd: number; n: number } | null> = {};
+    setWo({ key: woKey, v: {} });
+    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, sw, c); const h = R ? hvStats(R, data.four, tier) : null;
+      out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd, n: h.st.n } : null; setWo({ key: woKey, v: { ...out } }); } })();
+  };
+  const full = useMemo(() => hvStats(rec, data.four, tier), [rec, data.four, tier]);
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
 
   return <main className="dark-theme gm-page gm-hv">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN HARVEST · THE HARVEST DEMO ACCOUNT</p><h1>Golden <span>Harvest</span></h1>
-      <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance)), a signal once at its signal lot (Top {HV_LOTS.top} / Core {HV_LOTS.core} / Wide {HV_LOTS.wide}), the test trades at {HV_LOTS.test}; no trade twice; lots rounded down to 0.01 and cut to 3% of the balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s Golden Grid trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
+      <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance)), a signal once at its signal lot (Top {HV_LOTS.top}; Core {HV_LOTS.core} when entered 05:00-08:59 PKT, else the base {HV_LOTS.gate} x1.3 when aligned; Wide the base {HV_LOTS.gate} x1.3 when aligned), the Reclaim M5-M6 list at 0.2, the other test trades at {HV_LOTS.test}; no trade twice; lots rounded down to 0.01 and cut to 3% of the balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s Golden Grid trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
 
     <fieldset className="time-filter gm-timebar" aria-label="Period"><legend>Period</legend><div className="time-filter-buttons gm-time-buttons">
       {TOP_DAYS.map(([v, l]) => <button key={v} type="button" className={days === v ? "active" : ""} aria-pressed={days === v} onClick={() => setDays(v)}>{l}</button>)}</div>
@@ -122,6 +133,15 @@ export default function GoldenHarvestPage() {
 
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
+
+    {full && <section className="table-card"><div className="table-title"><h2>With / without each change (Kaiser 22 Dec, items 14-16)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board</span></div>
+      {wo.key !== woKey ? <p className="gm-plan-note"><button type="button" className="primary" onClick={runWo} disabled={!src}>Work out</button> (about a second a line)</p>
+        : <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Change</th><th>With (now)</th><th>Without</th><th>The change makes</th><th>Drawdown with / without</th></tr></thead>
+          <tbody>{HV_CHANGES.map((c) => { const w = wo.v[c.k]; return <tr key={c.k}><td><b>{c.label}</b></td><td className={cls(full.st.profit)}>{usd0(full.st.profit)}</td>
+            <td>{c.k in wo.v ? (w ? <span className={cls(w.profit)}>{usd0(w.profit)}</span> : "off on the board") : "working out…"}</td>
+            <td>{w ? <b className={cls(full.st.profit - w.profit)}>{sg0(full.st.profit - w.profit)}</b> : "—"}</td>
+            <td>{w ? `${usd0(full.st.eq.peak.usd)} / ${usd0(w.dd)}` : "—"}</td></tr>; })}</tbody></table></div>}
+    </section>}
 
     {weeks.length > 0 && <section className="table-card"><div className="table-title"><h2>By week</h2><span className="tv-title-right">its lot plan, after cost · weeks from Monday (trading days to 17:00 New York)</span></div>
       <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Week of</th><th>Trades</th><th>Lots</th><th>Profit</th><th>Worst day</th></tr></thead>

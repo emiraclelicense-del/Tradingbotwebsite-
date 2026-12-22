@@ -3,7 +3,7 @@
 
 import { computeGolden, COST, type GoldenData, type Row } from "../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
-import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS, SECTIONS, TESTS, TEST_LOT, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal } from "./signals";
+import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal, type TestName } from "./signals";
 
 // Kaiser's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
@@ -20,6 +20,8 @@ const NEW_FILTERS = { ...ALL_FILTERS, dtp: true, bba: true, nyr: true, a1s: true
 
 // Golden Harvest lots (demo account 7, Kaiser DEMO V1): every Golden Gate trade 0.05; signals Top 0.5, Core 0.2, Wide 0.1; each test 0.1
 export const HARVEST_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
+// Kaiser 22 Dec item 15: the Reclaim M5-M6 list at 0.2 on Golden Harvest; the other tests 0.1 x the zone-size lot
+const hvTestLot = (name: TestName, zl: number) => (name === "Reclaim M5-M6" ? 0.2 : HARVEST_LOTS.test * zl);
 
 // every row of the four plays (no page filter), from the Golden Gate Updated engine
 export function goldenRows(data: GoldenData, filters: typeof ALL_FILTERS = ALL_FILTERS): Row[] {
@@ -61,13 +63,21 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const ggMapOne = figures(gg, (i) => (gg[i].map == null ? null : gg[i].map! - COST), period);
   const ggMapLot = figures(gg, (i) => (gg[i].map == null ? null : (gg[i].map! - COST) * gg[i].lot), period);
   // Kaiser 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
-  const built = buildTests(rows);
-  const tests = TESTS.map((T) => { const xs = built[T.name].filter(inP);
-    return { name: T.name, hours: T.hours, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period),
-      mapOneLot: figures(xs, (i) => xs[i].mapNet, period), mapTestLot: figures(xs, (i) => xs[i].mapLotNet, period) }; });
+  const built = buildTests(rows, lots);
+  const testOf = (T: (typeof TESTS)[number]) => { const xs = built[T.name].filter(inP);
+    return { name: T.name, hours: T.hours, what: T.what, lot: xs[0]?.lot ?? (T.lot === "core" ? lots.core : 0.5), paper: !!T.paper, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period),
+      mapOneLot: figures(xs, (i) => xs[i].mapNet, period), mapTestLot: figures(xs, (i) => xs[i].mapLotNet, period),
+      // Kaiser 22 Dec item 15: the "with the tide and quiet" tagged part
+      tagged: (() => { const ys = xs.filter((x) => x.tag); return ys.length ? { n: ys.length, mapOneLot: figures(ys, (i) => ys[i].mapNet, period), mapTestLot: figures(ys, (i) => ys[i].mapLotNet, period) } : null; })() }; };
+  const tests = TESTS.filter((T) => !T.paper).map(testOf);
+  // Kaiser 22 Dec item 17: the paper lists (data only) and the Wide-only signals (Wide, not Core) with the Guard exit
+  const paper = TESTS.filter((T) => T.paper).map(testOf);
+  const gdOf = new Map(rows.map((r) => [`${r.tk ?? r.key}|${r.rl ? Math.floor(Date.parse(r.rl.t0) / 60000) : ""}`, r.rl?.gd ?? null]));
+  const wOnly = wide.filter((s) => s.tier === "Wide").map((s) => { const gd = gdOf.get(`${s.key}|${s.min}`) ?? null; return { ...s, gdNet: gd == null ? null : gd - COST, gdLotNet: gd == null ? null : (gd - COST) * s.tierLot }; });
+  const wideGuard = { n: wOnly.length, signals: wOnly, oneLot: figures(wOnly, (i) => wOnly[i].gdNet, period), tierLot: figures(wOnly, (i) => wOnly[i].gdLotNet, period), mapOneLot: figures(wOnly, (i) => wOnly[i].mapNet, period) };
   // "All signals and tests together": the Bounce and Rebound signals (the Wide list, at their tier lot) and the three tests (0.5 lot)
   const comb = [...wide.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, mv: s.mapTierNet, mone: s.mapNet, lot: s.tierLot })),
-    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: TEST_LOT })))];
+    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: s.lot })))];
   const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb),
     mapAtLot: figures(comb, (i) => comb[i].mv, period), mapOneLot: figures(comb, (i) => comb[i].mone, period) };
   // Golden Harvest (demo account 7): every Golden Gate trade at 0.05; a trade that is a signal or a test once, at its Harvest lot
@@ -78,7 +88,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   for (const r of rows) if (r.rl && r.rl.inR && Number.isFinite(Date.parse(r.rl.t0))) { const k = r.tk ?? r.key;
     hv.set(k, { min: Math.floor(Date.parse(r.rl.t0) / 60000), play: PN[r.play], one: r.rl.pl == null ? null : r.rl.pl - COST, map: r.map == null ? null : r.map - COST, lot: HARVEST_LOTS.gate * (zlOf.get(k) ?? 1) }); }
   for (const s of wide) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: s.tier === "Top" ? HARVEST_LOTS.top : s.tier === "Core" ? HARVEST_LOTS.core : HARVEST_LOTS.wide });
-  for (const t of tests) for (const s of t.signals) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: HARVEST_LOTS.test * (zlOf.get(s.key) ?? 1) });
+  for (const t of tests) for (const s of t.signals) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: hvTestLot(s.test, zlOf.get(s.key) ?? 1) });
   const hx = [...hv.values()].filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
   const harvestBefore = { run: figures(hx, (i) => (hx[i].one == null ? null : hx[i].one! * hx[i].lot), period), map: figures(hx, (i) => (hx[i].map == null ? null : hx[i].map! * hx[i].lot), period) };
   // Kaiser 18 Dec v4 item 9: the rows with the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound
@@ -95,14 +105,14 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
     for (const r of gate) if (r.rl && r.rl.inR && Number.isFinite(Date.parse(r.rl.t0))) { const k = r.tk ?? r.key;
       m.set(k, { min: Math.floor(Date.parse(r.rl.t0) / 60000), play: PN[r.play], one: r.rl.pl == null ? null : r.rl.pl - COST, map: r.map == null ? null : r.map - COST, lot: HARVEST_LOTS.gate * (zlOf.get(k) ?? 1) }); }
     for (const s of wideL) m.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: s.tier === "Top" ? HARVEST_LOTS.top : s.tier === "Core" ? HARVEST_LOTS.core : HARVEST_LOTS.wide });
-    for (const t of testL) for (const s of t.signals) m.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: HARVEST_LOTS.test * (zlOf.get(s.key) ?? 1) });
+    for (const t of testL) for (const s of t.signals) m.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: hvTestLot(s.test, zlOf.get(s.key) ?? 1) });
     const xs = [...m.values()].filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
     return { run: figures(xs, (i) => (xs[i].one == null ? null : xs[i].one! * xs[i].lot), period), map: figures(xs, (i) => (xs[i].map == null ? null : xs[i].map! * xs[i].lot), period) }; };
   const harvest = hvOf(rowsNew, wide, tests);
   // on paper: the new switches on every Harvest trade, signals and tests included
-  const builtN = buildTests(rowsNew), testsNew = TESTS.map((T) => ({ signals: builtN[T.name].filter(inP) })) as unknown as typeof tests;
+  const builtN = buildTests(rowsNew, lots), testsNew = TESTS.filter((T) => !T.paper).map((T) => ({ signals: builtN[T.name].filter(inP) })) as unknown as typeof tests;
   const harvestPaper = hvOf(rowsNew, listOf(sigNew, "Wide"), testsNew);
-  return { newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
+  return { paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }
 
 // Kaiser 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every
@@ -113,9 +123,9 @@ export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
   for (const r of rows) if (r.rl) { const k = `${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`; if (!at.has(k) || r.rl.inR) at.set(k, r); }
   const rowOf = (s: { key: string; min: number }) => at.get(`${s.key}|${s.min}`) ?? null;
   const { signals } = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2), lots);
-  const built = buildTests(rows);
+  const built = buildTests(rows, lots);
   const list = (name: "Top" | "Core" | "Wide") => listOf(signals, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
   // test = the test's name (Golden Dashboard section I: each test's own stat block)
-  const tests = TESTS.flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);
+  const tests = TESTS.filter((T) => !T.paper).flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);
   return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: list("Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests };
 }

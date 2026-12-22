@@ -3,7 +3,7 @@
 // every product the same way.
 import { COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
-import { HV_LOTS, ptOf, sizeTrades } from "../golden-demos/planner";
+import { HV_LOTS, hvSigLot, hvTestLot, ptOf, sizeTrades } from "../golden-demos/planner";
 import { HV_ACCT, HV_SW, hvGolden, hvMul, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -58,8 +58,8 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
   // the trades still open (not in the record yet): their plan lot (as harvestTrades) with the same 3 % cut; a trade cut to 0 is not placed
   const zl = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1), mul = hvMul(HV_SW), open = new Map<string, [Row, number]>();
   for (const r of hg.all) if (r.rl?.inR && r.rl.pl == null) open.set(keyOf(r), [r, HV_LOTS.gate * mul(r)]);
-  for (const { r, tier: t } of src.wide) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, t === "Top" ? HV_LOTS.top : t === "Core" ? HV_LOTS.core : HV_LOTS.wide]);
-  for (const { r } of src.tests) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, HV_LOTS.test * zl(r)]);
+  for (const { r, tier: t } of src.wide) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, hvSigLot(r, t)]);
+  for (const { r, test } of src.tests) if (r.rl && r.rl.pl == null) open.set(keyOf(r), [r, hvTestLot(test, zl(r))]);
   for (const [k, [r, l0]] of open) {
     const pt = ptOf({ ...r, rl: { ...r.rl!, pl: 0 } } as Row, l0, 0), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : l0;
     if (!(l > 0)) continue;

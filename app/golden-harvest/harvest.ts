@@ -7,15 +7,19 @@ import { harvestTrades, planStats, sizeTrades, type PTrade } from "../golden-dem
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
 
-// Harvest's switches and their defaults (as Harvest trades now: Kaiser 18 Dec v4 item 9 - the four new switches on, the switches
-// 1-6 and Tide 4 release off; Kaiser 17 Dec part 2: the x1.3 lot on aligned trades)
+// Harvest's switches and their defaults (Kaiser 18 Dec v4 item 9 - the four new switches on; Kaiser 17 Dec part 2: the x1.3 lot on
+// aligned trades; Kaiser 22 Dec item 14: Tide 4 release, 5a, 5b, 3, 4, 6a and 1 on, 6b and the 24-hour lot stay off, and the new
+// Golden Grid switches act here as on the Golden Grid: the quiet-day lines, second close and Bounce target on, W and NA 11 off)
 export const HV_SW = {
-  v1: true, sw: true, s1: false, nyr: true,
-  dtp: true, s3: false, s6a: false, s6c: true, t4r: false, c1: false, bba: true, q1: false,
-  s5a: false, s5b: false, s4: false, v1s: false, n1: false, gbl: false,
+  v1: true, sw: true, s1: true, nyr: true,
+  dtp: true, s3: true, s6a: true, s6c: true, t4r: true, c1: false, bba: true, q1: false,
+  s5a: true, s5b: true, s4: true, v1s: false, n1: false, gbl: false,
   s2: true, s6b: false, zl: true, b24: false,
   a1s: true,
+  qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, bt: true, wsw: false, na11: false,
 };
+// Kaiser 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
+export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean>;
 export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
@@ -23,7 +27,9 @@ export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["a) Dot switches", "the market condition", [["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
   ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "N1 New York lock"], ["gbl", "Give-back lock"]]],
   ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"]]],
-  ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"]]],
+  ["Gate (22 Dec)", "on paper until switched on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:15 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"]]],
+  ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
+  ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"]]],
 ];
 export const HV_ACCT = 50000, HV_X = 1.25, HV_FLOOR = 45000, HV_FROM = "2026-10-26";   // Kaiser 17 Dec part 2
 export const HV_PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal", "Test"] as const;
@@ -38,8 +44,25 @@ export type HvSrc = ReturnType<typeof planSources>;
 // x 1.13 (tide 4, switch 6b) x the 24-hour factor (Bounce, switch b24); switches 2 / 6b already decide f4.x13 / f4.x113
 export const hvMul = (sw: HvSw) => (r: Row) => (r.play === 3 ? (sw.zl && r.zl ? r.zl.lot : r.rl?.k?.lot ?? 1) : 1) * (r.f4?.x13 ? 1.3 : 1) * (r.f4?.x113 ? 1.13 : 1) * (sw.b24 && r.b24 ? r.b24.m : 1);
 // the whole record since 26 Oct
-export const hvRecord = (g: HvG, src: HvSrc, sw: HvSw): PTrade[] =>
-  harvestTrades(g.recRows().filter((r) => r.rl?.inR), src.wide, src.tests, hvMul(sw)).filter((t) => t.s0 >= Math.floor(tradingDayStart(HV_FROM) / 60000));
+export const hvRecord = (g: HvG, src: HvSrc, sw: HvSw, old: { oldSig?: boolean; oldTest?: boolean } = {}): PTrade[] =>
+  harvestTrades(g.recRows().filter((r) => r.rl?.inR), src.wide, src.tests, hvMul(sw), old).filter((t) => t.s0 >= Math.floor(tradingDayStart(HV_FROM) / 60000));
+// Kaiser 22 Dec item 18: Harvest with / without each change of items 14-16 (one change undone at a time, the rest as chosen)
+export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: { oldSig?: boolean; oldTest?: boolean } }[] = [
+  { k: "t4r", label: "Tide 4 release (item 14)", sw: { t4r: false } }, { k: "s5a", label: "5a Fed day New York (item 14)", sw: { s5a: false } },
+  { k: "s5b", label: "5b Day after Fed (item 14)", sw: { s5b: false } }, { k: "s3", label: "3 Pause after a stalled move (item 14)", sw: { s3: false } },
+  { k: "s4", label: "4 No Rebound 06:00 PKT (item 14)", sw: { s4: false } }, { k: "s6a", label: "6a No Reclaim at tide 0 (item 14)", sw: { s6a: false } },
+  { k: "s1", label: "1 No Reclaim H1-H4 (item 14)", sw: { s1: false } },
+  { k: "q", label: "Quiet-day lines Q1a-Q1e (item 14)", sw: { qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false } },
+  { k: "sc", label: "Second close (item 14)", sw: { sc: false } }, { k: "bt", label: "Bounce target at tide 4 (item 14)", sw: { bt: false } },
+  { k: "l15", label: "Reclaim M5-M6 at 0.2 (item 15; without = 0.1 x the zone-size lot)", old: { oldTest: true } },
+  { k: "l16", label: "Signal lots (item 16; without = Core 0.2, Wide 0.1 always)", old: { oldSig: true } },
+];
+export function hvWithout(data: GoldenData, src: HvSrc, sw: HvSw, c: (typeof HV_CHANGES)[number], loading = false) {
+  const sw2 = { ...sw, ...(c.sw ?? {}) }, same = Object.keys(c.sw ?? {}).every((k) => sw[k as HvKey] === sw2[k as HvKey]);
+  if (c.sw && same) return null;   // that change is already off on the board
+  const g = hvGolden(data, sw2, "all", HV_FROM, "", loading);
+  return hvRecord(g, src, sw2, c.old ?? {});
+}
 // which part a trade is (0 Golden Grid, 1-3 Top / Core / Wide, 4 test)
 export const hvTier = (src: HvSrc) => {
   const m = new Map<string, number>();

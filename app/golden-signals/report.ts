@@ -14,7 +14,11 @@ export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], s
   s1: false, s2: false, s3: false, s4: false, s5a: false, s5b: false, s6a: false, s6b: false,
   // Kaiser 18 Dec v4 item 9: the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target),
   // the Give-back lock and the Bounce 24-hour lot do not act on the signals (they are on by default in the engine, so off here)
-  dtp: false, bba: false, nyr: false, a1s: false, gbl: false, b24: false, t4r: false, v1s: false, n1: false, q1: false };
+  dtp: false, bba: false, nyr: false, a1s: false, gbl: false, b24: false, t4r: false, v1s: false, n1: false, q1: false,
+  // Kaiser 22 Dec evening, item 3: the wider second close (item 1) reaches the signals only on paper for now (the old scope stays)
+  scT: "t4" as const, rt: false,
+  // Kaiser 22 Dec evening, item 4: a trade W skips is not taken anywhere (Golden Grid, Golden Harvest and the signals)
+  wsw: true };
 // the same with items 2, 4, 5 and 6 of Kaiser's 18 Dec v4 note on (Golden Harvest's Golden Grid trades; the signals' paper lines)
 const NEW_FILTERS = { ...ALL_FILTERS, dtp: true, bba: true, nyr: true, a1s: true };
 

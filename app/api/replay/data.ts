@@ -56,7 +56,7 @@ export async function build(sw: Record<string, boolean>): Promise<Built> {
       c2(t1?.px ?? null), t1?.hit ? minOf(t1.t) : null, Math.floor(rowMapExitMs(r) / 60000), c2(r.mx?.px ?? null), r.mx?.used ?? "Run", r2(r.map), Math.round(lot * 100) / 100,
       r2(x.pl), r2(x.sk ?? null), r2(x.gd ?? r.gdx?.v ?? null), taken ? 1 : 0, taken ? "" : reasonOf(r) ?? "", r.h1s?.dot ?? null, d1(r.h1s?.adx ?? null), d1(g.h4Show(t0) ?? null),
       r.f4?.tide?.n ?? null, d1(r.f4?.tide?.run ?? null), m5 ? 1 : 0, r.mapHow ?? "", null as string | null];
-    row[27] = [r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : ""].filter(Boolean).join(", ") || null;
+    row[27] = [r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.rt?.on && r.rt.d ? "Reclaim target" : "", r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : ""].filter(Boolean).join(", ") || null;
     // a Break's first-target minute is not always known (reached, its time not sent; or a skipped zone): found on the 1-minute
     // candles when the week is asked for, as in Kaiser's replay files
     if (r.play === 1 && t1 && t1.px != null && t1.hit !== false && row[9] == null) t1Open.add(String(row[0]));

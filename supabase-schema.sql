@@ -316,3 +316,30 @@ create or replace view public.data_series_list with (security_invoker = true) as
          max(available_from_utc) as last_available_utc, max(unit) as unit, max(source) as source, max(loaded_at) as loaded_at
   from public.data_series group by series_id;
 grant select on public.data_series_list to anon, authenticated, service_role;
+
+-- Tick data (Kaiser 22 Dec): one row per minute (UTC) that sums up the ticks of that minute, for every symbol (XAUUSD_DUKA =
+-- gold from Dukascopy first), apart from the candle tables. open..close = bid; mid_* = (bid + ask) / 2 (the main price); ticks,
+-- up / down / unchanged = ticks with the mid higher / lower / the same as the tick before; spread = ask - bid; vol_sum = the tick
+-- file's Volume summed; max_gap_s = the longest pause between two ticks. Written by /api/tick-data (service role, the Tick Data
+-- page): upsert by (symbol, m), so a minute uploaded again replaces its row. Read by the page and the connector (tick_summary).
+create table if not exists public.tick_summary (
+  symbol text not null,
+  m timestamptz not null,
+  open double precision, high double precision, low double precision, close double precision,
+  mid_open double precision, mid_high double precision, mid_low double precision, mid_close double precision,
+  ticks integer, up integer, down integer,
+  spread_avg double precision, spread_max double precision, vol_sum double precision,
+  unchanged integer, max_gap_s double precision,
+  source text not null default '',
+  loaded_at timestamptz not null default now(),
+  primary key (symbol, m)
+);
+alter table public.tick_summary enable row level security;
+grant select on public.tick_summary to anon, authenticated;
+grant select, insert, update, delete on public.tick_summary to service_role;
+drop policy if exists "Anyone can read the tick summary" on public.tick_summary;
+create policy "Anyone can read the tick summary" on public.tick_summary for select using (true);
+create or replace view public.tick_summary_list with (security_invoker = true) as
+  select symbol, count(*)::int as rows, min(m) as first_m, max(m) as last_m, max(source) as source, max(loaded_at) as loaded_at
+  from public.tick_summary group by symbol;
+grant select on public.tick_summary_list to anon, authenticated, service_role;

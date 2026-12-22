@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { TICK_COLS } from "../../tick-data/cols";
 import { timingSafeEqual } from "node:crypto";
 import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, SWITCH_LOG, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 import { goldenForTools, goldenSnapReadAt, toolTimer } from "../../golden-snapshot";
@@ -273,6 +274,19 @@ const TOOLS = [
         from: { type: "string", description: "First as_of date (YYYY-MM-DD), included" },
         to: { type: "string", description: "Last as_of date (YYYY-MM-DD), included" },
         seen_at: { type: "string", description: "Only rows with available_from_utc at or before this time (UTC, ISO)" },
+        limit: { type: "number", description: "Max rows, default 2000, max 20000" },
+      },
+    },
+  },
+  {
+    name: "tick_summary",
+    description: "Tick Data page (/tick-data, Kaiser 22 Dec): one row per minute (UTC) that sums up the ticks of that minute, per symbol, kept apart from the candles (XAUUSD_DUKA = gold from Dukascopy). Columns: m (the minute, UTC), open/high/low/close (bid), mid_open/mid_high/mid_low/mid_close ((bid+ask)/2, the main price), ticks, up / down / unchanged (ticks with the mid higher / lower / the same as the tick before), spread_avg, spread_max (ask - bid), vol_sum (the tick file's Volume summed), max_gap_s (longest pause between two ticks, seconds). Without symbol: the list of symbols with first / last minute, rows and source.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        symbol: { type: "string", description: "e.g. XAUUSD_DUKA; omit for the list of symbols" },
+        from: { type: "string", description: "From this minute (UTC, ISO or YYYY-MM-DD), included" },
+        to: { type: "string", description: "Up to (not including) this minute (UTC)" },
         limit: { type: "number", description: "Max rows, default 2000, max 20000" },
       },
     },
@@ -734,6 +748,26 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, value: Number(r.value), available_from_utc: new Date(String(r.available_from_utc)).toISOString().replace(/:00\.000Z$/, "Z") }));
     return { count: out.length, ...note(more), ...(seen ? { seen_at: seen } : {}), rows: out };
   }
+  if (name === "tick_summary") {
+    const sym = typeof a.symbol === "string" ? a.symbol.trim().toUpperCase() : "";
+    const noTbl = (m: string) => (m.includes("tick_summary") ? "the tick_summary table is not created yet" : m);
+    if (!sym) {
+      const { data, error } = await pub.from("tick_summary_list").select("*").order("symbol");
+      if (error) throw new Error(noTbl(error.message));
+      return { count: data?.length ?? 0, columns: TICK_COLS.join(", "), symbols: data ?? [] };
+    }
+    if (!/^[A-Z0-9_]{1,32}$/.test(sym)) throw new Error("symbol = A-Z 0-9 _ (e.g. XAUUSD_DUKA)");
+    const f = iso(a.from), t = iso(a.to);
+    const build = () => {
+      let q = pub.from("tick_summary").select(TICK_COLS.join(",")).eq("symbol", sym);
+      if (f) q = q.gte("m", f);
+      if (t) q = q.lt("m", t);
+      return q.order("m", { ascending: true });
+    };
+    const { rows, more } = await paged(build, lim(a.limit, 2000, 20000));
+    const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, m: new Date(String(r.m)).toISOString().replace(/:00\.000Z$/, "Z") }));
+    return { symbol: sym, count: out.length, ...note(more), rows: out };
+  }
   if (name === "golden_harvest") {
     const data = await goldenForTools(pub);
     if (data.error) throw new Error(data.error);
@@ -827,7 +861,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) and the Tick Data table (tick_summary: one row per minute summing up the ticks, per symbol, e.g. XAUUSD_DUKA) - the same figures the pages show. Times are UTC." });
     }
     case "ping":
       return ok({});

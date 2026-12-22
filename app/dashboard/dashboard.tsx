@@ -7,7 +7,7 @@ import "./dashboard.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
+import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
@@ -150,13 +150,19 @@ export default function GoldenDashboard() {
   useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "results" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
 
   // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
-  const grid = useMemo(() => gridOf(data, loading), [data, loading]);
+  // the Golden Grid switches the Switches tab turned the other way (user 22 Dec: on / off as the filters; this page only, not saved);
+  // Golden Signals and Golden Harvest keep their own switches (grid0, the Golden Grid as it runs)
+  const [gsw, setGsw] = useState<Record<string, boolean>>({});
+  const nSw = Object.keys(gsw).length;
+  const grid0 = useMemo(() => gridOf(data, loading), [data, loading]);
+  const grid = useMemo(() => (nSw ? gridOf(data, loading, gsw) : grid0), [data, loading, gsw, nSw, grid0]);
+  const flipSw = (k: string, v: boolean) => setGsw((o) => { const n = { ...o }; if (v === (GRID_SW as Record<string, unknown>)[k]) delete n[k]; else n[k] = v; return n; });
   const [extra, setExtra] = useState<Partial<Record<Product, Prod>>>({});
   useEffect(() => {
     if (loading) return;
-    const id = setTimeout(() => setExtra({ signals: productOf("signals", data, grid, false), harvest: productOf("harvest", data, grid, false) }), 30);
+    const id = setTimeout(() => setExtra({ signals: productOf("signals", data, grid0, false), harvest: productOf("harvest", data, grid0, false) }), 30);
     return () => clearTimeout(id);
-  }, [data, grid, loading]);
+  }, [data, grid0, loading]);
   const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
   // the three signal tests (section I), worked out only when that section is open
   const testsOn = !loading && sec === "signals";
@@ -207,6 +213,7 @@ export default function GoldenDashboard() {
         <button type="button" className="gd-tag-btn" onClick={() => setUtc(!utc)} aria-pressed={utc} title="Times in PKT (UTC + 5); click to show UTC beside them">{utc ? "PKT + UTC" : "PKT"}</button>
         {(() => { const t = Math.max(pxMin, candles.length ? candles[candles.length - 1].m * 60000 : 0);   // the price minute, as Today's figures
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
+        {nSw > 0 && isGrid && <span className="gd-tag-sw">{nSw} Golden Grid switch{nSw > 1 ? "es" : ""} changed · what-if, not saved <button type="button" className="gd-tag-btn" onClick={() => setGsw({})}>Reset</button></span>}
       </p>
       {!present && <>
         <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
@@ -240,7 +247,7 @@ export default function GoldenDashboard() {
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin} />
             : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />
-            : s.k === "switches" && isGrid ? (<>{!loading && <GridSwitches g={grid} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} />}{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} /></>)
+            : s.k === "switches" && isGrid ? (<>{!loading && <GridSwitches g={grid} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} />}{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)
             : s.k === "switches" ? <ProductSwitches product={f.product} data={data} loading={loading} />
             : s.k === "replay" ? <ReplayView />
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />

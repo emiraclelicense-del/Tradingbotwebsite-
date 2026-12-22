@@ -15,11 +15,11 @@ const OFF_UNLESS_TRUE = new Set(["c1", "d2", "gbl", "n1", "q1", "s5b", "s6a", "s
 const isOn = (f: object, k: string) => { const v = (f as Record<string, unknown>)[k]; return OFF_UNLESS_TRUE.has(k) ? v === true : v !== false; };
 const FAMS: [string, string, [string, string][]][] = HV_FAMILIES.map(([n, w, l]) => [n, w, n === "Exit"
   ? [...l, ["sc15", "Second close · the $15 line"], ["scF", "Second close · further against"], ["btL", "Bounce target · the $7 lock"]] : l] as [string, string, [string, string][]]);
-const PRODS: [Product, string, object][] = [["grid", "Golden Grid", GRID_SW], ["signals", "Golden Signals", SIG_SW], ["harvest", "Golden Harvest", HV_SW]];
 const usd0 = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const sg0 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 
-export default function ProductSwitches({ product, data, loading }: { product: Product; data: GoldenData; loading: boolean }) {
+export default function ProductSwitches({ product, data, loading, gridSw = {} }: { product: Product; data: GoldenData; loading: boolean; gridSw?: Record<string, boolean> }) {
+  const PRODS: [Product, string, object][] = [["grid", "Golden Grid", { ...GRID_SW, ...gridSw }], ["signals", "Golden Signals", SIG_SW], ["harvest", "Golden Harvest", HV_SW]];
   const all = FAMS.flatMap(([, , l]) => l), count = (f: object) => all.filter(([k]) => isOn(f, k)).length;
   const pill = (on: boolean) => <span className={`gd-pill gd-pill-${on ? "good" : "off"}`}>{on ? "On" : "Off"}</span>;
   return <>

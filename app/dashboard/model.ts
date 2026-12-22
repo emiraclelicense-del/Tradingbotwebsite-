@@ -29,7 +29,8 @@ export const DEFAULT_FILTERS: Filters = { product: "grid", play: -1, tf: [], sid
 
 // the engine runs of the three products (the switches of their own pages)
 const BASE = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false };
-export const gridOf = (data: GoldenData, loading: boolean) => computeGolden(data, { ...BASE, loading, ...GRID_SW });
+// sw: the switches turned the other way on the dashboard's Switches tab (user 22 Dec; a what-if for this page only, not saved)
+export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}) => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw });
 export type G = ReturnType<typeof gridOf>;
 
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row

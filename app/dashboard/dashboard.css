@@ -473,3 +473,9 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-vtable th.gd-sw-me,.gd-vtable td.gd-sw-me{background:color-mix(in srgb,var(--gd-accent) 10%,transparent)}
 .gd-vtable th,.gd-vtable td{vertical-align:middle}
 .gd-vtable tr.gd-sw-fam td{text-align:left;background:var(--gd-card2);padding-top:12px}
+.gd-sw-tog{cursor:pointer;min-height:0;font:inherit;font-size:12px;font-weight:600}.gd-sw-tog:hover{filter:brightness(.95);outline:1px solid var(--gd-accent)}
+.gd-sw-chg{outline:2px solid var(--gd-accent)}
+.gd-sw-more{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:12px;font-size:13px}.gd-sw-more-i{display:inline-flex;gap:6px;align-items:center}
+.gd-tag-sw{background:color-mix(in srgb,var(--gd-accent) 22%,transparent)!important;font-weight:600}
+.gd-sw-tog.gd-pill-good{border:0}
+.gd-card-h .gd-csv{white-space:nowrap}

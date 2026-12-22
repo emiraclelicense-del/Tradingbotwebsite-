@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
-import { goldenForTools } from "../../golden-snapshot";
+import { goldenForTools, toolTimer } from "../../golden-snapshot";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
 const ISO_T = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
@@ -797,12 +797,18 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "tools/call": {
       const name = typeof m.params?.name === "string" ? m.params.name : "";
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
+      // timing log (22 Dec, speed): site.log gets "[mcp] tool total: golden data / work / answer" for every call
+      const timing = { dataMs: 0 }, t0 = performance.now();
       try {
-        const out = await callTool(db, pub, name, args);
+        const out = await toolTimer.run(timing, () => callTool(db, pub, name, args));
+        const t1 = performance.now();
         // Kaiser 17 Dec (B4): every answer says when it was worked out (UTC)
         const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });
-        return ok({ content: [{ type: "text", text: JSON.stringify(stamped) }] });
+        const text = JSON.stringify(stamped);
+        console.log(`[mcp] ${name} ${Math.round(performance.now() - t0)} ms: golden data ${timing.dataMs} ms, work ${Math.round(t1 - t0 - timing.dataMs)} ms, answer ${Math.round(performance.now() - t1)} ms, ${text.length} chars`);
+        return ok({ content: [{ type: "text", text }] });
       } catch (e) {
+        console.log(`[mcp] ${name} failed after ${Math.round(performance.now() - t0)} ms`);
         return ok({ content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true });
       }
     }

@@ -2,6 +2,7 @@
 // C1 bars, 1-minute and daily candles) read ONCE on this server and kept in memory: /api/golden-data sends this copy to the pages,
 // and the connector (/api/mcp) uses the same copy (22 Dec, speed: before, each connector call read about 12 MB again, about 4 s).
 // Kept on globalThis, so every route of this server process shares the one copy.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
 import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
 import { addKm, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
@@ -12,6 +13,9 @@ type Store = { last: Snap | null; building: Promise<Snap> | null; brBusy: boolea
 const store: Store = ((globalThis as { __goldenSnap?: Store }).__goldenSnap ??= { last: null, building: null, brBusy: false });
 
 export const SNAP_FRESH_MS = 60_000;
+
+/** connector timing log (22 Dec): the time a tool call spends getting the Golden data */
+export const toolTimer = new AsyncLocalStorage<{ dataMs: number }>();
 
 async function build(v: string): Promise<Snap> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -54,6 +58,15 @@ export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: nu
  * the same way the pages get it (loadGoldenFast). Each call gets its own parsed copy. Falls back to a full read on any failure.
  */
 export async function goldenForTools(db: Parameters<typeof loadGolden>[0]): Promise<GoldenData> {
+  const t0 = Date.now();
+  try {
+    return await goldenForToolsRead(db);
+  } finally {
+    const s = toolTimer.getStore();
+    if (s) s.dataMs += Date.now() - t0;
+  }
+}
+async function goldenForToolsRead(db: Parameters<typeof loadGolden>[0]): Promise<GoldenData> {
   try {
     const [snap, lv] = await Promise.all([goldenSnap({ maxAgeMs: 90_000 }), loadLive(db)]);
     const d = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;

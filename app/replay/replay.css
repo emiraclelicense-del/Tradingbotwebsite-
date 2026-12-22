@@ -110,5 +110,5 @@ body[data-theme=dark] .gr-root:not([data-theme]){color-scheme:dark}
 
 /* the switch chooser above the replay (Kaiser 22 Dec item 8) */
 .gr-sw{max-width:1400px;margin:10px auto 0;padding:0 14px;font-size:13px;color:var(--muted,#8a9692)}
-.gr-sw select{margin-left:6px;max-width:100%;padding:4px 6px;border-radius:6px;border:1px solid var(--line,#334);background:var(--panel,#111);color:var(--text,#eee);font-size:13px}
+.gr-sw select{margin-left:6px;max-width:100%;min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--gd-border,#8a969255);background:var(--gd-card,transparent);color:var(--gd-text,inherit);font:inherit;font-size:14px}
 .gr-msg{max-width:1400px;margin:12px auto;padding:0 14px;color:var(--muted,#8a9692)}

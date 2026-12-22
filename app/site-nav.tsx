@@ -13,7 +13,6 @@ const LINKS = [
   { href: "/golden-demos", label: "Golden Grid" },
   { href: "/golden-signals", label: "Golden Signals" },
   { href: "/golden-harvest", label: "Golden Harvest" },
-  { href: "/replay", label: "Golden Replay" },
   { href: "/m1-data", label: "M1 Data" },
   { href: "/data-series", label: "Data Series" },
   { href: "/demo-accounts", label: "Demo Accounts" },

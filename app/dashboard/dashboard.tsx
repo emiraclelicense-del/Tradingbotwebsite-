@@ -66,7 +66,11 @@ export default function GoldenDashboard() {
 
   // Kaiser 21 Dec (item 7): back to the top, a small round button in the bottom-right corner once the page is scrolled down
   const [upBtn, setUpBtn] = useState(false);
-  useEffect(() => { const h = () => setUpBtn(window.scrollY > 900); h(); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h); }, []);
+  // Kaiser 22 Dec (item 12): Samsung Internet shows its own back-to-top button, so on it the page's button stays hidden (one, not two)
+  useEffect(() => {
+    if (/SamsungBrowser/i.test(navigator.userAgent)) return;
+    const h = () => setUpBtn(window.scrollY > 900); h(); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h);
+  }, []);
   // the Golden data (the server's copy; read again when the TradingView rows change, checked every minute)
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   const [loading, setLoading] = useState(true);

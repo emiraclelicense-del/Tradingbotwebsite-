@@ -284,6 +284,17 @@ export default function M1DataPage() {
     return g;
   }, [rows]);
 
+  // Kaiser 22 Dec (item 7): the days with minutes missing outside the daily break and holiday closes (from 1 Sep 2026, the same rule
+  // as Missing minutes above; worked out on the server, kept 10 minutes), newest first; a day opens on a click
+  const [gapDays, setGapDays] = useState<{ day: string; mins: number; gaps: number; first: string }[] | null>(null);
+  const [gapAll, setGapAll] = useState(false);
+  useEffect(() => {
+    let stop = false; setGapDays(null);
+    fetch(`/api/m1-gaps?symbol=${encodeURIComponent(symbol)}`).then((r) => r.json()).then((j) => { if (!stop) setGapDays(Array.isArray(j.days) ? j.days : []); })
+      .catch(() => { if (!stop) setGapDays([]); });
+    return () => { stop = true; };
+  }, [symbol, tick]);
+
   // the last column: the source of a 1-minute candle; for a higher timeframe what it is built from
   const fromText = (r: ViewCandle) => tf === "M1" ? SOURCE_NAMES[r.source ?? "tv"] ?? r.source ?? ""
     : r.from === tf ? `${tf} file (${SOURCE_NAMES[r.source ?? "csv-upload"] ?? r.source})` : `${r.n} × ${r.from}`;
@@ -367,6 +378,17 @@ export default function M1DataPage() {
 
     {error && <p className="notice">{error}</p>}
     {gaps.length > 0 && <p className="notice">Gaps (no candle from TradingView, often a quiet minute): {gaps.slice(0, 12).map((g) => `${pktText(g.from)} PKT +${g.mins}m`).join(" · ")}{gaps.length > 12 ? ` … (${gaps.length - 12} more)` : ""}</p>}
+
+    <section className="m1-gapdays" aria-label="Days with missing minutes">
+      <h2>Days with missing minutes · {symbol}</h2>
+      <p className="subhead">Since 1 Sep 2026, outside the daily break and holiday closes (Pakistan days, newest first). Tap a day to see its candles.</p>
+      {gapDays === null ? <p className="subhead">Checking…</p> : !gapDays.length ? <p className="subhead">No day with missing minutes.</p> : <div className="time-filter-buttons">
+        {(gapAll ? gapDays : gapDays.slice(0, 20)).map((g) => { const on = !allTime && dFrom <= g.day && g.day <= dTo;
+          return <button key={g.day} type="button" className={on ? "active" : ""} aria-pressed={on} title={`${g.gaps} gap${g.gaps > 1 ? "s" : ""}, the first at ${pktText(Date.parse(g.first))} PKT`}
+            onClick={() => { setAllTime(false); setDFrom(g.day); setDTo(g.day); setPage(0); }}>{on ? "✓ " : ""}{new Date(`${g.day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })} · {g.mins} min</button>; })}
+        {gapDays.length > 20 && <button type="button" onClick={() => setGapAll(!gapAll)}>{gapAll ? "Show the last 20" : `Show all ${gapDays.length}`}</button>}
+      </div>}
+    </section>
 
     <section className="table-card">
       <div className="table-title"><h2>{symbol} {tf} · {allTime ? "all time" : `${dFrom}${dTo !== dFrom ? ` – ${dTo}` : ""}`}</h2>

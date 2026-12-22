@@ -14,6 +14,9 @@ const store: Store = ((globalThis as { __goldenSnap?: Store }).__goldenSnap ??= 
 
 export const SNAP_FRESH_MS = 60_000;
 
+/** the time of the kept copy ("" = none yet): an answer worked out from an older copy is not reused */
+export const goldenSnapReadAt = () => store.last?.readAt ?? "";
+
 /** connector timing log (22 Dec): the time a tool call spends getting the Golden data */
 export const toolTimer = new AsyncLocalStorage<{ dataMs: number }>();
 

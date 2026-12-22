@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { COST, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
-import { goldenForTools, toolTimer } from "../../golden-snapshot";
+import { goldenForTools, goldenSnapReadAt, toolTimer } from "../../golden-snapshot";
 // Kaiser 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
 const ISO_T = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
@@ -780,6 +780,9 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 
+// answers kept for a minute (see tools/call), shared by every request of this server process
+const ANSWERS: Map<string, { at: number; snap: string; text: string }> = ((globalThis as { __mcpAnswers?: Map<string, { at: number; snap: string; text: string }> }).__mcpAnswers ??= new Map());
+
 async function handle(db: Db, pub: Db, m: Msg) {
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
   const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id ?? null, error: { code, message } });
@@ -799,6 +802,13 @@ async function handle(db: Db, pub: Db, m: Msg) {
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       // timing log (22 Dec, speed): site.log gets "[mcp] tool total: golden data / work / answer" for every call
       const timing = { dataMs: 0 }, t0 = performance.now();
+      // the same question again within a minute, on the same kept Golden copy: the answer worked out then (22 Dec, speed);
+      // only answers that used the Golden copy are kept (candles, news ... are always read fresh)
+      const ck = `${name}|${JSON.stringify(args)}`, snap = goldenSnapReadAt(), hit = ANSWERS.get(ck);
+      if (hit && snap && hit.snap === snap && Date.now() - hit.at < 60_000) {
+        console.log(`[mcp] ${name} ${Math.round(performance.now() - t0)} ms: same question within a minute, answer kept`);
+        return ok({ content: [{ type: "text", text: hit.text }] });
+      }
       try {
         const out = await toolTimer.run(timing, () => callTool(db, pub, name, args));
         const t1 = performance.now();
@@ -806,6 +816,10 @@ async function handle(db: Db, pub: Db, m: Msg) {
         const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });
         const text = JSON.stringify(stamped);
         console.log(`[mcp] ${name} ${Math.round(performance.now() - t0)} ms: golden data ${timing.dataMs} ms, work ${Math.round(t1 - t0 - timing.dataMs)} ms, answer ${Math.round(performance.now() - t1)} ms, ${text.length} chars`);
+        if (timing.dataMs > 0 && snap) {
+          if (ANSWERS.size >= 200) ANSWERS.clear();
+          ANSWERS.set(ck, { at: Date.now(), snap, text });
+        }
         return ok({ content: [{ type: "text", text }] });
       } catch (e) {
         console.log(`[mcp] ${name} failed after ${Math.round(performance.now() - t0)} ms`);

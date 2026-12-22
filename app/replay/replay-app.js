@@ -13,9 +13,12 @@ const weekOf=d=>{const x=new Date(d+'T00:00Z');x.setUTCDate(x.getUTCDate()-(x.ge
 let mem={};try{mem=JSON.parse(localStorage.gr||'{}')}catch{}
 const opt={vp:!!mem.vp,zz:!!mem.zz};
 const save=()=>{try{localStorage.gr=JSON.stringify({day:S.day,tf:S.tf,spd,vp:opt.vp,zz:opt.zz})}catch{}};
-const S={day:DAYS.length?DAYS[DAYS.length-1][0]:'',tf:mem.tf||'own',play:'All',kind:'Taken',sel:null,clock:0,lo:0,hi:0,on:false,follow:true};
+const S={day:DAYS.length?DAYS[DAYS.length-1][0]:'',tf:mem.tf||'own',play:'All',ch:'All',kind:'Taken',sel:null,clock:0,lo:0,hi:0,on:false,follow:true};
 let K=[],T=[],trades=[],shown=[],bars=[],lastB=null,ema=[],i0=0;
 const cache={};
+// (site, user 22 Dec) the play and chart filters act on the whole replay: the list, the chart marks, the day's figures and the line
+const inF=t=>(S.play==='All'||t.play===S.play)&&(S.ch==='All'||t.chart===S.ch),fOn=()=>S.play!=='All'||S.ch!=='All',fName=()=>[S.play,S.ch].filter(x=>x!=='All').join(' ');
+const chMin=c=>c[0]==='H'?60*+c.slice(1):+c.slice(1);
 const candles=w=>cache['c'+w]??=api.candles(w).catch(e=>{delete cache['c'+w];throw e});
 const rows=w=>cache['t'+w]??=api.trades(w).then(([h,...r])=>r.map(a=>Object.fromEntries(h.map((k,i)=>[k,a[i]])))).catch(e=>{delete cache['t'+w];throw e});
 /* chart */
@@ -54,15 +57,15 @@ const pl=(t,m,p)=>{if(m<t.entryMin)return null;if(m>=t.exitMin)return{done:1,v:f
 const price=()=>K[idx(S.clock)][4];
 /* the whole day, closed + open, minute by minute */
 let EQ=[],eqN=-1;
-function eqBuild(){const d=DAYS.find(x=>x[0]===S.day),a=d[1],z=Math.max(d[2],...trades.filter(x=>x.taken).map(x=>x.exitMin));EQ=[];let i=idx(a);while(i<K.length&&K[i][0]<a)i++;for(;i<K.length&&K[i][0]<=z;i++){const m=K[i][0],p=K[i][4];let v=0;for(const t of trades)if(t.taken){const r=pl(t,m,p);if(r)v+=r.v}EQ.push([m,v])}eqN=-1}
+function eqBuild(){const d=DAYS.find(x=>x[0]===S.day),a=d[1],z=Math.max(d[2],...trades.filter(x=>x.taken&&inF(x)).map(x=>x.exitMin));EQ=[];let i=idx(a);while(i<K.length&&K[i][0]<a)i++;for(;i<K.length&&K[i][0]<=z;i++){const m=K[i][0],p=K[i][4];let v=0;for(const t of trades)if(t.taken&&inF(t)){const r=pl(t,m,p);if(r)v+=r.v}EQ.push([m,v])}eqN=-1}
 function eqDraw(){const m=S.clock;let n=0;while(n<EQ.length&&EQ[n][0]<=m)n++;if(n===eqN)return;const pt=([x,v])=>({time:(x+PKT)*60,value:v});
  if(eqN>0&&n>eqN){for(let i=eqN;i<n;i++)eqs.update(pt(EQ[i]))}else eqs.setData(EQ.slice(0,n).map(pt));eqN=n;
- if(!n){eqs.setMarkers([]);$('eqs').textContent='closed today + open now';$('eqf').textContent='';return}
+ if(!n){eqs.setMarkers([]);$('eqs').textContent='closed today + open now'+(fOn()?' · '+fName()+' only':'');$('eqf').textContent='';return}
  let lo=0,hi=0,li=-1,hj=-1;for(let i=0;i<n;i++){const v=EQ[i][1];if(v<lo){lo=v;li=i}if(v>hi){hi=v;hj=i}}const cur=EQ[n-1][1],M=[];
  if(li>=0)M.push({time:(EQ[li][0]+PKT)*60,position:'belowBar',color:C.dn,shape:'circle',size:.6,text:'low '+usd(lo)+' · '+hm(EQ[li][0])});
  if(hj>=0)M.push({time:(EQ[hj][0]+PKT)*60,position:'aboveBar',color:C.up,shape:'circle',size:.6,text:'high '+usd(hi)+' · '+hm(EQ[hj][0])});
  eqs.setMarkers(M.sort((a,b)=>a.time-b.time));eqc.timeScale().fitContent();
- $('eqs').textContent=`closed today + open now · ${hm(EQ[n-1][0])} ${usd(cur)}`;
+ $('eqs').textContent=`closed today + open now${fOn()?' · '+fName()+' only':''} · ${hm(EQ[n-1][0])} ${usd(cur)}`;
  $('eqf').textContent=`Green above zero, red below. Low ${li>=0?usd(lo)+' at '+hm(EQ[li][0]):'none'} · high ${hj>=0?usd(hi)+' at '+hm(EQ[hj][0]):'none'} · given back from the high ${hj>=0?usd(cur-hi):'none'}`}
 let lines=[],mkey='';
 /* volume profile (the trading day so far, tick volume spread over each candle's range), POC, value area 70%, and the day before */
@@ -100,7 +103,7 @@ function marks(){const m=S.clock,A=[],L=S.sel?[S.sel]:shown;for(const t of L){if
 function setLines(){lines.forEach(l=>cs.removePriceLine(l.o));lines=[];const t=S.sel;if(!t)return;const add=(p,c,s,n)=>lines.push({n,o:cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:true,title:n})});add(t.entry,t.side>0?C.buy:C.sell,2,'Entry');add(t.stop,C.dn,0,'Stop');add(t.target,C.up,0,'Target')}
 const put=(e,v,c='')=>{e.textContent=v;e.className=c};
 function draw(full){const e=idx(S.clock);if(full||e<i0||e-i0>600){mkey='';build()}else if(e>i0)advance(e);if(full)setLines();marks();
- const m=S.clock,p=price();let done=0,open=0,n=0,w=0,l=0;for(const t of trades)if(t.taken){const r=pl(t,m,p);if(!r)continue;if(r.done){done+=r.v;t.result1lot>0?w++:t.result1lot<0?l++:0}else{done+=r.bank;open+=r.v-r.bank;n++}}
+ const m=S.clock,p=price();let done=0,open=0,n=0,w=0,l=0;for(const t of trades)if(t.taken&&inF(t)){const r=pl(t,m,p);if(!r)continue;if(r.done){done+=r.v;t.result1lot>0?w++:t.result1lot<0?l++:0}else{done+=r.bank;open+=r.v-r.bank;n++}}
  put($('s2'),usd(done),cl(Math.round(done)));put($('s3'),n?usd(open):'none',n?cl(Math.round(open)):'soft');$('l3').textContent=n?`Open now (${n})`:'Open now';
  const t=S.sel;if(t){const r=pl(t,m,p);$('l1').textContent=!r?'Waiting for entry':r.done?'Closed':r.half?'Open, target hit':'Open';put($('s1'),r?usd(r.v):hm(t.entryMin),r?cl(Math.round(r.v)):'')}else{$('l1').textContent='Won / lost';put($('s1'),`${w} / ${l}`)}
  eqDraw();vpUpd();zzDraw();$('now').textContent=hm(m);$('pos').value=e;$('leg').textContent=`Gold, ${S.tf==='own'&&S.sel?S.sel.chart[0]==='H'?'H1':S.sel.chart:tfMin()===60?'H1':'M'+tfMin()}  ${px(p)}`;
@@ -112,7 +115,7 @@ function story(t){const v=t.result1lot,h=hitAt(t),mins=t.exitMin-t.entryMin,d=mi
  if(t.exitUsed==='Strike'&&h!=null)return`Closed in full at the first target after ${d}.`;
  if(h!=null){const q=frac(t)*100;return Math.abs(g)<.35?`First target at ${hm(h)}, ${q}% closed. The rest came back to the entry and closed after ${d}.`:g>0?`First target at ${hm(h)}, ${q}% closed. The rest ran to ${px(t.exit)} and closed after ${d}.`:`First target at ${hm(h)}, ${q}% closed. The rest closed at ${px(t.exit)} after ${d}.`}
  return v>0?`Closed in profit at ${px(t.exit)} after ${d}.`:v<0?`Closed at a loss at ${px(t.exit)} after ${d}, before the first target.`:`Closed at the entry after ${d}.`}
-function card(){const c=$('tcard');c.replaceChildren();const t=S.sel;if(!t){const d=DAYS.find(x=>x[0]===S.day);c.append(el('h2','','Whole day'),el('p','say',`Press play to watch ${dn(S.day)} from its open: ${d[3]} trades taken and ${d[7]} zones skipped. Pick a trade in the list to replay that one alone.`));return}
+function card(){const c=$('tcard');c.replaceChildren();const t=S.sel;if(!t){const d=DAYS.find(x=>x[0]===S.day);const f=fOn(),ft=trades.filter(inF);c.append(el('h2','',f?`Whole day · ${fName()} only`:'Whole day'),el('p','say',f?`Press play to watch ${dn(S.day)} from its open with the ${fName()} trades only: ${ft.filter(x=>x.taken).length} taken and ${ft.filter(x=>!x.taken).length} zones skipped. The figures and the line count these trades only. Pick a trade in the list to replay that one alone.`:`Press play to watch ${dn(S.day)} from its open: ${d[3]} trades taken and ${d[7]} zones skipped. Pick a trade in the list to replay that one alone.`));return}
  const open=!$('hide').checked||S.clock>=t.exitMin,i=shown.indexOf(t);
  const hd=el('div','hd'),h=el('h2');h.append(`${t.play} ${t.chart} `,el('span',t.side>0?'buy':'sell',t.side>0?'Buy':'Sell'));const nv=el('div','nav'),b=(x,f,a,dis)=>{const q=el('button','b',x);q.setAttribute('aria-label',a);q.disabled=dis;q.onclick=f;nv.append(q)};
  b('‹',()=>pick(shown[i-1]),'Previous trade',i<1);b('›',()=>pick(shown[i+1]),'Next trade',i<0||i>=shown.length-1);b('Whole day',()=>pick(null),'Replay the whole day',false);hd.append(h,nv);c.append(hd);
@@ -121,9 +124,9 @@ function card(){const c=$('tcard');c.replaceChildren();const t=S.sel;if(!t){cons
  const kv=el('div','kv'),a=(k,v,z)=>{const d=el('div');d.append(el('span','',k),el('b',z||'',v));kv.append(d)};
  a('Entry',`${hm(t.entryMin)}  ${px(t.entry)}`);a(t.m5stop?'Stop (M5 close)':'Stop',px(t.stop));a('First target',px(t.target));if(open)a('Exit',`${hm(t.exitMin)}  ${px(t.exit)}`);a('Lot',String(t.lot));if(open)a('Result',usd(fin(t)),cl(fin(t)));a('Market',t.dot||'–');a('H1 / H4 ADX',`${t.h1adx??'–'} / ${t.h4adx??'–'}`);a('Tide',t.tide==null?'–':`${t.tide} of 4`);a('Golden Map',t.how||t.exitUsed);c.append(kv);
  if(open){const x=el('div','ex'),f=(n,v,on)=>{const d=el('div',on?'on':'');d.append(el('span','',n),el('b',v==null?'':cl(v-17),v==null?'–':usd((v-17)*t.lot)));x.append(d)};f('Golden Map',t.result1lot,1);f('Run',t.run);f('Strike',t.strike);f('Guard',t.guard);c.append(x)}}
-function list(){const hd=$('hide').checked,L=$('list');shown=trades.filter(t=>(S.play==='All'||t.play===S.play)&&(S.kind==='Taken'?t.taken:S.kind==='Skipped'?!t.taken:S.kind==='Won'?t.taken&&t.result1lot>0:t.taken&&t.result1lot<0));
- L.replaceChildren(...shown.map(t=>{const b=el('button','it'+(t===S.sel?' sel':'')),n=el('span');n.append(el('b','',`${t.play} ${t.chart}`),el('small','',t.taken?`${t.lot} lot`:t.skip));const k=!hd||S.clock>=t.exitMin;b.append(el('b','',hm(t.entryMin)),el('span',t.side>0?'buy':'sell',t.side>0?'▲':'▼'),n,el('b',k?cl(fin(t)):'soft',k?usd(fin(t)):'hidden'));b.onclick=()=>{pick(t);if(innerWidth<1000)$('stage').scrollIntoView({block:'start'})};return b}));if(!shown.length)L.append(el('p','say',' No trades here. Change the filter.'))}
-function pick(t){stop();S.sel=t||null;const d=DAYS.find(x=>x[0]===S.day);if(t){const n=tfMin();S.lo=Math.max(K[0][0],t.entryMin-Math.max(30,6*n));S.hi=t.exitMin+Math.max(20,4*n);S.clock=S.lo}else{S.lo=d[1];S.hi=Math.max(d[2],...trades.filter(x=>x.taken).map(x=>x.exitMin));S.clock=S.lo}
+function list(){const hd=$('hide').checked,L=$('list');shown=trades.filter(t=>inF(t)&&(S.kind==='Taken'?t.taken:S.kind==='Skipped'?!t.taken:S.kind==='Won'?t.taken&&t.result1lot>0:t.taken&&t.result1lot<0));
+ L.replaceChildren(...shown.map(t=>{const b=el('button','it'+(t===S.sel?' sel':'')),n=el('span');n.append(el('b','',`${t.play} ${t.chart}`),el('small','',t.taken?`${t.lot} lot`:t.skip));const k=!hd||S.clock>=t.exitMin;b.append(el('b','',hm(t.entryMin)),el('span',t.side>0?'buy':'sell',t.side>0?'▲':'▼'),n,el('b',k?cl(fin(t)):'soft',k?usd(fin(t)):'hidden'));b.onclick=()=>{pick(t);if(innerWidth<1000)$('stage').scrollIntoView({block:'start'})};return b}));if(!shown.length)L.append(el('p','say',' No trades here. Change the filter.'));const q=L.querySelector('.sel');if(q){const r=q.getBoundingClientRect(),o=L.getBoundingClientRect();if(r.top<o.top)L.scrollTop-=o.top-r.top;else if(r.bottom>o.bottom)L.scrollTop+=r.bottom-o.bottom}}
+function pick(t){stop();S.sel=t||null;const d=DAYS.find(x=>x[0]===S.day);if(t){const n=tfMin();S.lo=Math.max(K[0][0],t.entryMin-Math.max(30,6*n));S.hi=t.exitMin+Math.max(20,4*n);S.clock=S.lo}else{S.lo=d[1];S.hi=Math.max(d[2],...trades.filter(x=>x.taken&&inF(x)).map(x=>x.exitMin));S.clock=S.lo}
  const p=$('pos');p.min=idx(S.lo);p.max=idx(S.hi);$('t0').textContent=hm(S.lo);$('t1').textContent=hm(S.hi);done_='';draw(true);view();list();card()}
 const view=()=>{chart.priceScale('right').applyOptions({autoScale:true});const n=bars.length,w=$('chart').clientWidth<600?55:110;chart.timeScale().setVisibleLogicalRange({from:n-w,to:n+7})};
 /* playing */
@@ -142,12 +145,14 @@ const group=(id,L,get,set)=>{const d=$(id),r=()=>d.querySelectorAll('[data-v]').
 group('tfs',[['own','Own'],['1','M1'],['5','M5'],['15','M15'],['30','M30'],['60','H1']],()=>S.tf,v=>{S.tf=v;save();draw(true);view()});
 {for(const[k,n]of[['vp','Volume profile'],['zz','ZigZag']]){const b=el('button','b',n);b.setAttribute('aria-pressed',opt[k]);b.onclick=()=>{opt[k]=!opt[k];b.setAttribute('aria-pressed',opt[k]);save();vpKey='';draw(true)};$('tfs').append(b)}}
 {const s=el('span','sp'),f=el('button','b fs');const fi=o=>{f.innerHTML=`<svg viewBox="0 0 24 24"><path d="${o?'M5 5l14 14M19 5L5 19':'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'}"/></svg>`;f.setAttribute('aria-label',o?'Close full screen':'Full screen')};fi(false);f.onclick=()=>{const o=$('stage').classList.toggle('full');fi(o);chart.applyOptions({handleScroll:{vertTouchDrag:o}})};$('tfs').append(s,f)}
-const re=()=>{list();mkey='';marks();card()};
+const re=()=>{eqBuild();list();mkey='';done_='';if(S.sel&&!inF(S.sel)){pick(null);return}draw(false);card()};
+function fillCh(){const d=$('fchart'),L=['All',...[...new Set(trades.map(t=>t.chart))].sort((a,b)=>chMin(a)-chMin(b))];if(!L.includes(S.ch))S.ch='All';d.replaceChildren();
+ const r=()=>d.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.ch));for(const v of L){const b=el('button','b',v);b.dataset.v=v;b.onclick=()=>{S.ch=v;r();re()};d.append(b)}r()}
 group('fplay',['All','Bounce','Break','Rebound','Reclaim'].map(x=>[x,x]),()=>S.play,v=>{S.play=v;re()});
 group('fkind',['Taken','Won','Lost','Skipped'].map(x=>[x,x]),()=>S.kind,v=>{S.kind=v;re()});
 function fillDays(){const s=$('day'),h=$('hide').checked;s.replaceChildren();let g,w='';for(const d of [...DAYS].reverse()){const k=weekOf(d[0]);if(k!==w){w=k;g=document.createElement('optgroup');g.label='Week of '+dn(k).slice(4).trim();s.append(g)}const o=el('option','',h?dn(d[0]):`${dn(d[0])}   ${usd(d[4])}`);o.value=d[0];g.append(o)}s.value=S.day}
 async function load(day){stop();S.day=day;S.sel=null;$('day').value=day;const i=DAYS.findIndex(d=>d[0]===day);$('dprev').disabled=i<1;$('dnext').disabled=i>=DAYS.length-1;$('now').textContent='Loading…';
- try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);trades=t.filter(x=>x.day===day);eqBuild();vpPrev();pick(null);save()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
+ try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);trades=t.filter(x=>x.day===day);fillCh();eqBuild();vpPrev();pick(null);save()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
 $('day').onchange=e=>load(e.target.value);const go=n=>{const i=DAYS.findIndex(d=>d[0]===S.day)+n;if(DAYS[i])load(DAYS[i][0])};$('dprev').onclick=()=>go(-1);$('dnext').onclick=()=>go(1);
 const mo=new MutationObserver(paint);mo.observe(root,{attributes:true,attributeFilter:['data-theme']});const mq=matchMedia('(prefers-color-scheme:dark)');mq.addEventListener('change',paint);
 paint();fillDays();

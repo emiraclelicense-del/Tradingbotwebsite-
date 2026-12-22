@@ -462,3 +462,9 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-chart-fs .gd-chips{margin-bottom:4px}
 .gd-fs-btn{margin-left:auto}
 .gd-totop{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:900;width:44px;height:44px;border-radius:50%;border:1px solid var(--gd-border);background:var(--gd-card);color:var(--gd-text);font-size:20px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}
+/* Kaiser 22 Dec: the gold price now beside "Today"; the 4 figures of Today's closed trades */
+.gd-goldnow{font-size:18px;font-weight:700;color:var(--gd-text);padding:4px 12px;border-radius:999px;border:1px solid var(--gd-border);background:var(--gd-card);font-variant-numeric:tabular-nums}
+@media (max-width:520px){.gd-goldnow{font-size:15px;padding:3px 10px}}
+.gd .gd-fig4{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:6px}
+@media (max-width:1100px){.gd .gd-fig4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.gd .gd-fig4{grid-template-columns:1fr}}

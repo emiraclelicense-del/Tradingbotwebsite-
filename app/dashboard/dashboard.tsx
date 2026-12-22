@@ -82,7 +82,9 @@ export default function GoldenDashboard() {
   // Kaiser 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
   // price; Today waits for it, so every figure of the page is at one price minute ("wait" -> "ok", or "fail": read again in 15 s)
   const [cState, setCState] = useState<"wait" | "ok" | "fail">("wait");
-  const [pxMin, setPxMin] = useState(0);   // the price minute of Today's figures (open time of the last 1-minute candle used)
+  const [pxMin, setPxMinS] = useState(0);   // the price minute of Today's figures (open time of the last 1-minute candle used)
+  const [pxNow, setPxNow] = useState<number | null>(null);   // the gold price of that minute (its 1-minute close)
+  const setPxMin = useMemo(() => (ms: number, px: number | null) => { setPxMinS(ms); setPxNow(px); }, []);
   useEffect(() => {
     let alive = true, last = "", retry: ReturnType<typeof setTimeout> | undefined;
     const fail = () => { if (!alive) return; setCState((x) => (x === "ok" ? x : "fail")); clearTimeout(retry); retry = setTimeout(() => { void read(); }, 15000); };
@@ -217,7 +219,7 @@ export default function GoldenDashboard() {
     <div className="gd-body">
       {(() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
-          {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
+          {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today{pxNow != null && pxMin > 0 && <span className="gd-goldnow">Gold {pxNow.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {hmP(pxMin)} PKT{utc ? ` · ${hmU(pxMin)} UTC` : ""}</span>}<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin} />

@@ -9,7 +9,7 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
-export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number) => void }) {
+export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product], p = prods[f.product];
@@ -17,7 +17,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   const R = useMemo(() => (D && p ? todayResults(D, p, f, pts) : null), [D, p, f, pts]);
   // the one price minute of every figure below (the header shows it: "updated 18:29 PKT")
   const pxT = !loading && D?.bk.pxT ? Date.parse(D.bk.pxT) : 0;
-  useEffect(() => { onPx?.(pxT); }, [pxT, onPx]);
+  const pxNow = !loading && D ? D.bk.px : null;
+  useEffect(() => { onPx?.(pxT, pxNow); }, [pxT, pxNow, onPx]);
   if (loading) return <p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>;
   if (!D || !p || !R) return <p className="gd-empty">No data.</p>;
   const bk = D.bk;
@@ -37,10 +38,27 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
         tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
     </div>
 
-    {/* 2. today's results */}
+    {/* Kaiser 22 Dec: what is happening now first. 2. gold today with our trades (the live chart) */}
+    <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
+      <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
+    </Card>
+
+    {/* 3. stops to first targets, then the open trades */}
+    <Card title="Stops to first targets" sub="the open trades: all at their stops, now, all at their first targets" cls="gd-big">
+      <RangeBar lo={stops} now={open} hi={tgt} closed={T.closed} none={bk.n === 0} />
+    </Card>
+    <OpenTable bk={bk} adj={D.adj} utc={utc} tier={p.tier} />
+
+    {/* 4. the whole day */}
+    <Card title="Whole day, minute by minute" sub={`closed today + open now · ${pts.length ? `${hm(pts[pts.length - 1].t)} ${sg0(R.now)}` : "no trade yet"}`} cls="gd-big">
+      <DayChart pts={pts} k="whole" utc={utc} />
+      {R.high && <small className="gd-sub">Green above zero, red below. Given back from the high: {sg0(R.now - R.high.whole)}.</small>}
+    </Card>
+
+    {/* 5. today's results, by play, skipped today */}
     <TodayCard R={R} f={f} hm={hm} />
 
-    {/* 3. the three products */}
+    {/* 6. the three products */}
     <div className="gd-prod3">
       {PRODUCTS.map(([k, name]) => { const d = days[k], q = prods[k];
         const sub = k === "grid" ? "every trade at the lot used" : k === "signals" ? "every signal at its tier lot" : "its own lots · not compared with the Grid";
@@ -56,24 +74,9 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
         </div>; })}
     </div>
 
-    {/* 4. the whole day, 5. the open profit, minute by minute */}
-    <Card title="Whole day, minute by minute" sub={`closed today + open now · ${pts.length ? `${hm(pts[pts.length - 1].t)} ${sg0(R.now)}` : "no trade yet"}`} cls="gd-big">
-      <DayChart pts={pts} k="whole" utc={utc} />
-      {R.high && <small className="gd-sub">Green above zero, red below. Given back from the high: {sg0(R.now - R.high.whole)}.</small>}
-    </Card>
+    {/* 7. open profit by the minute, lots open, today's closed trades */}
     <Card title="Open profit by the minute" sub="only the part still running · a trade leaves at its Golden Map exit" cls="gd-big"><DayChart pts={pts} k="open" utc={utc} /></Card>
-
-    {/* 6. stops to first targets */}
-    <Card title="Stops to first targets" sub="the open trades: all at their stops, now, all at their first targets" cls="gd-big">
-      <RangeBar lo={stops} now={open} hi={tgt} closed={T.closed} none={bk.n === 0} />
-    </Card>
-
-    {/* 7. as before: gold with our trades, lots open, open trades, today's closed trades */}
-    <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
-      <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
-    </Card>
     <Card title="Lots open" sub={`by play and side · ${bk.hitN} of ${bk.n} trades past the first target`}><LotsBox bk={bk} /></Card>
-    <OpenTable bk={bk} adj={D.adj} utc={utc} tier={p.tier} />
     <Card title="Today's closed trades" sub="In the order they closed; green = profit, red = loss"><ClosedBars closed={D.closed} utc={utc} /></Card>
   </div>;
 }
@@ -240,11 +243,20 @@ function ClosedBars({ closed, utc }: { closed: CT[]; utc: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
   if (!closed.length) return <div ref={ref}><p className="gd-empty">No trade closed today yet.</p></div>;
+  const wonT = closed.filter((x) => x.won), wonN = wonT.length, lostN = closed.length - wonN;
+  const wonUsd = wonT.reduce((a, x) => a + x.v, 0), total = closed.reduce((a, x) => a + x.v, 0), lostUsd = total - wonUsd;
   const H = 150, P = 4, mx = Math.max(1, ...closed.map((t) => Math.abs(t.v))), lo = Math.min(0, ...closed.map((t) => t.v)), hi = Math.max(0, ...closed.map((t) => t.v));
   const bw = (W - 2 * P) / closed.length, Y = (v: number) => P + ((hi - v) / ((hi - lo) || mx)) * (H - 2 * P), t = hv == null ? null : closed[hv];
   return <div ref={ref}>
+    {/* Kaiser 22 Dec: the 4 figures (label left, number right; one column on phones), one small line, then the bars */}
+    <div className="gd-fig9 gd-fig4">
+      <div><span className="gd-f9l">Won</span><span className={`gd-f9v ${wonN ? "gd-pos" : ""}`}>{wonN} · {money(wonUsd)}</span></div>
+      <div><span className="gd-f9l">Lost</span><span className={`gd-f9v ${lostN ? "gd-neg" : ""}`}>{lostN} · {money(lostUsd)}</span></div>
+      <div><span className="gd-f9l">Win rate</span><span className="gd-f9v">{(wonN / closed.length * 100).toFixed(1)}%</span></div>
+      <div><span className="gd-f9l">Total</span><span className={`gd-f9v ${tone(Math.round(total))}`}>{closed.length} trades · {money(total)}</span></div>
+    </div>
     <p className="gd-caption">{t ? <><i className="gd-sq" style={{ background: PLAY_COL[t.play] }} />{SHORT[t.play]} {tfName(t.tf)} {t.dir === 1 ? "buy" : "sell"} · closed {when(t.x, utc)} · lot {lots(t.lot)} · <b className={tone(t.v)}>{sg0(t.v)}</b></>
-      : <>{closed.length} trades · {closed.filter((x) => x.won).length} won · total <b className={tone(closed.reduce((a, x) => a + x.v, 0))}>{sg0(closed.reduce((a, x) => a + x.v, 0))}</b> · hover or tap a bar</>}</p>
+      : <>{wonN ? <>average win <b className="gd-pos">{money(wonUsd / wonN)}</b></> : "no win"} · {lostN ? <>average loss <b className="gd-neg">{money(lostUsd / lostN)}</b></> : "no loss"} · hover or tap a bar</>}</p>
     <svg width={W} height={H} role="img" aria-label="Today's closed trades in the order they closed" onPointerLeave={() => setHv(null)}>
       <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} className="gd-zero" />
       {closed.map((c, i) => { const y0 = Y(0), y1 = Y(c.v), w = Math.max(1, bw - (bw > 4 ? 2 : 0));

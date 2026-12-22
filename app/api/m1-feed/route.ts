@@ -1,5 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
+import { appendFile, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { after } from "next/server";
 import { actualsTick } from "../news-sync/actuals";
 import { syncTv } from "../tv-sync/sync";
@@ -30,6 +32,46 @@ function tokenOk(given: unknown, expected: string) {
 }
 
 const n = (v: string | undefined) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+
+// Spool (22 Dec): the live candles the database could not store wait in <dir>/m1-spool.jsonl (one JSON line per call), dir =
+// M1_SPOOL_DIR, else the folder above GOLDEN_VERSIONS_DIR (the server's data folder, the same for both site copies). Without
+// either (Vercel) there is no spool and a failed call answers 500 as before. After each stored live call the spool is moved to
+// a work file (so only one call takes it) and stored again; lines that still fail go back to the spool.
+type Row = Record<string, unknown>;
+const spoolDir = () => process.env.M1_SPOOL_DIR || (process.env.GOLDEN_VERSIONS_DIR ? dirname(process.env.GOLDEN_VERSIONS_DIR) : "");
+async function spoolAdd(symbol: string, rows: Row[]) {
+  const dir = spoolDir();
+  if (!dir) return false;
+  try { await appendFile(join(dir, "m1-spool.jsonl"), JSON.stringify({ symbol, rows }) + "\n"); return true; } catch { return false; }
+}
+async function spoolFlush(db: SupabaseClient) {
+  const dir = spoolDir();
+  if (!dir) return;
+  const work: string[] = [];
+  const mine = join(dir, `m1-spool.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.work`);
+  try { await rename(join(dir, "m1-spool.jsonl"), mine); work.push(mine); } catch { /* no spool */ }
+  // work files left by a call that stopped half way (older than 5 minutes)
+  try {
+    for (const f of await readdir(dir)) {
+      if (!/^m1-spool\.\d+\.\w+\.work$/.test(f) || join(dir, f) === mine) continue;
+      if (Date.now() - Number(f.split(".")[1]) > 300000) { const g = join(dir, f + ".old"); try { await rename(join(dir, f), g); work.push(g); } catch { /* taken */ } }
+    }
+  } catch { return; }
+  for (const f of work) {
+    let text = "";
+    try { text = await readFile(f, "utf8"); } catch { continue; }
+    const left: string[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const { rows } = JSON.parse(line) as { rows: Row[] };
+        const { error } = await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: true });
+        if (error) left.push(line);
+      } catch { /* a broken line is dropped */ }
+    }
+    try { if (left.length) await appendFile(join(dir, "m1-spool.jsonl"), left.join("\n") + "\n"); await unlink(f); } catch { /* kept for the next call */ }
+  }
+}
 
 export async function POST(request: Request) {
   const token = process.env.M1_FEED_TOKEN || process.env.EA_LOG_TOKEN, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -80,7 +122,13 @@ export async function POST(request: Request) {
   const { error } = htf
     ? await db.from("htf_candles").upsert(rows, { onConflict: "symbol,tf,t", ignoreDuplicates: true })
     : await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // 22 Dec (Kaiser: 305 minutes lost 21-22 Dec while the database hung): a live candle the database refuses is kept in a file
+    // on the server and stored by a later call, so a database outage no longer loses minutes
+    if (!htf && source === "tv" && await spoolAdd(symbol, rows)) return Response.json({ ok: true, stored: 0, spooled: rows.length });
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+  if (!htf && source === "tv") after(() => spoolFlush(db));
   // every minute (the TradingView gold feed): news actuals; and the TradingView script rows from the bridge only where the server
   // has the CPU for it (own server: TV_SYNC_EVERY_MINUTE=1). 20 Dec: on Vercel Hobby it used up the CPU limit and the site was paused.
   if (source === "tv" && symbol === "XAUUSD")

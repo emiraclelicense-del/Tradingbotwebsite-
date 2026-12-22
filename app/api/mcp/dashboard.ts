@@ -178,8 +178,8 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
     const dFrom = ymd(a.from), dTo = ymd(a.to);
     const days: DayMode = dFrom || dTo ? "custom" : pick(a.days, DAYS, "all");
     const per = periodRange(days, dFrom, dTo), T = timeframesData(p, f, per.from, per.to);
-    const cj = (c: TfCell) => (c.n ? { trades: c.n, total: m2(c.total), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), profit_factor: c.pf == null ? "no losses" : m2(c.pf), ...(c.n < 30 ? { few_trades: true } : {}) } : null);
-    const pj = (c: TfCell) => ({ pair: `${SHORT[c.play]} ${tfName(c.tf)}`, trades: c.n, total: m2(c.total), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), ...(c.n < 30 ? { few_trades: true } : {}) });
+    const cj = (c: TfCell) => (c.n ? { trades: c.n, total: m2(c.total), per_lot: m2(c.perLot), days_traded: c.days, per_day: m2(c.perDay), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), profit_factor: c.pf == null ? "no losses" : m2(c.pf), ...(c.n < 30 ? { few_trades: true } : {}) } : null);
+    const pj = (c: TfCell) => ({ pair: `${SHORT[c.play]} ${tfName(c.tf)}`, trades: c.n, total: m2(c.total), per_lot: m2(c.perLot), days_traded: c.days, per_day: m2(c.perDay), per_trade: m2(c.perTrade), win_rate_pct: m2(c.winRate * 100), ...(c.n < 30 ? { few_trades: true } : {}) });
     const tfs = T.tfs.filter((_, i) => T.grid[0][i].n > 0), last = T.grid[0].length - 1;
     return { ...base, section: "timeframes (C)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}`,
       total: m2(T.st.total), trades: T.st.n,
@@ -238,7 +238,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
     const per = periodRange(days, dFrom, dTo);
     const zs = await loadZoneRows(db, per.from > 0 ? new Date(per.from).toISOString().slice(0, 10) : "", Number.isFinite(per.to) ? new Date(per.to + 86400000).toISOString().slice(0, 10) : "");
     if (!zs) throw new Error("the zones log could not be read");
-    const Z = zonesData(zs, grid.all, data.four), gj = (x: { n: number; moved: number; sum: number; withT: number; hitT: number }) => ({ zones: x.n, average_best_move_4h_price_usd: x.moved ? m2(x.sum / x.moved) : null, with_a_first_target: x.withT, would_reach_first_target: x.hitT });
+    const Z = zonesData(zs, grid.all, data.four), gj = (x: { n: number; moved: number; sum: number; withT: number; hitT: number; mapN: number; map: number; mapHitN: number; mapHit: number }) => ({ zones: x.n, average_best_move_4h_price_usd: x.moved ? m2(x.sum / x.moved) : null, with_a_first_target: x.withT, would_reach_first_target_before_stop: x.hitT, golden_map_1_lot_after_cost: { rows: x.mapN, usd: m2(x.map), of_those_reaching_the_target: { rows: x.mapHitN, usd: m2(x.mapHit) } } });
     return { ...base, section: "zones (H)", period: per.dayLabel, basis: "zones marked in the period (zones log); the four plays as the zones tool", zones_marked: Z.n, trading_days: Z.days.length, reached: Z.reached, reached_pct: Z.n ? m2((Z.reached / Z.n) * 100) : null,
       per_chart: Object.fromEntries(Z.perChart.map((c) => [tfName(c.tf), { zones: c.n, reached: c.reached, per_day: m2(c.perDay) }])), per_day: Object.fromEntries(Z.perDay.map((x) => [x.d, x.n])),
       status_by_play: Z.counts, status_by_chart: Object.fromEntries([...Z.byChart].sort((x, y) => Number(x[0]) - Number(y[0])).map(([tf, c]) => [tfName(tf), c])),

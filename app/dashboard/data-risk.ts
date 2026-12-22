@@ -3,7 +3,7 @@
 // account against the script (the gap split into slippage, missed trades, lot); the change-watch flags (among them "daily trend
 // turned": EMA 20 / EMA 50 of the daily closes); data health; the drawdowns and the time to the next high; the longest losing runs;
 // the 10 worst days and weeks with what lost. The same code for the page and the connector ("risk").
-import { tradingWeekOf } from "../trading-day";
+import { tradingDayOf, tradingWeekOf } from "../trading-day";
 import { ACCOUNTS, PLAY_N, dayOf, parseDemo, tfMin, type DemoTrade, type EntryRow } from "../demo-accounts/demo";
 import { DEFAULT_FILTERS, SHORT, closedOf, statOf, type CT, type Filters, type Prod, type Product } from "./model";
 import { resultsData } from "./data";
@@ -140,7 +140,10 @@ export function riskData(p: Prod, f: Filters, from: number, to: number, data: Pi
   const flags: { t: string; on: boolean; s: string }[] = [
     { t: "Daily trend turned", on: !!lastTurn && lastTurn.warm && trend.indexOf(lastTurn) >= trend.length - 5, s: last ? `EMA 20 ${last.e20.toFixed(2)} ${last.up ? "above" : "below"} EMA 50 ${last.e50.toFixed(2)} (${last.gap >= 0 ? "+" : ""}${last.gap.toFixed(2)})${lastTurn ? `; last turned ${lastTurn.up ? "up" : "down"} on ${lastTurn.d}${lastTurn.warm ? "" : ` (early: the daily candles start ${trend[0].d}, EMA 50 not warmed up then)`}` : ""}` : "no daily candles" },
     { t: "Losing days in a row", on: tailLoss >= 3, s: tailLoss ? `the last ${tailLoss} trading day${tailLoss > 1 ? "s" : ""} lost` : "the last trading day did not lose" },
-    { t: "A new deepest fall", on: !!eq && eq.peak.usd < 0 && recent.length > 0 && eq.peak.t.slice(0, 10) >= recent[0], s: eq ? (eq.peak.usd < 0 ? `the deepest fall ${sg0(eq.peak.usd)} was on ${eq.peak.t.slice(0, 10)}` : "no fall") : "Golden Map exit only" },
+    // Kaiser 22 Dec evening, item 8: also a new low below the best closed balance (the "Below best balance" tile) in the last 5 days
+    (() => { const tdOf = (iso: string) => tradingDayOf(Date.parse(iso)), inLast = (iso: string) => recent.length > 0 && tdOf(iso) >= recent[0];
+      const fall = !!eq && eq.peak.usd < 0 && inLast(eq.peak.t), below = !!eq && eq.below.usd < 0 && inLast(eq.below.t);
+      return { t: "A new deepest fall", on: fall || below, s: eq ? [eq.peak.usd < 0 ? `the deepest fall ${sg0(eq.peak.usd)} was on ${tdOf(eq.peak.t)}` : "no fall", eq.below.usd < 0 ? `the lowest below the best balance ${sg0(eq.below.usd)} was on ${tdOf(eq.below.t)} ${eq.below.t.slice(11, 16)} UTC` : "never below the best balance"].join("; ") : "Golden Map exit only" }; })(),
     { t: "A worst day in the last 5 days", on: !!days[0] && recent.includes(days[0].d), s: days[0] ? `the worst day ${sg0(days[0].usd)} was ${days[0].d}` : "no losing day" },
     { t: "Trades with no exit for a day", on: stale.length > 0, s: `${stale.length} taken trade${stale.length === 1 ? "" : "s"} open more than 24 hours` },
   ];

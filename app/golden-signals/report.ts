@@ -1,7 +1,7 @@
 // Golden Signals report: the lists, the confirmed groups, the Wide tier lot and Golden Gate itself, with the figures of
 // Kaiser's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
-import { computeGolden, COST, type GoldenData, type Row } from "../golden-demos/engine";
+import { computeGolden, COST, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { buildSignals, buildTests, concurrency, figures, listOf, periodOf, LISTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type ListName, type Section, type Signal, type TestName } from "./signals";
 
@@ -28,7 +28,7 @@ export const HARVEST_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 
 const hvTestLot = (name: TestName, zl: number) => (name === "Reclaim M5-M6" ? 0.2 : HARVEST_LOTS.test * zl);
 
 // every row of the four plays (no page filter), from the Golden Gate Updated engine
-export function goldenRows(data: GoldenData, filters: typeof ALL_FILTERS = ALL_FILTERS): Row[] {
+export function goldenRows(data: GoldenData, filters: GoldenFilters = ALL_FILTERS): Row[] {
   const g = computeGolden(data, filters);
   return [0, 1, 2, 3].flatMap((i) => g.rowsBy(i, () => true));
 }
@@ -116,7 +116,17 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // on paper: the new switches on every Harvest trade, signals and tests included
   const builtN = buildTests(rowsNew, lots), testsNew = TESTS.filter((T) => !T.paper).map((T) => ({ signals: builtN[T.name].filter(inP) })) as unknown as typeof tests;
   const harvestPaper = hvOf(rowsNew, listOf(sigNew, "Wide"), testsNew);
-  return { paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
+  // Kaiser 22 Dec evening, item 3: on the signals, items 1 (the wider second close, Kaiser's scope) and 2 (the Reclaim target at
+  // tide 4, $20 / $9) on paper first, each on its own, against the lists (Top / Core / Wide at their lot, Golden Map) and the tests
+  // (at the test lot, Golden Map), after cost, the chosen period; the signals themselves keep the old scope and the $7 target
+  const P22 = [["i1", "Item 1 · second close, wider (Kaiser's scope)", { ...ALL_FILTERS, scT: "i1" as const }], ["rt", "Item 2 · Reclaim target at tide 4 ($20, stop to entry at $9)", { ...ALL_FILTERS, rt: true }]] as const;
+  const paper22 = P22.map(([key, label, f]) => { const rs = goldenRows(data, f);
+    const sg = buildSignals(rs.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter(inP), bt = buildTests(rs, lots);
+    const lists = Object.fromEntries((["Top", "Core", "Wide"] as const).map((name) => { const L = name === "Top" ? lots.top : name === "Core" ? lots.core : lots.wide, a = listOf(sg, name);
+      return [name, figures(a, (i) => (a[i].mapNet == null ? null : a[i].mapNet! * L), period)]; })) as Record<"Top" | "Core" | "Wide", ReturnType<typeof figures>>;
+    const testsP = Object.fromEntries(TESTS.filter((T) => !T.paper).map((T) => { const xs = bt[T.name].filter(inP); return [T.name, figures(xs, (i) => xs[i].mapLotNet, period)]; })) as Record<string, ReturnType<typeof figures>>;
+    return { key, label, lists, tests: testsP }; });
+  return { paper22, paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }
 
 // Kaiser 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every

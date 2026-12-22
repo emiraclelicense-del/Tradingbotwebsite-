@@ -117,6 +117,21 @@ export function minutePx(f: FourData | null | undefined) {
   const out = { pb: f.pb, h, l, c }; pxCache.set(f, out); return out;
 }
 
+// Kaiser 22 Dec evening, item 7: the first minute from the entry minute s0 (to minute end) at which price reached the first target t1
+// BEFORE the stop: the stop on touch (stop = the stop price), and with m5 (the M5-close stop) also an M5 close $10 or more against;
+// a minute that touches both = the stop first; the entry minute on its close. null = the stop came first or no target in time
+export function t1BeforeStop(px: NonNullable<ReturnType<typeof minutePx>>, s0: number, end: number, dir: number, entry: number, t1: number, stop: number | null, m5: boolean): number | null {
+  if (s0 < px.pb) return null;
+  for (let m = s0; m <= end && m - px.pb < px.c.length; m++) {
+    const i = m - px.pb, c = px.c[i]; if (Number.isNaN(c)) continue;
+    const H = m === s0 ? c : px.h[i], L = m === s0 ? c : px.l[i];
+    if (stop != null && (dir === 1 ? L <= stop : H >= stop)) return null;
+    if ((dir === 1 ? H : L) * dir >= t1 * dir) return m;
+    if (m5 && (m + 1) % 5 === 0 && (entry - c) * dir >= 10) return null;
+  }
+  return null;
+}
+
 // ---- readings at a row's entry (page side) ----
 const lastAtOrBefore = (a: [number, number][], x: number) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m][0] <= x) lo = m + 1; else hi = m; } return lo > 0 ? a[lo - 1] : null; };
 const ATR_KEYS = new WeakMap<FourData, number[]>();

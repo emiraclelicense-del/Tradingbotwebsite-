@@ -15,9 +15,9 @@ const when = (iso: string) => { const t = new Date(iso); return `${DOW[t.getUTCD
 const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18]), EXIT = new Set([12, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37]);
 const kindOf = (k: number) => (TAKE.has(k) ? "taken" : LOT.has(k) ? "lot changed" : EXIT.has(k) ? "changed" : "skipped");
 type Agg = { n: number; usd: number; won: number; lost: number };
-// the switch of each line (engine fourTable, FOUR_LINES 0-31); null = a paper line with no switch of its own
+// the switch of each line (engine fourTable, FOUR_LINES 0-41); null = a paper line with no switch of its own
 const LINE_SW: (string | null)[] = ["s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6b", "s6c", "t4r", "v1s", "n1", "q1", "dtp", "gbl", "bba", "nyr", "a1s", "b24",
-  "qa", "qa4", "qb", "qc", "qd", "qe", "sc", "scF", "bt", null, null, "wsw", "na11", null, null, null, "rt", null, null];
+  "qa", "qa4", "qb", "qc", "qd", "qe", "sc", "scF", "bt", null, null, "wsw", "na11", null, null, null, "rt", null, null, "nyl", null, null, null];
 // the Golden Grid switches with no line of their own
 const MORE_SW: [string, string][] = [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["zl", "Reclaim lot by zone size"], ["c1", "C1 trend day (Reclaim M1-M6)"],
   ["sc15", "Second close · the $15 line"], ["btL", "Bounce target · the $7 lock"]];

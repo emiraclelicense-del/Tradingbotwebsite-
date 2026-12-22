@@ -124,18 +124,21 @@ function binsOf(ts: CT[]) {
 }
 
 // "In plain words": four short cards from the numbers (groups of at least 30 trades); leads, not rules
+const DOT_DAYS = 10;
 function leadsOf(ts: CT[]) {
   const grp = (key: (t: CT) => string) => { const m = new Map<string, CT[]>(); for (const t of ts) { const k = key(t); const a = m.get(k); if (a) a.push(t); else m.set(k, [t]); }
-    return [...m.entries()].filter(([, x]) => x.length >= FEW).map(([k, x]) => ({ k, n: x.length, total: sum(x), per: sum(x) / x.length })); };
+    return [...m.entries()].filter(([, x]) => x.length >= FEW).map(([k, x]) => ({ k, n: x.length, days: new Set(x.map((t) => t.day)).size, total: sum(x), per: sum(x) / x.length })); };
   const pairs = grp((t) => `${SHORT[t.play]} ${tfName(t.tf)}`).sort((a, b) => b.total - a.total);
-  const dots = grp((t) => t.r.h1s?.dot || "").filter((x) => DOTS.includes(x.k)).sort((a, b) => b.per - a.per);
+  // Kaiser 22 Dec evening, item 10: a condition counts only when it was seen on 10 trading days or more (and the card says on how many days)
+  const dots = grp((t) => t.r.h1s?.dot || "").filter((x) => DOTS.includes(x.k) && x.days >= DOT_DAYS).sort((a, b) => b.per - a.per);
   const parts = grp((t) => partOf(t.t0)).sort((a, b) => b.per - a.per);
   const hours = grp((t) => hmP(t.t0).slice(0, 2)).sort((a, b) => b.total - a.total);
   const weak = [...pairs].sort((a, b) => a.per - b.per)[0];
   const pn = (k: string) => PARTS.find((x) => x[0] === k)?.[1] ?? k;
   const out: { t: string; s: string; warn?: boolean }[] = [];
   out.push({ t: "What works best", s: pairs[0] ? `${pairs[0].k} made ${sg0(pairs[0].total)} on ${pairs[0].n} trades (${sg0(pairs[0].per)} a trade)${pairs[1] ? `, then ${pairs[1].k} ${sg0(pairs[1].total)}` : ""}.` : "Not enough trades yet." });
-  out.push({ t: "The best condition", s: dots[0] ? `In the dot ${dots[0].k}: ${sg0(dots[0].per)} a trade on ${dots[0].n} trades${dots.length > 1 ? `; the weakest dot is ${dots[dots.length - 1].k} at ${sg0(dots[dots.length - 1].per)} a trade` : ""}.` : "Not enough trades in one dot yet." });
+  const dw = dots[dots.length - 1];
+  out.push({ t: "The best condition", s: dots[0] ? `In the dot ${dots[0].k}: ${sg0(dots[0].per)} a trade on ${dots[0].n} trades over ${dots[0].days} days (${sg0(dots[0].total)})${dots.length > 1 ? `; the weakest dot is ${dw.k} at ${sg0(dw.per)} a trade on ${dw.n} trades over ${dw.days} days` : ""}. Dots seen on fewer than ${DOT_DAYS} days are left out.` : `Not enough trades in one dot yet (a dot needs ${FEW} trades on ${DOT_DAYS} days or more).` });
   out.push({ t: "The best hours", s: parts[0] ? `${pn(parts[0].k)} (PKT) earns the most a trade, ${sg0(parts[0].per)}${hours[0] ? `; the best single hour is ${hours[0].k}:00 PKT with ${sg0(hours[0].total)}` : ""}.` : "Not enough trades yet." });
   out.push({ t: "What needs a look", warn: true, s: weak ? `${weak.k}: ${sg0(weak.per)} a trade on ${weak.n} trades (${sg0(weak.total)}), the weakest pair with ${FEW} trades or more.` : "Nothing stands out yet." });
   return out;
@@ -144,13 +147,15 @@ function leadsOf(ts: CT[]) {
 // ---- section C: timeframes (Kaiser 18 Dec design) ----
 // every chart M1 ... H4 for each play (trades by the trading day of their entry, as Results), the play x chart heat map and the
 // plain rankings of the play + chart pairs (by total: every pair with trades; by per trade: 30 trades or more, Part 0.5)
-export type TfCell = { play: number; tf: string; ts: CT[]; n: number; total: number; perTrade: number; winRate: number; pf: number | null };
+export type TfCell = { play: number; tf: string; ts: CT[]; n: number; total: number; perTrade: number; winRate: number; pf: number | null; lots: number; days: number; perLot: number; perDay: number };
 export function timeframesData(p: Prod, f: Filters, from: number, to: number) {
   const ts = closedOf(p, f, from, to, false), st = statOf(ts, null, f.cost);
   const cell = (play: number, tf: string, xs: CT[]): TfCell => {
     const n = xs.length, total = xs.reduce((a, t) => a + t.v, 0), won = xs.filter((t) => t.won), lost = xs.filter((t) => !t.won);
     const w$ = won.reduce((a, t) => a + t.v, 0), l$ = -lost.reduce((a, t) => a + t.v, 0);
-    return { play, tf, ts: xs, n, total, perTrade: n ? total / n : 0, winRate: n ? won.length / n : 0, pf: l$ > 0 ? w$ / l$ : n && w$ > 0 ? null : 0 };
+    // Kaiser 22 Dec evening, item 9: profit a lot (total / the lots traded) and profit a day (total / the trading days with a trade)
+    const lots = xs.reduce((a, t) => a + t.lot, 0), days = new Set(xs.map((t) => t.day)).size;
+    return { play, tf, ts: xs, n, total, perTrade: n ? total / n : 0, winRate: n ? won.length / n : 0, pf: l$ > 0 ? w$ / l$ : n && w$ > 0 ? null : 0, lots, days, perLot: lots ? total / lots : 0, perDay: days ? total / days : 0 };
   };
   // play -1 = every play; tf "" = every chart
   const grid = [-1, 0, 1, 2, 3].map((k) => [...ALL_TFS, ""].map((tf) => cell(k, tf, ts.filter((t) => (k < 0 || t.play === k) && (!tf || t.tf === tf)))));

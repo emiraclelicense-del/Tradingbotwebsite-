@@ -24,7 +24,8 @@ export default function Zones({ from, to, label, rows, four }: { from: string; t
   const st = Z.statuses;
   const csvSt = () => csvDownload("zones-status", ["by", ...st], [...ZPLAYS.map((n, p) => [n, ...st.map((s) => Z.counts[`Golden ${n}`]?.[s] ?? 0)]), ...[...Z.byChart].map(([tf, c]) => [tfName(tf), ...st.map((s) => c[s] ?? 0)])]);
   const csvCh = () => csvDownload("zones-per-chart", ["chart", "zones", "reached", "reached_pct", "per_day"], Z.perChart.map((c) => [tfName(c.tf), c.n, c.reached, c.n ? ((c.reached / c.n) * 100).toFixed(1) : "", c.perDay.toFixed(2)]));
-  const g = (x: { n: number; moved: number; sum: number; withT: number; hitT: number }) => <><td>{x.n}</td><td>{x.moved ? usd0(x.sum / x.moved) : "—"}</td><td>{x.withT ? `${x.hitT} of ${x.withT} (${pct(x.hitT, x.withT)})` : "—"}</td></>;
+  const g = (x: { n: number; moved: number; sum: number; withT: number; hitT: number; mapN: number; map: number; mapHitN: number; mapHit: number }) => <><td>{x.n}</td><td>{x.moved ? usd0(x.sum / x.moved) : "—"}</td><td>{x.withT ? `${x.hitT} of ${x.withT} (${pct(x.hitT, x.withT)})` : "—"}</td>
+    <td>{x.mapN ? <>{usd0(x.map)}<small className="gd-tile-n"> {x.mapN} rows · those reaching the target {usd0(x.mapHit)}</small></> : "—"}</td></>;
 
   return <div className="gd-sec">
     <div className="gd-tiles gd-tiles-4">
@@ -51,8 +52,8 @@ export default function Zones({ from, to, label, rows, four }: { from: string; t
         <tbody>{[...Z.byChart].sort((a, b) => Number(a[0]) - Number(b[0])).map(([tf, c]) => <tr key={tf}><td>{tfName(tf)}</td>{st.map((s) => <td key={s}>{c[s] ?? 0}</td>)}</tr>)}</tbody></table></div>
     </Card>
 
-    <Card title="Skipped and missed zones: what came after" sub={`Average best move of the gold price ($) in the trade's direction in the 4 hours after (1-minute candles${Z.pricesTo ? `, to ${Z.pricesTo.slice(0, 16).replace("T", " ")} UTC` : ""}); first target = the row's own target (a zone without a row has none)`}>
-      <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Play</th><th>Skipped</th><th>Best move 4 h</th><th>Would reach the first target</th><th>Missed</th><th>Best move 4 h</th><th>Would reach the first target</th></tr></thead>
+    <Card title="Skipped and missed zones: what came after" sub={`Average best move of the gold price ($) in the trade's direction in the 4 hours after (1-minute candles${Z.pricesTo ? `, to ${Z.pricesTo.slice(0, 16).replace("T", " ")} UTC` : ""}); first target = the row's own target, counted only when it came before the row's stop within the 4 hours (an M5-close-stop row: the $20 emergency stop or an M5 close $10 against); Golden Map = the rows' own Golden Map result (a zone without a row has none)`}>
+      <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Play</th><th>Skipped</th><th>Best move 4 h</th><th>Would reach the first target (before the stop)</th><th>Golden Map (1 lot, after cost)</th><th>Missed</th><th>Best move 4 h</th><th>Would reach the first target (before the stop)</th><th>Golden Map (1 lot, after cost)</th></tr></thead>
         <tbody>{Z.after.map((x) => <tr key={x.p}><td><i className="gd-sq" style={{ background: PLAY_COL[x.p] }} />{x.name}</td>{g(x.skipped)}{g(x.missed)}</tr>)}</tbody></table></div>
     </Card>
   </div>;

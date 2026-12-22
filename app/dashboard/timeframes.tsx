@@ -8,11 +8,11 @@ import { FEW, PLAY_COL, SHORT, type Filters, type Prod } from "./model";
 import StatTable, { TradeList } from "./stat-table";
 import { Card, CsvButton, csvDownload, sg0, tfName, tone } from "./ui";
 
-type Metric = "total" | "per" | "win" | "pf";
-const METRICS: [Metric, string][] = [["total", "Total ($ thousands)"], ["per", "Per trade"], ["win", "Win rate"], ["pf", "Profit factor"]];
-const valOf = (c: TfCell, m: Metric) => (m === "total" ? c.total : m === "per" ? c.perTrade : m === "win" ? c.winRate : c.pf ?? Infinity);
+type Metric = "total" | "lot" | "day" | "per" | "win" | "pf";
+const METRICS: [Metric, string][] = [["total", "Total ($ thousands)"], ["lot", "Profit a lot"], ["day", "Profit a day"], ["per", "Per trade"], ["win", "Win rate"], ["pf", "Profit factor"]];
+const valOf = (c: TfCell, m: Metric) => (m === "total" ? c.total : m === "lot" ? c.perLot : m === "day" ? c.perDay : m === "per" ? c.perTrade : m === "win" ? c.winRate : c.pf ?? Infinity);
 const k$ = (v: number) => { const a = Math.abs(v) / 1000; return `${v < 0 ? "-" : "+"}${a >= 10 ? Math.round(a).toLocaleString("en-US") : a.toFixed(1)}`; };
-const txt = (c: TfCell, m: Metric) => (!c.n ? "·" : m === "total" ? k$(c.total) : m === "per" ? sg0(c.perTrade) : m === "win" ? `${Math.round(c.winRate * 100)}%` : c.pf == null ? "∞" : c.pf.toFixed(2));
+const txt = (c: TfCell, m: Metric) => (!c.n ? "·" : m === "total" ? k$(c.total) : m === "lot" ? sg0(c.perLot) : m === "day" ? k$(c.perDay) : m === "per" ? sg0(c.perTrade) : m === "win" ? `${Math.round(c.winRate * 100)}%` : c.pf == null ? "∞" : c.pf.toFixed(2));
 const pairName = (c: TfCell) => `${SHORT[c.play]} ${tfName(c.tf)}`;
 
 export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean }) {
@@ -49,10 +49,10 @@ export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters;
           return <tr key={k} className={k === 0 ? "gd-total" : ""}><td>{k > 0 && <i className="gd-sq" style={{ background: PLAY_COL[k - 1] }} />}{k === 0 ? "All plays" : SHORT[k - 1]}</td>
             {tfs.map((tf) => { const c = row[ix(tf)], id = `${c.play}|${c.tf}`;
               return <td key={tf} className={`gd-hc${c.n && c.n < FEW ? " gd-hfew" : ""}${k > 0 && c.n ? " gd-click" : ""}${pick === id ? " on" : ""}`} style={k > 0 ? bg(c) : undefined}
-                title={c.n ? `${k === 0 ? "All plays" : SHORT[k - 1]} ${tfName(tf)}: ${c.n} trades · ${sg0(c.total)} · ${sg0(c.perTrade)} a trade · win ${Math.round(c.winRate * 100)}%${c.n < FEW ? " · few trades" : ""}` : "no trades"}
+                title={c.n ? `${k === 0 ? "All plays" : SHORT[k - 1]} ${tfName(tf)}: ${c.n} trades · ${sg0(c.total)} · ${sg0(c.perLot)} a lot · ${sg0(c.perDay)} a day (${c.days} days) · ${sg0(c.perTrade)} a trade · win ${Math.round(c.winRate * 100)}%${c.n < FEW ? " · few trades" : ""}` : "no trades"}
                 onClick={k > 0 && c.n ? () => setPick(pick === id ? null : id) : undefined}>{txt(c, m)}</td>; })}
             <td className={`gd-hc ${tone(all.total)}`}><b>{txt(all, m)}</b></td></tr>; })}</tbody></table></div>
-      {sel && <div className="gd-pick"><p className="gd-sub"><b>{pairName(sel)}</b> · {sel.n} trades · <b className={tone(sel.total)}>{sg0(sel.total)}</b> · {sg0(sel.perTrade)} a trade · win {Math.round(sel.winRate * 100)}%{sel.n < FEW ? " · few trades" : ""}</p><TradeList ts={sel.ts} utc={utc} /></div>}
+      {sel && <div className="gd-pick"><p className="gd-sub"><b>{pairName(sel)}</b> · {sel.n} trades · <b className={tone(sel.total)}>{sg0(sel.total)}</b> · {sg0(sel.perLot)} a lot · {sg0(sel.perDay)} a day ({sel.days} days) · {sg0(sel.perTrade)} a trade · win {Math.round(sel.winRate * 100)}%{sel.n < FEW ? " · few trades" : ""}</p><TradeList ts={sel.ts} utc={utc} /></div>}
     </Card>
 
     <div className="gd-cols-2">
@@ -71,8 +71,8 @@ export default function Timeframes({ f, p, from, to, label, utc }: { f: Filters;
 
 function Rank({ title, xs }: { title: string; xs: TfCell[] }) {
   return <Card title={title}>
-    {xs.length === 0 ? <p className="gd-empty">No pair with enough trades.</p> : <div className="gd-table-wrap"><table className="gd-table"><thead><tr><th>#</th><th>Pair</th><th>Trades</th><th>Total</th><th>Per trade</th><th>Win rate</th></tr></thead>
+    {xs.length === 0 ? <p className="gd-empty">No pair with enough trades.</p> : <div className="gd-table-wrap"><table className="gd-table"><thead><tr><th>#</th><th>Pair</th><th>Trades</th><th>Total</th><th>A lot</th><th>A day<small className="gd-sub"> (days)</small></th><th>Per trade</th><th>Win rate</th></tr></thead>
       <tbody>{xs.map((c, i) => <tr key={`${c.play}|${c.tf}`} className={c.n < FEW ? "gd-few" : ""}><td>{i + 1}</td><td><i className="gd-sq" style={{ background: PLAY_COL[c.play] }} />{pairName(c)}{c.n < FEW ? <small className="gd-fewtag"> few</small> : null}</td>
-        <td>{c.n}</td><td className={tone(c.total)}>{sg0(c.total)}</td><td className={tone(c.perTrade)}>{sg0(c.perTrade)}</td><td>{Math.round(c.winRate * 100)}%</td></tr>)}</tbody></table></div>}
+        <td>{c.n}</td><td className={tone(c.total)}>{sg0(c.total)}</td><td className={tone(c.perLot)}>{sg0(c.perLot)}</td><td className={tone(c.perDay)}>{sg0(c.perDay)} <small className="gd-sub">({c.days})</small></td><td className={tone(c.perTrade)}>{sg0(c.perTrade)}</td><td>{Math.round(c.winRate * 100)}%</td></tr>)}</tbody></table></div>}
   </Card>;
 }

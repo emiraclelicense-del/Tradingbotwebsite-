@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
 import { supabase } from "../supabase";
@@ -83,11 +83,11 @@ export default function GoldenSignalsPage() {
   // Kaiser 18 Dec v4 item 9: under Top / Core / Wide (at the tier lot) and under Golden Harvest, a paper line with the new switches
   // (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target), Golden Map, after cost, the chosen period
   const pLine = (lab: string, f: Figures, base: Figures) => { const dv = f.total - base.total;
-    return <span className="entry-sub gs-paper"><i>paper · </i>{lab}: profit <b className={cls(f.total)}>{usd(f.total)}</b> (<span className={cls(dv)}>{dv >= 0 ? "+" : ""}{usd(dv)}</span> vs now) · worst drawdown {f.drop.amount < 0 ? usd(f.drop.amount) : "none"} · worst day {f.days.worst && f.days.worst[1] < 0 ? `${usd(f.days.worst[1])} ${shortDay(f.days.worst[0])}` : "none"} · losing days {f.days.losing} (now {base.days.losing})</span>; };
+    return <span className="entry-sub gs-paper"><i>paper · </i>{lab}: profit <b className={cls(f.total)}>{usd(f.total)}</b> (<span className={cls(dv)}>{usd(dv)}</span> vs now) · worst drawdown {f.drop.amount < 0 ? usd(f.drop.amount) : "none"} · worst day {f.days.worst && f.days.worst[1] < 0 ? `${usd(f.days.worst[1])} ${shortDay(f.days.worst[0])}` : "none"} · losing days {f.days.losing} (now {base.days.losing})</span>; };
   const paperOf = (name: string) => {
     if (!rep || sec !== "Total") return null;
     const L = name === "Golden Signals Top" ? "Top" : name === "Golden Signals Core" ? "Core" : name === "Golden Signals Wide" ? "Wide" : null;
-    if (L) { const o = rep.newSwitches[L]; return pLine(`With the new switches, ${L} at ${o.lot} lot`, o.withNew, o.now); }
+    if (L) { const o = rep.newSwitches[L]; return <>{pLine(`With the new switches, ${L} at ${o.lot} lot`, o.withNew, o.now)}{rep.paper22.map((q) => <Fragment key={q.key}>{pLine(`${q.label}, ${L} at ${o.lot} lot`, q.lists[L], o.now)}</Fragment>)}</>; }
     if (name.startsWith("Golden Harvest")) return <>{pLine("Before item 9 (no new switch on any trade)", rep.harvestBefore.map, rep.harvest.map)}{pLine("New switches on all trades, signals included", rep.harvestPaper.map, rep.harvest.map)}</>;
     return null;
   };
@@ -216,11 +216,22 @@ export default function GoldenSignalsPage() {
       return <section className="table-card"><div className="table-title"><div><p className="eyebrow">RECLAIM M5-M6 LIST · TESTS · PAPER LISTS</p><h2>Reclaim M5-M6 (demo only), the tests and the paper lists</h2><p className="entry-sub">Not in the Community view · each list has its own hours (the 18:00 PKT cut and the time sections do not apply) · trades the script takes with every current rule on · Reclaim M5-M6 (Kaiser 22 Dec): 05:00-17:59 PKT, one per side per 15 minutes (M5 first in the same minute), Golden Map exit, the Core tier lot, tagged &quot;with the tide and quiet&quot; at tide 3-4 with H1 ADX under 20 · Reclaim New York and Break M5: one signal a block (the block&apos;s first trade) · paper lists R1, R1-18, RT, BT: data only, the lowest chart first in the same minute · after $17 a lot</p></div><span>{T.name}: lot {T.lot}</span></div>
         <div className="table-wrap"><table className="gs-table"><thead><tr><th>Test</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>Most trades open</th><th>Most lots open</th></tr></thead>
           <tbody>{rep.tests.flatMap((t) => { const nm = t.name === "Reclaim M5-M6" ? `List "${t.name}"` : `Test "${t.name}"`; return [line(nm, `${t.hours} · ${t.lot} lot`, t.testLot, t.mapTestLot), line(nm, "1 lot", t.oneLot, t.mapOneLot), ...(t.tagged ? [line(`${nm} · with the tide and quiet`, `${t.tagged.n} tagged · ${t.lot} lot (Golden Map in both columns)`, t.tagged.mapTestLot, t.tagged.mapTestLot)] : [])]; })}
+            {rep.paper22.flatMap((q) => rep.tests.map((t) => line(`Paper · ${t.name === "Reclaim M5-M6" ? "List" : "Test"} "${t.name}"`, `${q.label} · ${t.lot} lot · Golden Map in both columns (now ${usd(t.mapTestLot.total)})`, q.tests[t.name], q.tests[t.name])))}
             {line("All signals and tests together", `Bounce and Rebound signals (Wide list) at their tier lot ${lots.top} / ${lots.core} / ${lots.wide} + Reclaim M5-M6 at ${lots.core} + the tests at 0.5`, rep.together.atLot, rep.together.mapAtLot, rep.together.open)}
             {line("All signals and tests together", "1 lot each", rep.together.oneLot, rep.together.mapOneLot)}
             {rep.paper.map((t) => line(`Paper · ${t.name}`, `${t.what} · ${t.hours} · 1 lot`, t.oneLot, t.mapOneLot))}
             {line("Paper · Wide only, Guard exit", `the Wide signals that are not Core, with the Guard exit · 1 lot (Golden Map in its column)`, rep.wideGuard.oneLot, rep.wideGuard.mapOneLot)}
             {line("Paper · Wide only, Guard exit", `at the tier lot (Guard exit in both columns)`, rep.wideGuard.tierLot, rep.wideGuard.tierLot)}</tbody></table></div>
+        {(() => { // Kaiser 22 Dec evening, item 3: items 1 and 2 on paper, day by day (the change against now, Golden Map, after cost)
+          const cols: [string, Figures, Figures[]][] = [...(["Top", "Core", "Wide"] as const).map((L): [string, Figures, Figures[]] => [`${L} (${rep.newSwitches[L].lot} lot)`, rep.newSwitches[L].now, rep.paper22.map((q) => q.lists[L])]),
+            ...rep.tests.map((t): [string, Figures, Figures[]] => [`${t.name} (${t.lot} lot)`, t.mapTestLot, rep.paper22.map((q) => q.tests[t.name])])];
+          const dv = (f: Figures, d: string) => f.days.list.find((x) => x.day === d)?.total ?? 0;
+          const days = [...new Set(cols.flatMap(([, b, ps]) => [b, ...ps].flatMap((f) => f.days.list.map((x) => x.day))))].sort().reverse()
+            .filter((d) => cols.some(([, b, ps]) => ps.some((f) => Math.abs(dv(f, d) - dv(b, d)) >= 0.005)));
+          const cell = (n: number) => Math.abs(n) < 0.005 ? <span className="soft">—</span> : <span className={cls(n)}>{usd(n)}</span>;
+          return <div className="table-wrap"><table className="gs-table"><thead><tr><th>Paper, day by day<span className="entry-sub">change vs now · item 1 / item 2 · Golden Map after cost · only days with a change</span></th>{cols.map(([n]) => <th key={n}>{n}</th>)}</tr></thead>
+            <tbody>{days.length === 0 ? <tr><td className="empty" colSpan={cols.length + 1}>No change in this period.</td></tr> : days.map((d) => <tr key={d}><td>{shortDay(d)}</td>{cols.map(([n, b, ps]) => <td key={n}>{cell(dv(ps[0], d) - dv(b, d))} / {cell(dv(ps[1], d) - dv(b, d))}</td>)}</tr>)}
+              <tr><td><b>Total</b></td>{cols.map(([n, b, ps]) => <td key={n}><b>{cell(ps[0].total - b.total)} / {cell(ps[1].total - b.total)}</b></td>)}</tr></tbody></table></div>; })()}
         <div className="time-filter-buttons gs-tabs">{TESTS.map((x) => <button key={x.name} type="button" className={test === x.name ? "active" : ""} aria-pressed={test === x.name} onClick={() => setTest(x.name)}>{x.paper ? "Paper · " : ""}{x.name}</button>)}</div>
         <div className="table-wrap"><table className="gs-table"><thead><tr><th>By week ({T.lot} lot)</th>{f.weeks.list.map((w) => <th key={w.week}>Week of {shortDay(w.week)}</th>)}</tr></thead>
           <tbody><tr><td><b>{T.name}</b></td>{f.weeks.list.map((w) => <td key={w.week} className={cls(w.total)}><b>{w.n}</b> · {usd(w.total)}</td>)}</tr></tbody></table></div>

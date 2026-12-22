@@ -17,9 +17,11 @@ export const HV_SW = {
   s2: true, s6b: false, zl: true, b24: false,
   a1s: true,
   qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, bt: true, rt: true, wsw: true, na11: false,
+  // Kaiser 22 Dec (decided) New York lock: on, as on the Golden Grid (its day line = the Golden Grid figure of the same trades)
+  nyl: true,
 };
 // Kaiser 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
-export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false };
+export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean>;
 export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
@@ -27,7 +29,7 @@ export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["a) Dot switches", "the market condition", [["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
   ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "N1 New York lock"], ["gbl", "Give-back lock"]]],
   ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"]]],
-  ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 on paper", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"]]],
+  ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 on paper, New York lock on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"], ["nyl", "New York lock"]]],
   ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
   ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["rt", "Reclaim target at tide 4"]]],
 ];
@@ -55,6 +57,7 @@ export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: {
   { k: "q", label: "Quiet-day lines Q1a-Q1e (item 14)", sw: { qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false } },
   { k: "sc", label: "Second close (item 14)", sw: { sc: false } }, { k: "bt", label: "Bounce target at tide 4 (item 14)", sw: { bt: false } }, { k: "rt", label: "Reclaim target at tide 4 (22 Dec evening, item 2)", sw: { rt: false } },
   { k: "wsw", label: "W against the daily trend (22 Dec evening, item 4)", sw: { wsw: false } },
+  { k: "nyl", label: "New York lock (22 Dec, decided)", sw: { nyl: false } },
   { k: "l15", label: "Reclaim M5-M6 at 0.2 (item 15; without = 0.1 x the zone-size lot)", old: { oldTest: true } },
   { k: "l16", label: "Signal lots (item 16; without = Core 0.2, Wide 0.1 always)", old: { oldSig: true } },
 ];

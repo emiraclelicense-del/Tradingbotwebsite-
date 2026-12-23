@@ -22,7 +22,8 @@ export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: 
     const w = wk.current, d = pend.current;
     if (!w || !d) return;
     if (sent.current.data && busy.current) return;
-    const wait = sent.current.data ? RESEND_MS - (Date.now() - sent.current.at) : 0;
+    // after an empty copy (a failed first read) the real rows go at once
+    const wait = sent.current.data && sent.current.data.script.length ? RESEND_MS - (Date.now() - sent.current.at) : 0;
     if (wait > 0) { if (!tmr.current) tmr.current = setTimeout(() => { tmr.current = null; trySend.current(); }, wait); return; }
     pend.current = null; sent.current = { at: Date.now(), data: d }; busy.current = true;
     w.postMessage({ type: "data", data: d } satisfies FlipMsg);
@@ -52,7 +53,8 @@ export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: 
   }, [on]);
   // the data (first time at once, then when the worker has finished its round)
   useEffect(() => {
-    if (!wk.current || loading || !on || sent.current.data === data) return;
+    // an empty copy (the read failed or is still coming) is not worked out: the cards would show $0
+    if (!wk.current || loading || !on || sent.current.data === data || !data.script.length) return;
     pend.current = data;
     trySend.current();
   }, [data, loading, on]);

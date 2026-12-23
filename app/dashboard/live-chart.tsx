@@ -378,14 +378,14 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
     </div>
 
-    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th>Tide</th><th>Exit</th><th>Open P/L</th><th>Min</th><th>To stop</th><th>To target</th><th>Status</th></tr></thead>
+    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th>Tide</th><th>Exit</th><th>Open P/L</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
         return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
           <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
           <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b></td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
-          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
-        : <tr><td colSpan={11} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
+          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
+        : <tr><td colSpan={12} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
     {fs && under}
     </>}
   </div>;

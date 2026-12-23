@@ -10,6 +10,7 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
+const SHOW_UNDER = false;
 export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
@@ -45,6 +46,9 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayChart pts={pts} k="whole" utc={utc} /></div>} />
     </Card>
 
+    {/* 23 Dec (user): the older chart, the stops-to-targets bar and the open trades table are hidden for now (the live chart above
+        has them); SHOW_UNDER brings them back */}
+    {SHOW_UNDER && <>
     {/* 22 Dec: what is happening now first. 2. gold today with our trades (the live chart) */}
     <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
@@ -55,6 +59,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
       <RangeBar lo={stops} now={open} hi={tgt} closed={T.closed} none={bk.n === 0} />
     </Card>
     <OpenTable bk={bk} adj={D.adj} utc={utc} tier={p.tier} />
+    </>}
 
     {/* 4. the whole day */}
     <Card title="Whole day, minute by minute" sub={`closed today + open now · ${pts.length ? `${hm(pts[pts.length - 1].t)} ${sg0(R.now)}` : "no trade yet"}`} cls="gd-big">

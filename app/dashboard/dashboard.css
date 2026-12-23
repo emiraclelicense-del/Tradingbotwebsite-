@@ -537,3 +537,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-list td,.gd-live-list th{white-space:nowrap;font-size:12.5px;padding:6px 8px}
 .gd-live-list tr.gd-on td{background:color-mix(in srgb,var(--gd-accent) 14%,transparent)}
 .gd-live-under h4{margin:8px 0 4px;font-size:14px}
+/* the live chart: the dot of the price every second */
+.gd-live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4CCB8B; box-shadow: 0 0 0 2px rgba(76, 203, 139, 0.25); vertical-align: middle; animation: gd-live-pulse 1s ease-in-out infinite; }
+@keyframes gd-live-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .gd-live-dot { animation: none; } }

@@ -65,6 +65,19 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const [sec, setSec] = useState(0), [duka, setDuka] = useState<Map<number, number>>(new Map());
   const [aset, setAset] = useState<AlertSet>(loadSet), [log, setLog] = useState<LogRow[]>([]), [showA, setShowA] = useState(false), [showLog, setShowLog] = useState(false);
   const [toast, setToast] = useState<string[]>([]);
+  // the price every second (user 23 Dec): /api/live-tick (OANDA practice stream on the server), read while the tab is shown and
+  // the market is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles)
+  const [tick, setTick] = useState<{ px: number; t: number } | null>(null), [tickErr, setTickErr] = useState("");
+  useEffect(() => {
+    let busy = false;
+    const read = async () => {
+      if (busy || document.visibilityState !== "visible" || !marketOpen(Date.now())) return; busy = true;
+      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; t: number | null; age: number | null; err: string | null };
+        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, t: j.t }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? (j.px != null ? "no new price" : "waiting for the first price")); }
+      } catch { setTick(null); setTickErr("not reachable"); } finally { busy = false; }
+    };
+    void read(); const id = setInterval(read, 1000); return () => clearInterval(id);
+  }, []);
   useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[] }); setTf(s.tf); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
   useEffect(() => { memSet("gd-live", { tf, L, hl }); }, [tf, L, hl]);
   useEffect(() => { const id = setInterval(() => setSec(Date.now()), 1000); return () => clearInterval(id); }, []);
@@ -220,6 +233,28 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     if (aset.sound) beep(got.some((a) => a.tone === "bad") ? "bad" : got.some((a) => a.tone === "good") ? "good" : "info");
     if (aset.notify) for (const a of got) notify(a.text);
   }, [candles, rows, closed, whole, m5Close, bk.px, lastM, aset]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the forming candle moves with the price every second (the 1-minute candles redraw it when the next one arrives)
+  const liveBar = useRef<{ key: Bar[]; m: number; o: number; h: number; l: number } | null>(null);
+  useEffect(() => {
+    const A = api.current; if (!A || !tick || !B.length) return;
+    const last = B[B.length - 1], bm = Math.floor(Math.floor(tick.t / 60000) / tf) * tf; if (bm < last.m) return;
+    let lb = liveBar.current;
+    if (!lb || lb.key !== B || lb.m !== bm) lb = bm === last.m ? { key: B, m: bm, o: last.o, h: last.h, l: last.l } : { key: B, m: bm, o: last.c, h: last.c, l: last.c };
+    lb.h = Math.max(lb.h, tick.px); lb.l = Math.min(lb.l, tick.px); liveBar.current = lb;
+    try { A.cs.update({ time: T(bm), open: lb.o, high: lb.h, low: lb.l, close: tick.px }); } catch { /* an older bar: the next minute redraws */ }
+  }, [tick, B, tf]);
+  // "within $2 of a stop" every second as well (only once the minute check has learned the state, so nothing old fires)
+  useEffect(() => {
+    if (!tick || !M.current.seeded || !aset.near) return;
+    const S: Snap = { now: tick.t, px: tick.px, pxMin: Math.floor(tick.t / 60000), open: rows.filter((r) => M.current.open.has(r.key)).map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: false, stop: r.stop, emg: r.emg, m5Stop: null })),
+      closed: [], whole: [], m5Close: null, feedGap: null, demo: null };
+    const got = check(S, M.current, { ...aset, open: false, t1: false }).filter((a) => a.k === "near");
+    if (!got.length) return;
+    setLog(addLog(got.map((a) => ({ t: tick.t, k: a.k, text: a.text }))));
+    setToast((x) => [...got.map((a) => a.text), ...x].slice(0, 4));
+    if (aset.sound) beep("bad");
+    if (aset.notify) for (const a of got) notify(a.text);
+  }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast.length) return; const id = setTimeout(() => setToast([]), 12000); return () => clearTimeout(id); }, [toast]);
   const setA = (p: Partial<AlertSet>) => setAset((x) => { const n = { ...x, ...p }; saveSet(n); return n; });
 
@@ -236,7 +271,11 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     follow.current = false; const from = T(Math.floor(r.t0 / 60000 / tf) * tf - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
 
   // ---- the panel ----
-  const total = tiles.closed + (bk.n ? tiles.open : 0), hi = Math.max(high ?? total, total), lotsB = bk.lots.buy, lotsS = bk.lots.sell;
+  // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
+  const pxNow = tick?.px ?? bk.px, dPx = tick && bk.px != null ? tick.px - bk.px : 0;
+  const plNow = (r: LiveRow) => (r.pl == null ? null : r.pl + dPx * r.dir * r.openLot * 100);
+  const openNow = (bk.n ? tiles.open : 0) + rows.reduce((a, r) => a + (r.pl == null ? 0 : dPx * r.dir * r.openLot * 100), 0);
+  const total = tiles.closed + openNow, hi = Math.max(high ?? total, total), lotsB = bk.lots.buy, lotsS = bk.lots.sell;
   const m5Left = 300 - Math.floor((sec / 1000) % 300), cd = `${Math.floor(m5Left / 60)}:${String(m5Left % 60).padStart(2, "0")}`;
   const rl = ruler?.b ? { usd: ruler.b.p - ruler.a.p, min: Math.round(Math.abs(ruler.b.t - ruler.a.t) / 60) } : null;
   const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
@@ -270,14 +309,14 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
         {log.length ? <ul>{[...log].reverse().slice(0, 200).map((x, i) => <li key={i}><b>{new Date(x.t + PKT * 60000).toISOString().slice(5, 10)} {hmP(x.t)}</b> {x.text}</li>)}</ul> : <p className="gd-sub">No alert yet.</p>}
       </div>}
     </div>}
-    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{bk.px != null ? <> ({sg0((hover.p - bk.px) * 100)} a lot from now)</> : null}</>
+    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}</>
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
-      : tool === "hline" ? "Click on the chart to place the line" : bk.px != null ? <>Now {bk.px.toFixed(2)} · last close {hmP(lastM * 60000)} PKT</> : "·"}</p>
+      : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · per-second price: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
     <div ref={el} className="gd-live-chart" />
 
     <div className="gd-live-panel">
-      <div><span>Open now</span><b className={tone(Math.round(bk.n ? tiles.open : 0))}>{money(bk.n ? tiles.open : 0)}</b></div>
+      <div><span>Open now</span><b className={tone(Math.round(openNow))}>{money(openNow)}</b></div>
       <div><span>Closed today</span><b className={tone(Math.round(tiles.closed))}>{money(tiles.closed)}</b></div>
       <div><span>Today&apos;s total</span><b className={tone(Math.round(total))}>{money(total)}</b><small>high so far {money(hi)}</small></div>
       <div><span>Fall from the high</span><b className={tone(Math.round(total - hi))}>{money(total - hi)}</b></div>
@@ -287,11 +326,11 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     </div>
 
     <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th>Tide</th><th>Exit</th><th>Open P/L</th><th>Min</th><th>To stop</th><th>To target</th><th>Status</th></tr></thead>
-      <tbody>{sorted.length ? sorted.map((r) => { const px = bk.px, toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
+      <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
         return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
           <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
-          <td className={r.pl == null ? "" : tone(Math.round(r.pl))}><b>{r.pl == null ? "—" : money(r.pl)}</b></td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
+          <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b></td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
           <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
         : <tr><td colSpan={11} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
     {fs && under}

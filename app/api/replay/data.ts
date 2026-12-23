@@ -30,8 +30,21 @@ export function parseSw(q: string | null): Record<string, boolean> {
   return out;
 }
 
+// the builds running now (one per switch set: a "days" and a "trades" call at the same moment share it)
+const running = ((globalThis as { __replayRun?: Map<string, Promise<Built>> }).__replayRun ??= new Map());
+// Speed (user 23 Dec): a kept copy up to 3 minutes old is answered as it is; one up to 15 minutes old is answered at once while the new one
+// is worked out behind it (the engine takes about 3 s and holds the server meanwhile); older or none = wait for the new one
 export async function build(sw: Record<string, boolean>): Promise<Built> {
   const key = JSON.stringify(sw), x = kept.get(key);
+  if (x && Date.now() - x.at < 3 * 60_000) return x;   // the replay plays closed trades: 3 minutes is fresh enough
+  let run = running.get(key);
+  if (!run) { run = make(sw, key).finally(() => running.delete(key)); running.set(key, run); }
+  if (x && Date.now() - x.at < 15 * 60_000) { run.catch(() => {}); return x; }
+  return run;
+}
+
+async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
+  const x = kept.get(key);
   const snap = await goldenSnap({ maxAgeMs: 90_000 });
   if (x && x.readAt === snap.readAt && Date.now() - x.at < 60_000) return x;
   const data = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;

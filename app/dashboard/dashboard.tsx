@@ -107,9 +107,9 @@ export default function GoldenDashboard() {
     const read = async () => { try {
       const from = last || new Date(Date.now() - CANDLE_DAYS * 86400000).toISOString(), out: Candle[] = [];
       for (let k = 0; k < 8; k++) {
-        const { data: rows, error } = await supabase.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
+        const { data: rows, error } = await supabase.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
         if (error || !rows) { fail(); return; }
-        for (const x of rows as { t: string; o: number; h: number; l: number; c: number }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c) });
+        for (const x of rows as { t: string; o: number; h: number; l: number; c: number; v: number | null }[]) out.push({ m: Math.floor(Date.parse(x.t) / 60000), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c), v: x.v == null ? 0 : Number(x.v) });
         if (rows.length < 1000) break;
       }
       if (!alive) return;

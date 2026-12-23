@@ -11,8 +11,8 @@ const px=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDig
 const hm=m=>new Date((m+PKT)*6e4).toISOString().slice(11,16),dn=d=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 const weekOf=d=>{const x=new Date(d+'T00:00Z');x.setUTCDate(x.getUTCDate()-(x.getUTCDay()+6)%7);return x.toISOString().slice(0,10)},addD=(d,n)=>{const x=new Date(d+'T00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
 let mem={};try{mem=JSON.parse(localStorage.gr||'{}')}catch{}
-const opt={vp:!!mem.vp,zz:!!mem.zz};
-const save=()=>{try{localStorage.gr=JSON.stringify({day:S.day,tf:S.tf,spd,vp:opt.vp,zz:opt.zz})}catch{}};
+const opt={vp:!!mem.vp,zz:!!mem.zz,dk:!!mem.dk,zzd:+mem.zzd||0};
+const save=()=>{try{localStorage.gr=JSON.stringify({day:S.day,tf:S.tf,spd,vp:opt.vp,zz:opt.zz,dk:opt.dk,zzd:opt.zzd})}catch{}};
 const S={day:DAYS.length?DAYS[DAYS.length-1][0]:'',tf:mem.tf||'own',play:'All',ch:'All',kind:'Taken',sel:null,clock:0,lo:0,hi:0,on:false,follow:true};
 let K=[],T=[],trades=[],shown=[],bars=[],lastB=null,ema=[],i0=0,E5=[];
 /* (Kaiser 22 Dec replay) the runner's line: EMA 50 of the M5 closes, whatever chart is shown (value at each minute, the open M5 bar counted as it stands) */
@@ -27,6 +27,10 @@ const rows=w=>cache['t'+w]??=api.trades(w).then(([h,...r])=>r.map(a=>Object.from
 const chart=LC.createChart($('chart'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:12},rightPriceScale:{scaleMargins:{top:.12,bottom:.16}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7,minBarSpacing:1.5},crosshair:{mode:0},handleScroll:{vertTouchDrag:false}});
 const cs=chart.addCandlestickSeries({priceLineVisible:true,lastValueVisible:true,priceFormat:{type:'price',precision:2,minMove:.01}});
 const vs=chart.addHistogramSeries({priceScaleId:'v',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false});chart.priceScale('v').applyOptions({scaleMargins:{top:.88,bottom:0}});
+/* (site, Kaiser 22 Dec item 11) the Dukascopy ticks per minute as a second volume, above the feed's tick volume */
+const ds=chart.addHistogramSeries({priceScaleId:'d',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false,color:'rgba(92,168,255,.45)'});chart.priceScale('d').applyOptions({scaleMargins:{top:.76,bottom:.12}});
+const DK=new Map();const dkWeek=w=>cache['k'+w]??=(api.ticks?api.ticks(w):Promise.resolve([])).then(r=>{for(const[m,n]of r)DK.set(m,n);return r}).catch(e=>{delete cache['k'+w];throw e});
+function dkDraw(){if(!opt.dk||!DK.size){ds.setData([]);return}const n=tfMin();ds.setData(bars.map(b=>{let v=0;for(let m=b.t;m<b.t+n;m++)v+=DK.get(m)||0;return{time:(b.t+PKT)*60,value:v}}))}
 const es=chart.addLineSeries({lineWidth:1,priceLineVisible:false,lastValueVisible:true,title:'M5 EMA 50',crosshairMarkerVisible:false});
 const eqc=LC.createChart($('eq'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:11},rightPriceScale:{scaleMargins:{top:.18,bottom:.18}},timeScale:{timeVisible:true,secondsVisible:false},handleScroll:false,handleScale:false,crosshair:{mode:0}});
 const eqs=eqc.addBaselineSeries({baseValue:{type:'price',price:0},lineWidth:2,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',minMove:1,formatter:v=>usd(v)}});
@@ -93,7 +97,7 @@ function vpPaint(tg){const P=vpData;if(!opt.vp||!P)return;tg.useBitmapCoordinate
 cs.attachPrimitive(vpPrim);
 /* zigzag on the bars shown; the turn it needs grows with the timeframe (about $2.5 on M1, $5.6 on M5, $20 on H1) */
 const zs=chart.addLineSeries({lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,lineType:0});
-function zzDraw(){if(!opt.zz||bars.length<3){zs.setData([]);return}const B=bars,dev=B[B.length-1].c*.0007*Math.sqrt(tfMin()),P=[];let tr=0,hI=0,lI=0;
+function zzDraw(){if(!opt.zz||bars.length<3){zs.setData([]);return}const B=bars,dev=opt.zzd>0?opt.zzd:B[B.length-1].c*.0007*Math.sqrt(tfMin()),P=[];let tr=0,hI=0,lI=0;
  for(let i=1;i<B.length;i++){const b=B[i];
   if(tr===0){if(b.h>B[hI].h)hI=i;if(b.l<B[lI].l)lI=i;if(B[hI].h-B[lI].l>=dev){if(hI<lI){P.push([hI,B[hI].h]);tr=-1}else{P.push([lI,B[lI].l]);tr=1}}}
   else if(tr===1){if(b.h>=B[hI].h)hI=i;else if(B[hI].h-b.l>=dev){P.push([hI,B[hI].h]);tr=-1;lI=i}}
@@ -110,7 +114,7 @@ function draw(full){const e=idx(S.clock);if(full||e<i0||e-i0>600){mkey='';build(
  const m=S.clock,p=price();let done=0,open=0,n=0,w=0,l=0;for(const t of trades)if(t.taken&&inF(t)){const r=pl(t,m,p);if(!r)continue;if(r.done){done+=r.v;const nt=t.result1lot-17;nt>0?w++:nt<0?l++:0}else{done+=r.bank;open+=r.v-r.bank;n++}}
  put($('s2'),usd(done),cl(Math.round(done)));put($('s3'),n?usd(open):'none',n?cl(Math.round(open)):'soft');$('l3').textContent=n?`Open now (${n})`:'Open now';
  const t=S.sel;if(t){const r=pl(t,m,p);$('l1').textContent=!r?'Waiting for entry':r.done?'Closed':r.half?'Open, target hit':'Open';put($('s1'),r?usd(r.v):hm(t.entryMin),r?cl(Math.round(r.v)):'')}else{$('l1').textContent='Won / lost after cost';put($('s1'),`${w} / ${l}`)}
- eqDraw();vpUpd();zzDraw();$('now').textContent=hm(m);$('pos').value=e;$('leg').textContent=`Gold, ${S.tf==='own'&&S.sel?S.sel.chart[0]==='H'?'H1':S.sel.chart:tfMin()===60?'H1':'M'+tfMin()}  ${px(p)}`;
+ eqDraw();vpUpd();zzDraw();dkDraw();$('now').textContent=hm(m);$('pos').value=e;$('leg').textContent=`Gold, ${S.tf==='own'&&S.sel?S.sel.chart[0]==='H'?'H1':S.sel.chart:tfMin()===60?'H1':'M'+tfMin()}  ${px(p)}`;
  if(done_!==(done_=trades.filter(x=>x.exitMin<=m).length+'|'+(t?pl(t,m,p)?.done:''))){if($('hide').checked)list();card()}}
 let done_='';
 /* text under the chart */
@@ -147,7 +151,8 @@ chart.subscribeClick(p=>{if(!p.time||S.sel||!p.point)return;const y=cs.coordinat
 /* controls */
 const group=(id,L,get,set)=>{const d=$(id),r=()=>d.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===String(get())));L.forEach(([v,n])=>{const b=el('button','b',n);b.dataset.v=v;b.onclick=()=>{set(v);r()};d.append(b)});r()};
 group('tfs',[['own','Own'],['1','M1'],['5','M5'],['15','M15'],['30','M30'],['60','H1']],()=>S.tf,v=>{S.tf=v;save();draw(true);view()});
-{for(const[k,n]of[['vp','Volume profile'],['zz','ZigZag']]){const b=el('button','b',n);b.setAttribute('aria-pressed',opt[k]);b.onclick=()=>{opt[k]=!opt[k];b.setAttribute('aria-pressed',opt[k]);save();vpKey='';draw(true)};$('tfs').append(b)}}
+{for(const[k,n]of[['vp','Volume profile'],['zz','ZigZag'],['dk','Dukascopy ticks']]){const b=el('button','b',n);b.setAttribute('aria-pressed',opt[k]);b.onclick=()=>{opt[k]=!opt[k];b.setAttribute('aria-pressed',opt[k]);save();vpKey='';if(k==='dk'&&opt.dk)dkLoad();draw(true)};$('tfs').append(b)}
+ const zi=el('input','b');zi.type='number';zi.min='0';zi.step='0.5';zi.placeholder='auto';zi.title='ZigZag swing in $ (empty = about $2.50 on M1, $5.60 on M5, $20 on H1)';zi.style.width='70px';zi.value=opt.zzd||'';zi.onchange=()=>{opt.zzd=+zi.value||0;save();draw(true)};const zl=el('span','sp','swing $');$('tfs').append(zl,zi)}
 {const s=el('span','sp'),f=el('button','b fs');const fi=o=>{f.innerHTML=`<svg viewBox="0 0 24 24"><path d="${o?'M5 5l14 14M19 5L5 19':'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'}"/></svg>`;f.setAttribute('aria-label',o?'Close full screen':'Full screen')};fi(false);f.onclick=()=>{const o=$('stage').classList.toggle('full');fi(o);chart.applyOptions({handleScroll:{vertTouchDrag:o}})};$('tfs').append(s,f)}
 const re=()=>{eqBuild();list();mkey='';done_='';if(S.sel&&!inF(S.sel)){pick(null);return}draw(false);card()};
 function fillCh(){const d=$('fchart'),L=['All',...[...new Set(trades.map(t=>t.chart))].sort((a,b)=>chMin(a)-chMin(b))];if(!L.includes(S.ch))S.ch='All';d.replaceChildren();
@@ -155,8 +160,9 @@ function fillCh(){const d=$('fchart'),L=['All',...[...new Set(trades.map(t=>t.ch
 group('fplay',['All','Bounce','Break','Rebound','Reclaim'].map(x=>[x,x]),()=>S.play,v=>{S.play=v;re()});
 group('fkind',['Taken','Won','Lost','Skipped'].map(x=>[x,x]),()=>S.kind,v=>{S.kind=v;re()});
 function fillDays(){const s=$('day'),h=$('hide').checked;s.replaceChildren();let g,w='';for(const d of [...DAYS].reverse()){const k=weekOf(d[0]);if(k!==w){w=k;g=document.createElement('optgroup');g.label='Week of '+dn(k).slice(4).trim();s.append(g)}const o=el('option','',h?dn(d[0]):`${dn(d[0])}   ${usd(d[4])}`);o.value=d[0];g.append(o)}s.value=S.day}
+function dkLoad(){if(!opt.dk||!S.day)return;const w=weekOf(S.day);Promise.all([dkWeek(addD(w,-7)),dkWeek(w)]).then(()=>{if(opt.dk)draw(false)}).catch(()=>{})}
 async function load(day){stop();S.day=day;S.sel=null;$('day').value=day;const i=DAYS.findIndex(d=>d[0]===day);$('dprev').disabled=i<1;$('dnext').disabled=i>=DAYS.length-1;$('now').textContent='Loading…';
- try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);m5ema();trades=t.filter(x=>x.day===day);fillCh();eqBuild();vpPrev();pick(null);save()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
+ try{const w=weekOf(day),[a,b,t]=await Promise.all([candles(addD(w,-7)),candles(w),rows(w)]);if(S.day!==day)return;K=a.concat(b);m5ema();trades=t.filter(x=>x.day===day);fillCh();eqBuild();vpPrev();pick(null);save();dkLoad()}catch(e){$('now').textContent='The data did not load. Reload the page.'}}
 $('day').onchange=e=>load(e.target.value);const go=n=>{const i=DAYS.findIndex(d=>d[0]===S.day)+n;if(DAYS[i])load(DAYS[i][0])};$('dprev').onclick=()=>go(-1);$('dnext').onclick=()=>go(1);
 const mo=new MutationObserver(paint);mo.observe(root,{attributes:true,attributeFilter:['data-theme']});const mq=matchMedia('(prefers-color-scheme:dark)');mq.addEventListener('change',paint);
 paint();fillDays();

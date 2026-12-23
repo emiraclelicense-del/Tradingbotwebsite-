@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { COST, swNames, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
+import LiveChart from "./live-chart";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
 import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
 
@@ -37,6 +38,12 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
       <Box label="If targets hit" v={T.closed + (bk.n ? tgt : 0)} notes={bk.n ? [<span key="t">open trades <b className={tone(Math.round(tgt))}>{money(tgt)}</b></span>, "at the first targets"] : ["no open trade"]}
         tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
     </div>
+
+    {/* Kaiser 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
+    <Card title="Live chart" sub="drag, pinch or wheel to move and zoom; drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
+      <LiveChart candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} whole={pts} tiles={T} high={R.high?.whole ?? null}
+        under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayChart pts={pts} k="whole" utc={utc} /></div>} />
+    </Card>
 
     {/* Kaiser 22 Dec: what is happening now first. 2. gold today with our trades (the live chart) */}
     <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
@@ -123,6 +130,13 @@ function ClosedLine({ T }: { T: ReturnType<typeof todayTiles> }) {
 }
 
 // the chart's markers: the open trades and the trades entered today that closed
+// the rows of today a switch held back (not taken, with the switch's name), for the live chart's marks
+function skippedOf(p: Prod, d0: number) {
+  const out: { t0: number; dir: number; e: number; text: string }[] = [];
+  for (const r of p.rows) { if (!r.rl || r.rl.inR || !r.rl.marks.length) continue; const t0 = Date.parse(r.rl.t0), e = leadNum(r.entry); if (!(t0 >= d0) || e == null) continue;
+    out.push({ t0, dir: r.side.toLowerCase() === "buy" ? 1 : -1, e, text: r.rl.marks[0] }); }
+  return out;
+}
 function marksOf(D: Day, p: Prod, d0: number, f: Filters): Mark[] {
   const out: Mark[] = [];
   // open: the entry, and the half closed at the first target (Run / Split half, Guard 30 %) once the target is hit

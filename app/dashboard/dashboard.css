@@ -509,3 +509,31 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-dm-tbl td,.gd-dm-tbl th{padding:6px 5px;font-size:12px;white-space:nowrap}
 @media (max-width:1100px){.gd-dm-figs dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:640px){.gd-dm-figs dl{grid-template-columns:1fr 1fr}.gd-dm-figs dd{font-size:16px}.gd-card-h:has(.gd-dm-pick){flex-direction:column}.gd-dm-pick{justify-content:flex-start}}
+/* Today, the live chart (Kaiser 22 Dec, items 10-11) */
+.gd-live{display:flex;flex-direction:column;gap:8px;background:var(--gd-card)}
+.gd-live-fs{position:fixed;inset:0;z-index:1000;padding:10px;overflow:auto}
+.gd-live-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.gd-live-tfs,.gd-live-tools{display:flex;flex-wrap:wrap;gap:6px}
+.gd-live button{background:var(--gd-card2);color:var(--gd-text);border:1px solid var(--gd-border);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+.gd-live button.on{background:var(--gd-accent);color:#111;border-color:var(--gd-accent);font-weight:700}
+.gd-live-cd{font-size:13px;color:var(--gd-muted);font-variant-numeric:tabular-nums}
+.gd-live-layers{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--gd-muted)}
+.gd-live-layers label,.gd-live-aset label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.gd-live-layers input[type=number]{background:var(--gd-card2);color:var(--gd-text);border:1px solid var(--gd-border);border-radius:6px;padding:2px 6px}
+.gd-live-chart{height:min(62vh,560px);min-height:320px;width:100%;position:relative}
+.gd-live-fs .gd-live-chart{height:calc(100vh - 330px);min-height:260px}
+@media (max-width:640px){.gd-live-chart{height:380px}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}}
+.gd-live-alerts{border:1px solid var(--gd-border);border-radius:12px;padding:10px 12px;background:var(--gd-card2);display:flex;flex-direction:column;gap:8px}
+.gd-live-aset{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
+.gd-live-aset .gd-dim{opacity:.6}
+.gd-live-log ul{margin:0;padding:0 0 0 16px;max-height:220px;overflow:auto;font-size:12.5px}
+.gd-live-toast{border:1px solid var(--gd-accent);border-radius:10px;padding:6px 10px;background:color-mix(in srgb,var(--gd-accent) 14%,var(--gd-card));font-size:13px}
+.gd-live-toast p{margin:2px 0}
+.gd-live-panel{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.gd-live-panel div{background:var(--gd-card2);border:1px solid var(--gd-border);border-radius:10px;padding:8px 10px;min-width:0}
+.gd-live-panel span{display:block;font-size:11.5px;color:var(--gd-muted)}.gd-live-panel b{font-size:16px;font-variant-numeric:tabular-nums}.gd-live-panel small{display:block;font-size:11px;color:var(--gd-muted)}
+@media (max-width:1100px){.gd-live-panel{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:640px){.gd-live-panel{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gd-live-list td,.gd-live-list th{white-space:nowrap;font-size:12.5px;padding:6px 8px}
+.gd-live-list tr.gd-on td{background:color-mix(in srgb,var(--gd-accent) 14%,transparent)}
+.gd-live-under h4{margin:8px 0 4px;font-size:14px}

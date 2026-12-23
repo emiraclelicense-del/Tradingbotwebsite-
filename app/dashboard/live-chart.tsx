@@ -1,0 +1,300 @@
+"use client";
+// Golden Dashboard, Today: the live chart with live trade monitoring (Kaiser 22 Dec, items 10 and 11). Lightweight Charts, moved
+// and scaled like TradingView (drag, pinch / wheel, drag the price or time scale, double-click the price scale for the automatic
+// fit, "Back to now"); M1 / M5 / M15 / H1; tick volume and the Dukascopy ticks as a second volume; the M5 EMA 50; the trading
+// day's open (18:05 New York); the Asian morning (05:00-09:00 PKT) shaded; each open trade's entry, stop, emergency stop and first
+// target, green or red by its open result; today's closed trades as win / loss marks and the trades a switch released or skipped
+// with the switch's name; the volume profile of the day so far (POC, VAH, VAL, value area 70 %) and the day before dotted; the
+// ZigZag; tools (crosshair with price and PKT time, $ ruler, horizontal lines, the countdown to the next M5 close, a switch per
+// layer); the open trades list, the panel, the alerts and their log. Times on the chart are PKT. The every-second movement stays
+// on hold (the chart moves at each 1-minute close).
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as LC from "lightweight-charts";
+import { COST, type OpenBook } from "../golden-demos/engine";
+import { supabase } from "../supabase";
+import { nyMinuteOfDay } from "../trading-day";
+import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
+import { bars, ema5At, profile, zigzag, zzDefault, type Bar, type C1, type Profile } from "./live-ind";
+import { BUY_COL, PLAY_COL, SELL_COL, SHORT, type CT } from "./model";
+import type { Mark } from "./gold-chart";
+import { csvDownload, lots, sg0, tfName, tone } from "./ui";
+
+const PKT = 300, TFS: [string, number][] = [["M1", 1], ["M5", 5], ["M15", 15], ["H1", 60]];
+const T = (m: number) => ((m + PKT) * 60) as LC.UTCTimestamp;   // a UTC minute -> the chart's time (PKT on the axis)
+const hmP = (ms: number) => new Date(ms + PKT * 60000).toISOString().slice(11, 16);
+const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
+const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
+type Layer = "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz";
+const LAYERS: [Layer, string][] = [["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"]];
+const LAYER0: Record<Layer, boolean> = { vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false };
+const mem = <V,>(k: string, v0: V): V => { try { const x = localStorage.getItem(k); return x ? { ...v0, ...JSON.parse(x) } : v0; } catch { return v0; } };
+const memSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
+// the gold market is shut on Friday 17:00 to Sunday 18:00 New York and every day 17:00-18:00 New York
+function marketOpen(ms: number) {
+  const m = nyMinuteOfDay(ms), d = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(new Date(ms));
+  if (m >= 17 * 60 && m < 18 * 60) return false;
+  if (d === "Sat") return false; if (d === "Fri" && m >= 17 * 60) return false; if (d === "Sun" && m < 18 * 60) return false;
+  return true;
+}
+
+// one open trade as the chart, the list and the alerts read it
+export type LiveRow = { key: string; play: number; tf: string; dir: number; lot: number; openLot: number; tide: number | null; exit: string; e: number; t0: number;
+  stop: number | null; emg: number | null; m5Stop: number | null; t1: number | null; hit: boolean; pl: number | null; sc: boolean };
+export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
+  const c = COST - adj;
+  return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
+    const m5Stop = b.m5 ? e - dir * 10 : null, zone = leadNum(r.stop);
+    const emg = r.es != null ? e - dir * r.es : r.rtc?.on ? e - dir * r.rtc.ed : null;
+    const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
+    return { key: r.tk ?? r.key, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: r.mx?.used ?? "Run", e, t0: Date.parse(r.rl!.t0),
+      stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: r.es != null || r.rtc?.on ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open == null ? null : open + part, sc: r.es != null || !!r.rtc?.on };
+  });
+}
+const label = (x: { play: number; tf: string; dir: number; lot?: number }) => `${SHORT[x.play]} ${tfName(x.tf)} ${x.dir === 1 ? "buy" : "sell"}${x.lot != null ? ` ${lots(x.lot)}` : ""}`;
+
+const short = (x: string) => (x.length > 12 ? `${x.slice(0, 11)}…` : x);
+
+export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under }: {
+  candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[];
+  whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
+  const [tf, setTf] = useState(5), [L, setL] = useState<Record<Layer, boolean>>(LAYER0), [zzDev, setZzDev] = useState<number | "">("");
+  const [fs, setFs] = useState(false), [sel, setSel] = useState<string | null>(null), [tool, setTool] = useState<"" | "ruler" | "hline">("");
+  const [hl, setHl] = useState<number[]>([]), [ruler, setRuler] = useState<{ a: { t: number; p: number }; b: { t: number; p: number } | null } | null>(null);
+  const [hover, setHover] = useState<{ t: number; o: number; h: number; l: number; c: number; v: number; p: number } | null>(null);
+  const [sec, setSec] = useState(0), [duka, setDuka] = useState<Map<number, number>>(new Map());
+  const [aset, setAset] = useState<AlertSet>(loadSet), [log, setLog] = useState<LogRow[]>([]), [showA, setShowA] = useState(false), [showLog, setShowLog] = useState(false);
+  const [toast, setToast] = useState<string[]>([]);
+  useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[] }); setTf(s.tf); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
+  useEffect(() => { memSet("gd-live", { tf, L, hl }); }, [tf, L, hl]);
+  useEffect(() => { const id = setInterval(() => setSec(Date.now()), 1000); return () => clearInterval(id); }, []);
+  const rows = useMemo(() => liveRows(bk, adj), [bk, adj]);
+
+  // the candles of the timeframe, the M5 EMA at each one, the profiles and the ZigZag
+  const B = useMemo(() => bars(candles, tf), [candles, tf]);
+  const E5 = useMemo(() => ema5At(candles), [candles]);
+  const lastM = candles.length ? candles[candles.length - 1].m : 0;
+  const day0 = useMemo(() => { // the trading day's start (17:00 New York) of the last candle, in minutes; its open = the first candle at or after 18:05
+    if (!lastM) return 0; const ny = nyMinuteOfDay(lastM * 60000), back = (ny - 17 * 60 + 1440) % 1440; return lastM - back; }, [lastM]);
+  const VP = useMemo<Profile | null>(() => (L.vp && day0 ? profile(candles, day0, lastM) : null), [L.vp, candles, day0, lastM]);
+  const VPp = useMemo<Profile | null>(() => (L.vpPrev && day0 ? profile(candles, day0 - 1440, day0 - 1) : null), [L.vpPrev, candles, day0]);
+  const dev = zzDev === "" ? zzDefault(B.length ? B[B.length - 1].c : 4000, tf) : Number(zzDev);
+  const ZZ = useMemo(() => (L.zz ? zigzag(B, dev) : []), [L.zz, B, dev]);
+  const dayOpen = useMemo(() => candles.find((c) => c.m >= day0 + 65) ?? null, [candles, day0]);
+  // the last completed M5 candle (for "second close 1 of 2" and its alert)
+  const m5Close = useMemo(() => { const b5 = bars(candles, 5); for (let i = b5.length - 1; i >= 0; i--) if (b5[i].last >= b5[i].m + 4) return { m: b5[i].m, c: b5[i].c }; return null; }, [candles]);
+  const status = (r: LiveRow) => r.sc && r.m5Stop != null && m5Close && m5Close.m * 60000 >= r.t0 && (m5Close.c - r.m5Stop) * r.dir < 0 ? "second close 1 of 2"
+    : r.hit ? (r.exit === "Run" || r.exit === "Split" || r.exit === "Guard" ? "runner" : "first target hit") : "waiting";
+
+  // the Dukascopy ticks per minute (tick_summary XAUUSD_DUKA), read when that layer is on, for the days on the chart
+  useEffect(() => {
+    if (!L.duka || !candles.length) return; let stop = false;
+    (async () => { const from = new Date(candles[0].m * 60000).toISOString(), out = new Map<number, number>();
+      for (let k = 0; k < 10; k++) { const { data, error } = await supabase.from("tick_summary").select("m,ticks").eq("symbol", "XAUUSD_DUKA").gte("m", from).order("m").range(k * 1000, k * 1000 + 999);
+        if (error || !data) break; for (const x of data as { m: string; ticks: number }[]) out.set(Math.floor(Date.parse(x.m) / 60000), Number(x.ticks)); if (data.length < 1000) break; }
+      if (!stop) setDuka(out); })();
+    return () => { stop = true; };
+  }, [L.duka, candles.length ? candles[0].m : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- the chart (made once) ----
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean } } | null>(null);
+  useEffect(() => {
+    if (!el.current) return;
+    const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
+    const chart = LC.createChart(el.current, { autoSize: true, layout: { background: { color: "transparent" }, textColor: css("--gd-muted", "#9aa"), fontFamily: "inherit", fontSize: 11 },
+      grid: { vertLines: { color: css("--gd-grid", "#223") }, horzLines: { color: css("--gd-grid", "#223") } }, rightPriceScale: { borderColor: css("--gd-border", "#334"), scaleMargins: { top: 0.08, bottom: 0.2 } },
+      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7, minBarSpacing: 1 },
+      crosshair: { mode: LC.CrosshairMode.Normal }, handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
+      localization: { priceFormatter: (p: number) => p.toFixed(2) } });
+    const as = chart.addHistogramSeries({ priceScaleId: "asia", lastValueVisible: false, priceLineVisible: false, color: "rgba(212,167,44,0.10)" });
+    chart.priceScale("asia").applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
+    const cs = chart.addCandlestickSeries({ upColor: css("--gd-up", "#4CCB8B"), downColor: css("--gd-dn", "#FF6B6B"), wickUpColor: css("--gd-up", "#4CCB8B"), wickDownColor: css("--gd-dn", "#FF6B6B"), borderVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } });
+    const vs = chart.addHistogramSeries({ priceScaleId: "v", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false, color: "rgba(150,160,170,0.35)" });
+    chart.priceScale("v").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
+    const ds = chart.addHistogramSeries({ priceScaleId: "d", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false, color: "rgba(92,168,255,0.45)" });
+    chart.priceScale("d").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
+    const es = chart.addLineSeries({ color: "#B5820F", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "M5 EMA 50", crosshairMarkerVisible: false });
+    const zs = chart.addLineSeries({ color: css("--gd-buy", "#5CA8FF"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    const rs = chart.addLineSeries({ color: css("--gd-gold", "#D4A72C"), lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    // the volume profile: bars on the right edge, the value area brighter, the POC brightest
+    const vp = { P: null as Profile | null, on: false };
+    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number }; verticalPixelRatio: number }) => void) => void }) => {
+      const P = vp.P; if (!vp.on || !P) return;
+      tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, verticalPixelRatio: r }) => { const Wd = Z.width * 0.22;
+        for (let b = 0; b < P.v.length; b++) { if (!P.v[b]) continue; const y1 = cs.priceToCoordinate(P.lo + (b + 1) * P.step), y0 = cs.priceToCoordinate(P.lo + b * P.step); if (y1 == null || y0 == null) continue;
+          const len = (P.v[b] / P.mx) * Wd, inV = b >= P.dn && b <= P.up; c.globalAlpha = b === P.p ? 0.6 : inV ? 0.3 : 0.14; c.fillStyle = inV ? "#D4A72C" : "#8A9692"; c.fillRect(Z.width - len, Math.min(y0, y1) * r, len, Math.max(1, Math.abs(y0 - y1) * r - 1)); }
+        c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp };
+    chart.subscribeCrosshairMove((p) => {
+      if (!p.time || !p.point) { setHover(null); return; }
+      const d = p.seriesData.get(cs) as LC.CandlestickData | undefined, pr = cs.coordinateToPrice(p.point.y);
+      if (d) setHover({ t: (Number(p.time) - PKT * 60) * 1000, o: d.open, h: d.high, l: d.low, c: d.close, v: 0, p: pr ?? d.close });
+    });
+    return () => { chart.remove(); api.current = null; };
+  }, []);
+
+  // the tools: a click places the ruler's points or a horizontal line
+  const toolRef = useRef(tool); toolRef.current = tool;
+  useEffect(() => {
+    const A = api.current; if (!A) return;
+    const h = (p: LC.MouseEventParams) => {
+      if (!p.point || !p.time) return; const pr = A.cs.coordinateToPrice(p.point.y); if (pr == null) return; const t = Number(p.time);
+      if (toolRef.current === "hline") { setHl((x) => [...x, Math.round(pr * 100) / 100]); setTool(""); }
+      else if (toolRef.current === "ruler") setRuler((r) => (!r || r.b ? { a: { t, p: pr }, b: null } : { a: r.a, b: { t, p: pr } }));
+    };
+    A.chart.subscribeClick(h); return () => A.chart.unsubscribeClick(h);
+  }, []);
+
+  // ---- the data ----
+  const follow = useRef(true);
+  useEffect(() => {
+    const A = api.current; if (!A || !B.length) return;
+    const ts = A.chart.timeScale(), keep = ts.getVisibleLogicalRange(), atEnd = ts.scrollPosition() > -2;
+    A.cs.setData(B.map((b) => ({ time: T(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
+    A.vs.setData(L.vol ? B.map((b) => ({ time: T(b.m), value: b.v, color: b.c >= b.o ? "rgba(76,203,139,0.35)" : "rgba(255,107,107,0.35)" })) : []);
+    A.ds.setData(L.duka && duka.size ? B.map((b) => { let s = 0; for (let m = b.m; m < b.m + tf; m++) s += duka.get(m) ?? 0; return { time: T(b.m), value: s }; }) : []);
+    A.chart.priceScale("v").applyOptions({ scaleMargins: { top: L.duka && duka.size ? 0.76 : 0.84, bottom: L.duka && duka.size ? 0.08 : 0 } });
+    A.es.setData(L.ema ? B.map((b) => ({ time: T(b.m), value: E5.get(b.last) ?? b.c })) : []);
+    A.as.setData(L.asia ? B.map((b) => { const hm = ((b.m + PKT) % 1440 + 1440) % 1440; return { time: T(b.m), value: hm >= 300 && hm < 540 ? 1 : 0 }; }) : []);
+    A.zs.setData(ZZ.map(([i, v]) => ({ time: T(B[i].m), value: v })));
+    A.vp.P = VP; A.vp.on = L.vp;
+    if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange(keep); else if (follow.current) ts.scrollToRealTime();
+  }, [B, E5, L, duka, tf, ZZ, VP]);
+
+  // the price lines: open trades, the day's open, the profiles, the lines placed by hand
+  useEffect(() => {
+    const A = api.current; if (!A) return;
+    for (const l of A.lines) A.cs.removePriceLine(l); A.lines = [];
+    const add = (price: number, color: string, style: LC.LineStyle, title: string, label = true, w: LC.LineWidth = 1) => A.lines.push(A.cs.createPriceLine({ price, color, lineWidth: w, lineStyle: style, axisLabelVisible: label, title }));
+    const G = "#4CCB8B", R = "#FF6B6B";
+    if (L.lines) for (const r of rows) { const c = (r.pl ?? 0) >= 0 ? G : R, on = !sel || sel === r.key, tag = `${SHORT[r.play]} ${tfName(r.tf)}`;
+      if (!on) continue;
+      add(r.e, c, LC.LineStyle.Solid, `${tag} entry`, sel === r.key);
+      if (r.stop != null) add(r.stop, c, LC.LineStyle.Dashed, r.m5Stop != null ? "M5-close stop" : "stop", sel === r.key);
+      if (r.emg != null) add(r.emg, c, LC.LineStyle.SparseDotted, "emergency", sel === r.key);
+      if (r.t1 != null && !r.hit) add(r.t1, c, LC.LineStyle.LargeDashed, "first target", sel === r.key); }
+    if (L.open && dayOpen) add(dayOpen.o, "#8A9692", LC.LineStyle.Dotted, "day open 18:05 NY");
+    if (L.vp && VP) { add(VP.poc, "#D4A72C", LC.LineStyle.Solid, "POC"); add(VP.vah, "#8A9692", LC.LineStyle.Dashed, "VAH"); add(VP.val, "#8A9692", LC.LineStyle.Dashed, "VAL"); }
+    if (L.vpPrev && VPp) { add(VPp.poc, "#D4A72C", LC.LineStyle.Dotted, "prev POC"); add(VPp.vah, "#8A9692", LC.LineStyle.Dotted, "prev VAH"); add(VPp.val, "#8A9692", LC.LineStyle.Dotted, "prev VAL"); }
+    for (const p of hl) add(p, "#5CA8FF", LC.LineStyle.Solid, "line", true, 1);
+  }, [rows, sel, L, dayOpen, VP, VPp, hl]);
+
+  // the marks: entries in the side colour, closed trades green / red at their exit, switch-released and skipped trades named
+  useEffect(() => {
+    const A = api.current; if (!A) return;
+    if (!L.marks) { A.cs.setMarkers([]); return; }
+    const bt = (ms: number) => T(Math.floor(ms / 60000 / tf) * tf), first = B.length ? B[0].m * 60000 : Infinity;
+    const out: LC.SeriesMarker<LC.Time>[] = [];
+    for (const k of marks) {
+      if (k.t0 >= first) out.push({ time: bt(k.t0), position: k.dir === 1 ? "belowBar" : "aboveBar", shape: k.dir === 1 ? "arrowUp" : "arrowDown", color: k.dir === 1 ? "#5CA8FF" : "#FF9A5C", text: k.sw?.length ? k.sw.map(short).join(", ") : "" });
+      if (!k.open && k.x != null && k.x >= first) out.push({ time: bt(k.x), position: k.dir === 1 ? "aboveBar" : "belowBar", shape: "circle", color: k.v == null ? "#8A9692" : k.v > 0 ? "#4CCB8B" : k.v < 0 ? "#FF6B6B" : "#8A9692", text: k.v == null ? "" : money(k.v) });
+    }
+    for (const s of skipped) if (s.t0 >= first) out.push({ time: bt(s.t0), position: s.dir === 1 ? "belowBar" : "aboveBar", shape: "square", color: "#8A9692", text: `skip ${short(s.text)}` });
+    // the same mark on the same candle once, with a count, so the names do not pile up
+    const one = new Map<string, LC.SeriesMarker<LC.Time> & { n: number }>();
+    for (const m of out) { const k = `${m.time}|${m.position}|${m.shape}|${m.color}|${m.text}`, o = one.get(k); if (o) o.n++; else one.set(k, { ...m, n: 1 }); }
+    const merged = [...one.values()].map(({ n, ...m }) => (n > 1 ? { ...m, text: m.text ? `${m.text} ×${n}` : `×${n}` } : m));
+    merged.sort((a, b) => Number(a.time) - Number(b.time));
+    A.cs.setMarkers(merged);
+  }, [marks, skipped, L.marks, tf, B]);
+
+  // the ruler as a dashed line between its two points
+  useEffect(() => { const A = api.current; if (!A) return; if (!ruler?.b) { A.rs.setData([]); return; }
+    const [p, q] = ruler.a.t <= ruler.b.t ? [ruler.a, ruler.b] : [ruler.b, ruler.a]; A.rs.setData(p.t === q.t ? [] : [{ time: p.t as LC.UTCTimestamp, value: p.p }, { time: q.t as LC.UTCTimestamp, value: q.p }]); }, [ruler]);
+
+  // ---- alerts at each new 1-minute close ----
+  const M = useRef(newMemory());
+  useEffect(() => {
+    if (!candles.length) return;
+    const now = Date.now(), gap = Math.floor(now / 60000) - lastM;
+    const S: Snap = { now, px: bk.px, pxMin: lastM,
+      open: rows.map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: r.hit, stop: r.stop, emg: r.emg, m5Stop: r.m5Stop })),
+      closed: closed.map((t) => ({ key: t.r.tk ?? t.r.key, label: label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot }), v: t.v })),
+      whole: whole.map((x) => ({ t: x.t, v: x.whole })), m5Close,
+      feedGap: gap > 3 && marketOpen(now) && marketOpen((lastM + 1) * 60000) ? { from: lastM + 1, to: Math.floor(now / 60000) } : null, demo: null };
+    const got = check(S, M.current, aset);
+    if (!got.length) return;
+    setLog(addLog(got.map((a) => ({ t: now, k: a.k, text: a.text }))));
+    setToast((x) => [...got.map((a) => a.text), ...x].slice(0, 4));
+    if (aset.sound) beep(got.some((a) => a.tone === "bad") ? "bad" : got.some((a) => a.tone === "good") ? "good" : "info");
+    if (aset.notify) for (const a of got) notify(a.text);
+  }, [candles, rows, closed, whole, m5Close, bk.px, lastM, aset]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!toast.length) return; const id = setTimeout(() => setToast([]), 12000); return () => clearTimeout(id); }, [toast]);
+  const setA = (p: Partial<AlertSet>) => setAset((x) => { const n = { ...x, ...p }; saveSet(n); return n; });
+
+  // ---- fullscreen (the phone turns sideways) ----
+  useEffect(() => { const x = () => { if (!document.fullscreenElement) setFs(false); }; document.addEventListener("fullscreenchange", x); return () => document.removeEventListener("fullscreenchange", x); }, []);
+  const toggleFs = async () => {
+    const on = !fs; setFs(on);
+    try { if (on) { await box.current?.requestFullscreen?.(); await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock?.("landscape").catch(() => {}); }
+      else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* the box fills the window instead */ }
+  };
+  const backNow = () => { follow.current = true; api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
+  useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { follow.current = ts.scrollPosition() > -2; }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
+  const pick = (k: string) => { setSel((s) => (s === k ? null : k)); const r = rows.find((x) => x.key === k), A = api.current; if (!r || !A) return;
+    follow.current = false; const from = T(Math.floor(r.t0 / 60000 / tf) * tf - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
+
+  // ---- the panel ----
+  const total = tiles.closed + (bk.n ? tiles.open : 0), hi = Math.max(high ?? total, total), lotsB = bk.lots.buy, lotsS = bk.lots.sell;
+  const m5Left = 300 - Math.floor((sec / 1000) % 300), cd = `${Math.floor(m5Left / 60)}:${String(m5Left % 60).padStart(2, "0")}`;
+  const rl = ruler?.b ? { usd: ruler.b.p - ruler.a.p, min: Math.round(Math.abs(ruler.b.t - ruler.a.t) / 60) } : null;
+  const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
+  const nowMin = Math.floor(sec / 60000) || lastM;
+
+  return <div ref={box} className={`gd-live ${fs ? "gd-live-fs" : ""}`}>
+    <div className="gd-live-bar">
+      <div className="gd-live-tfs">{TFS.map(([n, m]) => <button key={n} type="button" className={tf === m ? "on" : ""} aria-pressed={tf === m} onClick={() => setTf(m)}>{n}</button>)}</div>
+      <span className="gd-live-cd" title="The next M5 candle closes in">M5 close in <b>{cd}</b></span>
+      <div className="gd-live-tools">
+        <button type="button" className={tool === "ruler" ? "on" : ""} onClick={() => { setTool(tool === "ruler" ? "" : "ruler"); setRuler(null); }} title="$ ruler: click two points on the chart">📏 Ruler</button>
+        <button type="button" className={tool === "hline" ? "on" : ""} onClick={() => setTool(tool === "hline" ? "" : "hline")} title="Click on the chart to place a horizontal line">― Line</button>
+        {hl.length > 0 && <button type="button" onClick={() => setHl([])} title="Remove the lines placed by hand">Clear lines ({hl.length})</button>}
+        <button type="button" onClick={backNow} title="Back to the newest candle, price scale on automatic">⇥ Now</button>
+        <button type="button" className={showA ? "on" : ""} onClick={() => setShowA(!showA)}>🔔 Alerts</button>
+        <button type="button" onClick={toggleFs}>{fs ? "✕ Close" : "⛶ Full screen"}</button>
+      </div>
+    </div>
+    <div className="gd-live-layers">{LAYERS.map(([k, n]) => <label key={k}><input type="checkbox" checked={L[k]} onChange={(e) => setL({ ...L, [k]: e.target.checked })} />{n}</label>)}
+      {L.zz && <label>swing $ <input type="number" min={0.5} step={0.5} value={zzDev === "" ? dev : zzDev} onChange={(e) => setZzDev(e.target.value === "" ? "" : Number(e.target.value))} style={{ width: 64 }} />{zzDev !== "" && <button type="button" onClick={() => setZzDev("")}>auto</button>}</label>}
+      {L.duka && !duka.size && <small className="gd-sub">no Dukascopy ticks for these days yet</small>}</div>
+    {showA && <div className="gd-live-alerts">
+      <div className="gd-live-aset">{ALERTS.map(([k, n]) => <label key={k} className={k === "demo" ? "gd-dim" : ""}><input type="checkbox" checked={aset[k]} onChange={(e) => setA({ [k]: e.target.checked } as Partial<AlertSet>)} />{n}{k === "demo" ? " (from the demo accounts' start; the EA is on hold)" : ""}</label>)}</div>
+      <div className="gd-live-aset"><label><input type="checkbox" checked={aset.sound} onChange={(e) => { setA({ sound: e.target.checked }); if (e.target.checked) beep("info"); }} />Sound</label>
+        <label><input type="checkbox" checked={aset.notify} onChange={async (e) => { const on = e.target.checked; if (on && typeof Notification !== "undefined" && Notification.permission !== "granted") await Notification.requestPermission().catch(() => "denied"); setA({ notify: on && typeof Notification !== "undefined" && Notification.permission === "granted" }); }} />Phone / desktop notification</label>
+        <button type="button" onClick={() => setShowLog(!showLog)}>Log ({log.length})</button>
+        <small className="gd-sub">Kept in this browser; the page must stay open (in a tab) for the alerts.</small></div>
+      {showLog && <div className="gd-live-log">
+        <div className="gd-live-aset"><button type="button" onClick={() => csvDownload("alert-log", ["time_utc", "time_pkt", "alert", "text"], log.map((x) => [new Date(x.t).toISOString().slice(0, 19).replace("T", " "), `${new Date(x.t + PKT * 60000).toISOString().slice(0, 10)} ${hmP(x.t)}`, ALERTS.find((a) => a[0] === x.k)?.[1] ?? x.k, x.text]))}>Download CSV</button>
+          <button type="button" onClick={() => { if (window.confirm("Clear the alert log of this browser?")) { clearLog(); setLog([]); } }}>Clear</button></div>
+        {log.length ? <ul>{[...log].reverse().slice(0, 200).map((x, i) => <li key={i}><b>{new Date(x.t + PKT * 60000).toISOString().slice(5, 10)} {hmP(x.t)}</b> {x.text}</li>)}</ul> : <p className="gd-sub">No alert yet.</p>}
+      </div>}
+    </div>}
+    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{bk.px != null ? <> ({sg0((hover.p - bk.px) * 100)} a lot from now)</> : null}</>
+      : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
+      : tool === "hline" ? "Click on the chart to place the line" : bk.px != null ? <>Now {bk.px.toFixed(2)} · last close {hmP(lastM * 60000)} PKT</> : "·"}</p>
+    {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
+    <div ref={el} className="gd-live-chart" />
+
+    <div className="gd-live-panel">
+      <div><span>Open now</span><b className={tone(Math.round(bk.n ? tiles.open : 0))}>{money(bk.n ? tiles.open : 0)}</b></div>
+      <div><span>Closed today</span><b className={tone(Math.round(tiles.closed))}>{money(tiles.closed)}</b></div>
+      <div><span>Today&apos;s total</span><b className={tone(Math.round(total))}>{money(total)}</b><small>high so far {money(hi)}</small></div>
+      <div><span>Fall from the high</span><b className={tone(Math.round(total - hi))}>{money(total - hi)}</b></div>
+      <div><span>Lots buy / sell / net</span><b>{lots(lotsB)} / {lots(lotsS)} / {lots(lotsB - lotsS)}</b></div>
+      <div><span>At the stops</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.stops : 0)))}>{money(tiles.closed + (bk.n ? tiles.stops : 0))}</b><small>emergency stop for second-close trades</small></div>
+      <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
+    </div>
+
+    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th>Tide</th><th>Exit</th><th>Open P/L</th><th>Min</th><th>To stop</th><th>To target</th><th>Status</th></tr></thead>
+      <tbody>{sorted.length ? sorted.map((r) => { const px = bk.px, toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
+        return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
+          <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
+          <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
+          <td className={r.pl == null ? "" : tone(Math.round(r.pl))}><b>{r.pl == null ? "—" : money(r.pl)}</b></td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
+          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
+        : <tr><td colSpan={11} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
+    {fs && under}
+  </div>;
+}
+export type { Bar };

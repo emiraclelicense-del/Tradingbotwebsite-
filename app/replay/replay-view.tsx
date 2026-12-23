@@ -6,10 +6,22 @@
 import { useEffect, useRef, useState } from "react";
 import * as LC from "lightweight-charts";
 import { MARKUP } from "./markup";
+import { supabase } from "../supabase";
 import { startReplay } from "./replay-app";
 import "./replay.css";
 
 type Days = [string, number, number, number, number, number, number, number][];
+// Kaiser 22 Dec item 11: the Dukascopy ticks per minute of a week (tick_summary XAUUSD_DUKA, public read): [UTC minute, ticks]
+async function ticksOf(w: string): Promise<[number, number][]> {
+  const a = `${w}T00:00:00Z`, b = new Date(Date.parse(a) + 7 * 86400000).toISOString(), out: [number, number][] = [];
+  for (let k = 0; k < 12; k++) {
+    const { data, error } = await supabase.from("tick_summary").select("m,ticks").eq("symbol", "XAUUSD_DUKA").gte("m", a).lt("m", b).order("m").range(k * 1000, k * 1000 + 999);
+    if (error || !data) break;
+    for (const x of data as { m: string; ticks: number | null }[]) if (x.ticks != null) out.push([Math.floor(Date.parse(x.m) / 60000), Number(x.ticks)]);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
 const getJson = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); };
 
 // Kaiser 22 Dec item 8: the replay with one switch turned the other way (the Golden Grid with / without it)
@@ -41,6 +53,7 @@ export default function ReplayView() {
           LC, days: j.days,
           candles: (w: string) => getJson(`/api/replay?part=candles&week=${w}`).then((x) => x.candles),
           trades: (w: string) => getJson(`/api/replay?part=trades&week=${w}${q}`).then((x) => x.trades),
+          ticks: ticksOf,
         });
       } catch (e) { if (alive) setMsg(`The replay did not load: ${String(e instanceof Error ? e.message : e)}. Reload the page.`); }
     })();

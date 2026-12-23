@@ -14,7 +14,7 @@ import { tradingDayOf, tradingDayStart } from "../trading-day";
 // at the first target a half-filled green circle; the open trades' entry, stop and first target lines dashed
 const MARK_BUY = "var(--gd-buy)", MARK_SELL = "var(--gd-sell)", X_POS = "var(--gd-pos)", X_NEG = "var(--gd-neg)", X_ZERO = "#8A9692";
 
-export type Candle = { m: number; o: number; h: number; l: number; c: number };   // m = UTC minute (ms / 60000)
+export type Candle = { m: number; o: number; h: number; l: number; c: number; v?: number };   // m = UTC minute (ms / 60000)
 export type Mark = { id: string; play: number; tf: string; dir: number; t0: number; e: number; open: boolean; won: boolean | null; stop: number | null; t1: number | null; lot: number; v: number | null; tier?: string;
   x?: number | null; xpx?: number | null; half?: { t: number; px: number } | null; before?: boolean; sw?: string[] };   // sw = the switches that changed it; x / xpx = the exit time and price; half = the part closed at the first target; before = entered before today
 const TFS: [string, number][] = [["M1", 1], ["M3", 3], ["M5", 5], ["M15", 15], ["H1", 60], ["H4", 240]];

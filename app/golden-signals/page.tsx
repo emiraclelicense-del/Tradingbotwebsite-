@@ -7,8 +7,10 @@ import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
-import { signalsReport, CHECK_FROM, CHECK_TO } from "./report";
-import { dayOf, figures, LISTS, M15_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
+import { signalsReport, ALL_FILTERS as SIG_SW, CHECK_FROM, CHECK_TO } from "./report";
+import SwitchCards from "../switch-cards/cards";
+import { isOn } from "../dashboard/switch-fams";
+import { dayOf, figures, LISTS, M15_DEFAULT, TIER_LOTS_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
 
 // Golden Signals (Kaiser's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
 // nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
@@ -38,6 +40,7 @@ export default function GoldenSignalsPage() {
   const [test, setTest] = useState<TestName>("Reclaim M5-M6");   // Kaiser 15 Dec: the tagged test shown below
   // Kaiser 23 Dec "Signals M15 filter": on for the Wide-tier signals; the Reclaim New York and Break M5 tests on paper unless ticked
   const [m15, setM15] = useState<M15Set>(M15_DEFAULT);
+  const [swcOpen, setSwcOpen] = useState(false), [swc, setSwc] = useState<Record<string, boolean>>({});   // Kaiser 23 Dec note 6
 
   useEffect(() => { document.body.dataset.theme = "dark"; }, []);
   useEffect(() => {
@@ -223,6 +226,12 @@ export default function GoldenSignalsPage() {
           <tbody>{tl.map((t) => { const q = t.m15!, ch = q.withF.total - q.without.total; return <tr key={t.name}><td><b>{t.name}</b><span className="entry-sub">{t.lot} lot</span></td><td>{q.on ? "on" : <i>paper</i>}</td><td>{q.held.length}</td>
             <td className={cls(q.withF.total)}>{usd(q.withF.total)}</td><td className={cls(q.without.total)}>{usd(q.without.total)}</td><td className={cls(ch)}>{usd(ch)}</td></tr>; })}</tbody></table></div>
       </section>; })()}
+
+    {/* Kaiser 23 Dec note 6: the switch cards of Golden Signals (a what-if only: the lists keep their fixed set) */}
+    <details className="table-card gs-swc" onToggle={(e) => setSwcOpen(e.currentTarget.open)}><summary><b>Golden Signals switches</b> · what each switch would do to Top, Core and Wide at the tier lot (Top {TIER_LOTS_DEFAULT.top} / Core {TIER_LOTS_DEFAULT.core} / Wide {TIER_LOTS_DEFAULT.wide}) · click to open</summary>
+      <SwitchCards p="signals" data={data} loading={loading} on={swcOpen} from={fromMs} to={Number.isFinite(toMs) ? toMs : Infinity} label={PERIODS.find(([v]) => v === mode)?.[1] ?? ""} chg={swc}
+        onSw={(k, v) => setSwc((o) => { const n = { ...o }; if (v === isOn(SIG_SW, k)) delete n[k]; else n[k] = v; return n; })} onReset={() => setSwc({})} />
+    </details>
 
     {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW</p><h2>What the community receives</h2><p className="entry-sub">Core signals 09:00–17:59 PKT · label at the signal: Top · Confirmed (a live double), Top (M20 or above), Core · no daily cap</p></div><span>{rep.community.length} signals</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>Lot</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>A week</th><th>A day</th></tr></thead>

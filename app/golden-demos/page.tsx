@@ -9,6 +9,10 @@ import { supabase } from "../supabase";
 import { NYL_KS, SC_SCOPES, SWITCH_LIVE, GRID_SW, ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { ScScope, DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
 import { watchTvSync } from "./tvwatch";
+import { useFlips } from "../switch-cards/use-flips";
+import { FigLine } from "../switch-cards/cards";
+import type { Fig } from "../switch-cards/compute";
+import { isOn } from "../dashboard/switch-fams";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
@@ -16,7 +20,6 @@ const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run i
 // Kaiser switches under "Rules and switches": the Golden Map with each switch on / off
 const SW_KEYS = ["v1", "sw", "zl", "c1", "s1", "s2", "s3", "s4", "s5a", "s5b", "s6a", "s6c", "s6b", "t4r", "v1s", "n1", "q1", "dtp", "gbl", "bba", "nyr", "a1s", "b24", "d2", "qa", "qa4", "qb", "qc", "qd", "qe", "sc", "sc15", "scF", "bt", "btL", "rt", "wsw", "na11", "nyl", "rtc", "md", "gm"] as const;
 type SwKey = (typeof SW_KEYS)[number];
-type WhatIf = { map: number; n: number; dd: number };
 const whenUtc = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} ${new Date(ms).toISOString().slice(11, 16)}` : "—");
 
 // "2026-12-17 06:50:12" (UTC) from an ISO time
@@ -77,7 +80,6 @@ export default function GoldenDemosPage() {
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
-  const [flip, setFlip] = useState<{ key: string; v: Partial<Record<SwKey, WhatIf>> }>({ key: "", v: {} });
   const [zl, setZl] = useState(true);                          // Kaiser DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
   const [v1, setV1] = useState(true);                          // Kaiser 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);
@@ -135,23 +137,13 @@ export default function GoldenDemosPage() {
   // Kaiser 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
   const geq = useMemo(() => (demo || loading ? null : gridEquity(g.shown, g.lotOf, data.four)), [g, data.four, demo, loading]);
   const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS]);
-  useEffect(() => {
-    if (!swOpen || loading || demo) return;
-    let alive = true;
-    const base = { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS };
-    (async () => {
-      const out: Partial<Record<SwKey, WhatIf>> = {};
-      for (const k of SW_KEYS) {
-        await new Promise((r) => setTimeout(r, 30));
-        if (!alive) return;
-        const g2 = computeGolden(data, { ...base, [k]: !base[k] });
-        out[k] = { map: g2.stMap.mapLotCost, n: g2.stMap.n, dd: g2.stDD.dd.usd };
-        if (alive) setFlip({ key: fKey, v: { ...out } });
-      }
-    })();
-    return () => { alive = false; };
+  // Kaiser 23 Dec note 6: each switch the other way, worked out in a worker (the page stays usable; kept when the newest rows come
+  // in, so the cards fill on a phone too); the period is a cut of one run with every day
+  const swKey = JSON.stringify(JSON.parse(fKey).slice(1));
+  const swF = useMemo(() => ({ tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [swOpen, fKey, loading, demo]);
+    [swKey]);
+  const F = useFlips("grid", data, loading || demo, swF, SW_KEYS as unknown as string[], g.from, g.to, swOpen && !demo);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   // Kaiser 17 Dec item 8: worst drawdown / worst day / losing days / profit ÷ drawdown (Golden Map after cost, lots used)
   const ddTime = (iso: string) => (iso ? `${iso.slice(8, 10)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(iso.slice(5, 7)) - 1]} ${iso.slice(11, 16)}` : "");
@@ -440,15 +432,17 @@ export default function GoldenDemosPage() {
     { key: "a1s", lg: "Rebound 3-zone target", on: a1s, set: setA1s, li: 17, tip: "Kaiser 18 Dec v2 (A1s): a Golden Rebound with H4 ADX 14 of 20 or more at the entry; of the Rebounds on the same side entered in the same 5 minutes only the highest chart: target = entry + 3 x the stop distance, the stop stays, else closed at the 4-hour mark (1-minute candles from the minute after the entry; exit label Rebound 3-zone target)", off: "Off (Golden Map)", offTip: "off: the Golden Map exit (still shown below as paper)" },
    ]],
   ];
-  const whatIf = (k: SwKey, on: boolean) => {
+  const whatIf = (k: SwKey, on: boolean, offLab = "Off") => {
     if (demo) return null;
-    const cur: WhatIf = { map: stMap.mapLotCost, n: stMap.n, dd: stDD.dd.usd }, other = flip.key === fKey ? flip.v[k] : undefined;
-    const line = (lab: string, w: WhatIf | undefined, now: boolean) => <span className={now ? "gm-now" : ""}>{lab}: {w ? <><b className={cls(w.map)}>{usd0(w.map)}</b> · {w.n.toLocaleString("en-US")} trades · drawdown {usd0(w.dd)}</> : swOpen ? "working out…" : "—"}</span>;
-    const onV = on ? cur : other, offV = on ? other : cur;
-    return <small className="gm-whatif" title="Golden Map, lot used, after cost, with this switch on / off; every other switch and filter as chosen now">
-      {line("On", onV, on)}{line("Off", offV, !on)}
-      {onV && offV && <span>Switch on makes <b className={cls(onV.map - offV.map)}>{onV.map - offV.map >= 0 ? "+" : ""}{usd0(onV.map - offV.map)}</b></span>}</small>;
+    const r = F.res[k], mk = r ? r.on.total - r.off.total : 0;
+    const line = (lab: string, f: Fig | undefined, now: boolean) => <span className={now ? "gm-now" : ""}>{lab}: {f ? <FigLine f={f} p="grid" /> : swOpen ? "working out…" : "—"}</span>;
+    return <small className="gm-whatif" title="Golden Map, lot used, after cost, with this switch on / off; every other switch and filter as chosen now; drawdown = closed trades only, in the order they closed">
+      {line("On", r?.on, on)}{line(offLab, r?.off, !on)}
+      {r && <span>Switch on makes <b className={cls(mk)}>{Math.abs(mk) < 0.5 ? "$0" : `${mk >= 0 ? "+" : "−"}${usd0(Math.abs(mk))}`}</b>{!r.on.n && !r.off.n ? " · no trade" : ""}</span>}</small>;
   };
+  // Kaiser 23 Dec note 6: the switches changed from the Golden Grid's own settings (a what-if), with a Reset
+  const swList = SW_FAMILIES.flatMap(([, , l]) => l), wiN = swList.filter((d) => d.on !== isOn(GRID_SW, d.key)).length;
+  const wiBadge = wiN > 0 ? <span className="swc-whatif" onClick={(e) => e.stopPropagation()}>What-if: {wiN} {wiN === 1 ? "switch" : "switches"} changed <button type="button" onClick={(e) => { e.preventDefault(); for (const d of swList) d.set(isOn(GRID_SW, d.key)); }}>Reset</button></span> : null;
   // Kaiser 22 Dec: which new switch changed this row (or would, on paper), 1 lot before cost
   const sgn2 = (v: number) => `${v >= 0 ? "+" : "-"}$${Math.abs(v).toFixed(2)}`;
   const chg22 = (r: (typeof all)[number]) => [
@@ -567,7 +561,7 @@ export default function GoldenDemosPage() {
     {!demo && <PlanBox g={g} data={data} loading={loading} />}
     {!demo && <GridAccount rows={g.shown} lotOf={g.lotOf} four={data.four} period={g.dayLabel} loading={loading} />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
-      <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
+      <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost{wiBadge}</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd0(stMap.mapLotCost) : "—"}</strong>
       <span className="tv-hero-sub">1 lot after cost <b className={cls(stMap.mapCost)}>{stMap.n ? usd0(stMap.mapCost) : "—"}</b></span>
       {/* Kaiser 23 Dec (163 trades): the trades the 1-minute replay could not reproduce, next to the total (kept on their old exit) */}
@@ -682,7 +676,8 @@ export default function GoldenDemosPage() {
         <button type="button" className={demo ? "active" : ""} aria-pressed={demo} onClick={() => setDemo(true)}>Demo account (EA)</button>
       </div></fieldset>
       {/* the rule switches folded by default (they keep their settings); the summary says how many are on */}
-      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {SW_FAMILIES.flatMap(([, , l]) => l).filter((d) => d.on).length} of {SW_FAMILIES.flatMap(([, , l]) => l).length} on · click to change</summary>
+      <details className="gm-switches" onToggle={(e) => setSwOpen(e.currentTarget.open)}><summary>Rules and switches · {SW_FAMILIES.flatMap(([, , l]) => l).filter((d) => d.on).length} of {SW_FAMILIES.flatMap(([, , l]) => l).length} on · click to change{wiBadge}</summary>
+        {!demo && <p className="gm-plan-what">Golden Map after the $17 cost, at the lot used · drawdown = closed trades only, in the order they closed · period: {dayLabel}{F.at ? <> · worked out {new Date(F.at).toISOString().slice(11, 16)} UTC{F.old ? " (last visit, new figures coming)" : ""}</> : null}{F.total && F.done < F.total ? <> · {F.done} of {F.total} switches worked out…</> : null}{F.err ? <> · <span className="negative">could not be worked out in this browser: {F.err.split("\n")[0]}</span></> : null}</p>}
         {SW_FAMILIES.map(([fam, what, list]) => <section key={fam} className="gm-sw-family"><h3 className="gm-title">{fam} <small>· {what} · {list.filter((d) => d.on).length} of {list.length} on</small></h3>
         <div className="gm-switch-grid">
         {list.map((d) => <fieldset key={d.key} className="time-filter"><legend>{d.lg}{SWITCH_LIVE[d.key] ? <small className="entry-sub" title="the trial counts from this time; rows of that trading day that fired before it are paper for this switch"> on trial since {whenUtc(Date.parse(SWITCH_LIVE[d.key]))} UTC · {whenUtc(Date.parse(SWITCH_LIVE[d.key]) + PKT).slice(-5)} PKT</small> : null}</legend><div className="time-filter-buttons">
@@ -714,7 +709,7 @@ export default function GoldenDemosPage() {
           </details>}
           {(d.key === "sc" || d.key === "bt" || d.key === "rt") && !demo && fourTable.nr[d.key] > 0 && <small className="gm-swline" title="the 1-minute replay of these trades did not give today's Golden Map result (within $1, or the same exit minute, one either way), so the rule leaves them as they are; each row says why">{fourTable.nr[d.key].toLocaleString("en-US")} {fourTable.nr[d.key] === 1 ? "trade" : "trades"} not replayed (kept as they are)</small>}
           {d.key === "dtp" && <label className="gm-dtn">H1 candles for the structure <input type="number" min={2} max={48} value={dtN} onChange={(e) => { const v = Math.round(Number(e.target.value)); if (v >= 2 && v <= 48) setDtN(v); }} /></label>}
-          {d.li != null && swLine(d.li)}{whatIf(d.key, d.on)}
+          {d.li != null && swLine(d.li)}{whatIf(d.key, d.on, d.off === "Paper" ? "Paper" : "Off")}
           {d.key === "dtp" && !demo && fourTable.dtPaper.filter((x) => !x.live).map((x) => <small key={`${x.N}${x.mode}`} className="gm-swline"><i>paper · </i>{x.N} candles, {x.mode === "clear" ? "until clear" : "4 hours"}: {x.n.toLocaleString("en-US")} {x.n === 1 ? "trade" : "trades"} held back, would have made <b className={x.usd >= 0 ? "positive" : "negative"}>{x.usd >= 0 ? "+" : "-"}{usd0(Math.abs(x.usd))}</b> (worst drawdown {x.dd < 0 ? usd0(x.dd) : "none"}, worst day {x.worstDay ? `${usd0(x.worstDay.usd)} ${dayName(x.worstDay.day)}` : "none"}, {x.losingDays} losing {x.losingDays === 1 ? "day" : "days"})</small>)}
           {d.key === "a1s" && !demo && <small className="gm-swline" title="A1b, data only (not traded): every Rebound chart with H4 ADX 20 or more, target 3.5 x the stop distance, stop to entry + $0.20 once price moved 2 x the distance, closed after 2 hours; against the Golden Map shown now, lot used, after cost"><i>paper · </i>A1b: {fourTable.a1bPaper.n.toLocaleString("en-US")} Rebounds, would make <b className={fourTable.a1bPaper.usd >= 0 ? "positive" : "negative"}>{fourTable.a1bPaper.usd >= 0 ? "+" : "-"}{usd0(Math.abs(fourTable.a1bPaper.usd))}</b> (worst drawdown {fourTable.a1bPaper.dd < 0 ? usd0(fourTable.a1bPaper.dd) : "none"}, worst day {fourTable.a1bPaper.worstDay ? `${usd0(fourTable.a1bPaper.worstDay.usd)} ${dayName(fourTable.a1bPaper.worstDay.day)}` : "none"}, {fourTable.a1bPaper.losingDays} losing {fourTable.a1bPaper.losingDays === 1 ? "day" : "days"})</small>}
         </fieldset>)}

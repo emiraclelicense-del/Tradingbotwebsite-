@@ -358,3 +358,28 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 @media (max-width:600px){.gm-hv .gm-summary .gm-grid.gm-4{grid-template-columns:1fr}.gm-hv .gm-acct .table-title{flex-direction:column;align-items:flex-start;gap:4px}.gm-acct-body{padding:0 10px 12px}}
 
 .site-nav{align-items:center}.site-nav-mark{display:flex;align-items:center;justify-content:center;padding:4px 8px;flex-shrink:0}.site-nav-mark img{height:24px;width:auto;display:block}
+/* Kaiser 23 Dec note 6: switch cards (Golden Dashboard, Golden Harvest, Golden Signals) */
+.swc{--swc-b:var(--gd-border,#253238);--swc-m:var(--gd-muted,#9caaa6);--swc-pos:var(--gd-pos,#2ec4a0);--swc-neg:var(--gd-neg,#ef6b6b);--swc-c2:var(--gd-card2,rgba(255,255,255,.03));margin:10px 0}
+.swc-head h3{margin:0 0 4px;font-size:16px}
+.swc-sub{margin:2px 0;font-size:12px;color:var(--swc-m);line-height:1.4}
+.swc-total{margin:6px 0 2px;font-size:13px;line-height:1.5}
+.swc-whatif{display:inline-flex;align-items:center;gap:8px;margin:2px 8px;padding:2px 10px;border-radius:999px;background:#f0b42933;color:#f0b429;font-weight:700;font-size:12.5px}
+.swc-whatif button{min-height:28px;padding:0 10px;border-radius:8px;border:1px solid #f0b429;background:transparent;color:#f0b429;font-weight:700;cursor:pointer}
+.swc-whatif-tag{color:#f0b429;font-weight:700}
+.swc-fam{margin:14px 0 6px;font-size:14px}.swc-fam small{font-weight:400;color:var(--swc-m);font-size:12px}
+.swc-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media (min-width:640px){.swc-grid{grid-template-columns:1fr 1fr}}
+.swc-card{border:1px solid var(--swc-b);border-radius:10px;background:var(--swc-c2);padding:9px 12px;min-width:0}
+.swc-card.swc-chg{border-color:#f0b429}
+.swc-card-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:13px}
+.swc-btns{display:inline-flex;gap:4px}
+.swc-btns button{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--swc-b);background:transparent;color:inherit;font-size:12px;cursor:pointer}
+.swc-btns button.active{background:color-mix(in srgb,var(--swc-pos) 18%,transparent);border-color:var(--swc-pos);font-weight:700}
+.swc-btns button:disabled{opacity:.5;cursor:default}
+.swc-line{margin:5px 0 0;font-size:12px;line-height:1.4;color:var(--swc-m)}
+.swc-line.swc-now{color:inherit}
+.swc-k{display:inline-block;min-width:38px;font-weight:700}
+.swc-makes{color:inherit;font-size:12.5px}
+.swc-muted{color:var(--swc-m)}
+.swc-pos{color:var(--swc-pos)}.swc-neg{color:var(--swc-neg)}
+.gs-swc>summary{cursor:pointer;font-size:13.5px;padding:4px 0;color:#c4d0cc}

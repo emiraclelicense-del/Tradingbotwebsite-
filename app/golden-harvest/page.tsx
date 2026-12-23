@@ -11,7 +11,9 @@ import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } fro
 import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
 import { planSources } from "../golden-signals/report";
-import { HV_ACCT as ACCT, HV_CHANGES, HV_FAMILIES as FAMILIES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
+import SwitchCards from "../switch-cards/cards";
+import { isOn } from "../dashboard/switch-fams";
+import { HV_ACCT as ACCT, HV_CHANGES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -62,6 +64,8 @@ export default function GoldenHarvestPage() {
       out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd, n: h.st.n } : null; setWo({ key: woKey, base, v: { ...out } }); } })();
   };
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
+  // the switches turned the other way from the Harvest board (a what-if on this page)
+  const chg = useMemo(() => Object.fromEntries(Object.entries(sw as Record<string, boolean>).filter(([k, v]) => v !== isOn(SW, k))), [sw]);
 
   return <main className="dark-theme gm-page gm-hv">
     <SiteNav />
@@ -75,10 +79,9 @@ export default function GoldenHarvestPage() {
     </fieldset>
     <details className="gm-switches" open={swOpen} onToggle={(e) => setSwOpen((e.target as HTMLDetailsElement).open)}><summary>Harvest switches · {onN} of {Object.keys(SW).length} on{isDef ? " (Harvest default)" : ""} · click to change</summary>
       <p className="gm-plan-what gm-hv-note">These act on Harvest&apos;s Golden Grid trades only (signals and tests follow the Golden Signals lists, switches off). The lot switches change the Golden Grid trades&apos; base lot 0.05. {!isDef && <button type="button" className="gm-link" onClick={() => setSw(SW)}>Back to the Harvest default</button>}</p>
-      {FAMILIES.map(([fam, what, list]) => <section key={fam} className="gm-sw-family"><h3 className="gm-title">{fam} <small>· {what} · {list.filter(([k]) => sw[k]).length} of {list.length} on</small></h3>
-        <div className="gm-switch-grid">{list.map(([k, lg]) => <fieldset key={k} className="time-filter"><legend>{lg}{sw[k] !== SW[k] ? " · changed" : ""}</legend><div className="time-filter-buttons">
-          <button type="button" className={sw[k] ? "active" : ""} aria-pressed={sw[k]} onClick={() => setSw({ ...sw, [k]: true })}>{sw[k] ? "✓ " : ""}On</button>
-          <button type="button" className={!sw[k] ? "active" : ""} aria-pressed={!sw[k]} onClick={() => setSw({ ...sw, [k]: false })}>{!sw[k] ? "✓ " : ""}Off</button></div></fieldset>)}</div></section>)}
+      {/* Kaiser 23 Dec note 6: the switches as cards with the Harvest account with each one on and off (the board's own switches) */}
+      <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
+        onSw={(k, v) => setSw({ ...sw, [k]: v } as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
 
     <section className="tv-hero" aria-label="Golden Harvest at its lot plan, after cost">

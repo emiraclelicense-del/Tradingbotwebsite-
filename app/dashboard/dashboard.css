@@ -319,6 +319,8 @@ body[data-theme="light"]:has(.gd){background:#eef2f1}body:has(.gd[data-gd="dark"
   --gd-band:#E5F4EC;--gd-band-t:#1D6A46;--gd-buy:#1F5FBF;--gd-sell:#E0702B;--gd-comm:#F2F6F5;--gd-halo:#DDF1E6;--gd-lbl:#2C3532}
 body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"]){background:#07090A}
 .gd .gd-pos{color:var(--gd-pos)}.gd .gd-neg{color:var(--gd-neg)}
+/* 23 Dec: a table cell (and its bold value) in green for a profit, red for a loss */
+.gd .gd-table td.gd-pos,.gd .gd-table td.gd-pos b{color:var(--gd-pos)}.gd .gd-table td.gd-neg,.gd .gd-table td.gd-neg b{color:var(--gd-neg)}
 .gd table td,.gd .gd-tile-v,.gd .gd-sv,.gd .gd-f9v,.gd .gd-kv-v,.gd .gd-axis{font-variant-numeric:tabular-nums}
 /* header, chips, buttons (sizes of today.html) */
 .gd-top{border-radius:22px;padding:24px}

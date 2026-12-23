@@ -10,7 +10,7 @@
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as LC from "lightweight-charts";
-import { COST, type OpenBook } from "../golden-demos/engine";
+import { COST, SESSION_LABELS, sessionOf, type OpenBook, type Session } from "../golden-demos/engine";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
@@ -25,9 +25,9 @@ const T = (m: number) => ((m + PKT) * 60) as LC.UTCTimestamp;   // a UTC minute 
 const hmP = (ms: number) => new Date(ms + PKT * 60000).toISOString().slice(11, 16);
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
-type Layer = "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip";
-const LAYERS: [Layer, string][] = [["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"]];
-const LAYER0: Record<Layer, boolean> = { vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false, strip: true };
+type Layer = "sess" | "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip";
+const LAYERS: [Layer, string][] = [["sess", "Sessions"], ["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"]];
+const LAYER0: Record<Layer, boolean> = { sess: true, vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false, strip: true };
 const mem = <V,>(k: string, v0: V): V => { try { const x = localStorage.getItem(k); return x ? { ...v0, ...JSON.parse(x) } : v0; } catch { return v0; } };
 const memSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
 // the gold market is shut on Friday 17:00 to Sunday 18:00 New York and every day 17:00-18:00 New York
@@ -117,7 +117,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   }, [L.duka, candles.length ? candles[0].m : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
@@ -165,7 +165,21 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
             for (let h = x - STRIP_H; h < x + w; h += 6) { c.moveTo(h, y + STRIP_H); c.lineTo(h + STRIP_H, y); } c.stroke(); c.restore(); }
           if (w > c.measureText(s.dot).width + 8) { c.globalAlpha = 1; c.fillStyle = ink; c.fillText(s.dot, x + 4, y + STRIP_H / 2 + 0.5); } }
         c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
-    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st };
+    // 23 Dec: the sessions at the top of the pane (Asian / London / New York as the page counts them), each from its first candle
+    // to the next session's, with its PKT times
+    const ss = { segs: [] as { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[], on: false };
+    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "top" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
+      if (!ss.on || !ss.segs.length) return;
+      const fill: Record<Session, string> = { asian: "rgba(212,167,44,0.30)", london: "rgba(41,98,255,0.26)", newyork: "rgba(171,71,188,0.26)" }, ink = css("--gd-text", "#e6edeb"), ts = chart.timeScale();
+      tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const y = 1, half = ts.options().barSpacing / 2;
+        c.font = "10.5px sans-serif"; c.textBaseline = "middle";
+        for (const g of ss.segs) { const a0 = ts.timeToCoordinate(g.t0), b0 = g.t1 != null ? ts.timeToCoordinate(g.t1) : null, bl = ts.timeToCoordinate(g.tl);
+          if (a0 == null) continue; const a = a0 - half, b = b0 != null ? b0 - half : bl != null ? bl + half : null;
+          if (b == null || b < 0 || a > Z.width) continue; const x = Math.max(0, a), w = Math.min(Z.width, b) - x - 1; if (w <= 0) continue;
+          c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill();
+          const t = w > c.measureText(g.lab).width + 8 ? g.lab : SESSION_LABELS[g.s];
+          if (w > c.measureText(t).width + 8) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); } } }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss };
     chart.subscribeCrosshairMove((p) => {
       if (!p.time || !p.point) { setHover(null); return; }
       const d = p.seriesData.get(cs) as LC.CandlestickData | undefined, pr = cs.coordinateToPrice(p.point.y);
@@ -203,6 +217,14 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     A.zs.setData(ZZ.map(([i, v]) => ({ time: T(B[i].m), value: v })));
     A.vp.P = VP; A.vp.on = L.vp; A.vp.t0 = T(B.find((b) => b.m >= day0)?.m ?? day0);
     const dotAt = new Map(dots.map((d) => [Math.floor(d.e / 3600000), d.dot]));
+    // the sessions: a new one where the session of a candle's start changes
+    A.ss.on = L.sess; A.ss.segs = [];
+    if (L.sess && tf <= 60) { const hmP = (m: number) => { const q = (((m + PKT) % 1440) + 1440) % 1440; return `${String(Math.floor(q / 60)).padStart(2, "0")}:${String(q % 60).padStart(2, "0")}`; };
+      let i0 = 0;
+      for (let i = 1; i <= B.length; i++) { const s0 = sessionOf(new Date(B[i0].m * 60000).toISOString());
+        if (i < B.length && sessionOf(new Date(B[i].m * 60000).toISOString()) === s0) continue;
+        const end = i < B.length ? hmP(B[i - 1].m + tf) : "now";   // the end of its last candle
+        A.ss.segs.push({ t0: T(B[i0].m), t1: i < B.length ? T(B[i].m) : null, tl: T(B[i - 1].m), s: s0, lab: `${SESSION_LABELS[s0]} ${hmP(B[i0].m)}–${end} PKT` }); i0 = i; } }
     A.st.on = L.strip; A.st.segs = !L.strip ? [] : tf > 60 ? B.flatMap((b, i) => { const dot = dotAt.get(Math.floor(b.last / 60)); return dot ? [{ t0: T(b.m), t1: i + 1 < B.length ? T(B[i + 1].m) : null, tl: T(b.m), dot }] : []; })
       : dots.flatMap((d) => { const i0 = firstAt(B, d.e / 60000), i1 = firstAt(B, d.e / 60000 + 60);
       return d.dot && i1 > i0 ? [{ t0: T(B[i0].m), t1: i1 < B.length ? T(B[i1].m) : null, tl: T(B[i1 - 1].m), dot: d.dot }] : []; });

@@ -62,7 +62,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
     </>}
 
     {/* 4. the whole day */}
-    <Card title="Whole day, minute by minute" sub={`closed today + open now · ${pts.length ? `${hm(pts[pts.length - 1].t)} ${sg0(R.now)}` : "no trade yet"}`} cls="gd-big">
+    <Card title="Whole day, minute by minute" sub={<>closed today + open now · {pts.length ? <>{hm(pts[pts.length - 1].t)} <b className={tone(Math.round(R.now))}>{sg0(R.now)}</b></> : "no trade yet"}</>} cls="gd-big">
       <DayChart pts={pts} k="whole" utc={utc} />
       {R.high && <small className="gd-sub">Green above zero, red below. Given back from the high: {sg0(R.now - R.high.whole)}.</small>}
     </Card>

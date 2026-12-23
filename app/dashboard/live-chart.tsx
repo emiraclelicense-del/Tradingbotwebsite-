@@ -6,27 +6,28 @@
 // target, green or red by its open result; today's closed trades as win / loss marks and the trades a switch released or skipped
 // with the switch's name; the volume profile of the day so far (POC, VAH, VAL, value area 70 %) and the day before dotted; the
 // ZigZag; tools (crosshair with price and PKT time, $ ruler, horizontal lines, the countdown to the next M5 close, a switch per
-// layer); the open trades list, the panel, the alerts and their log. Times on the chart are PKT. The every-second movement stays
-// on hold (the chart moves at each 1-minute close).
+// layer); the H1 market condition strip at the foot; the open trades list, the panel, the alerts and their log. Times on the chart
+// are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as LC from "lightweight-charts";
 import { COST, type OpenBook } from "../golden-demos/engine";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
-import { bars, ema5At, profile, zigzag, zzDefault, type Bar, type C1, type Profile } from "./live-ind";
+import { bars, bucket, ema5At, profile, zigzag, zzDefault, type Bar, type C1, type Profile } from "./live-ind";
 import { BUY_COL, PLAY_COL, SELL_COL, SHORT, type CT } from "./model";
 import type { Mark } from "./gold-chart";
 import { csvDownload, lots, sg0, tfName, tone } from "./ui";
 
-const PKT = 300, TFS: [string, number][] = [["M1", 1], ["M5", 5], ["M15", 15], ["H1", 60]];
+// every timeframe from M1 to H4 (user 23 Dec), the plays' charts among them
+const PKT = 300, TFS: [string, number][] = [["M1", 1], ["M2", 2], ["M3", 3], ["M4", 4], ["M5", 5], ["M6", 6], ["M10", 10], ["M12", 12], ["M15", 15], ["M30", 30], ["H1", 60], ["H4", 240]];
 const T = (m: number) => ((m + PKT) * 60) as LC.UTCTimestamp;   // a UTC minute -> the chart's time (PKT on the axis)
 const hmP = (ms: number) => new Date(ms + PKT * 60000).toISOString().slice(11, 16);
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
-type Layer = "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz";
-const LAYERS: [Layer, string][] = [["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"]];
-const LAYER0: Record<Layer, boolean> = { vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false };
+type Layer = "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip";
+const LAYERS: [Layer, string][] = [["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"]];
+const LAYER0: Record<Layer, boolean> = { vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false, strip: true };
 const mem = <V,>(k: string, v0: V): V => { try { const x = localStorage.getItem(k); return x ? { ...v0, ...JSON.parse(x) } : v0; } catch { return v0; } };
 const memSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
 // the gold market is shut on Friday 17:00 to Sunday 18:00 New York and every day 17:00-18:00 New York
@@ -53,13 +54,18 @@ export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
 const label = (x: { play: number; tf: string; dir: number; lot?: number }) => `${SHORT[x.play]} ${tfName(x.tf)} ${x.dir === 1 ? "buy" : "sell"}${x.lot != null ? ` ${lots(x.lot)}` : ""}`;
 
 const short = (x: string) => (x.length > 12 ? `${x.slice(0, 11)}…` : x);
+// the market condition strip (23 Dec): each H1 candle's dot (Bull, Bear, Range, or X→Y when it changed in the 6 H1 candles before)
+// as a band at the foot of the chart, the same as under "Gold today with our trades"; i0 / i1 = the first bar of the hour and of the next one
+type Seg = { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; dot: string };
+const STRIP_H = 16;
+const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo < hi) { const k = (lo + hi) >> 1; if (B[k].m < m) lo = k + 1; else hi = k; } return lo; };
 
-export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under }: {
-  candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[];
+export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, dots = [] }: {
+  candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
   const [tf, setTf] = useState(5), [L, setL] = useState<Record<Layer, boolean>>(LAYER0), [zzDev, setZzDev] = useState<number | "">("");
-  const [fs, setFs] = useState(false), [sel, setSel] = useState<string | null>(null), [tool, setTool] = useState<"" | "ruler" | "hline">("");
+  const [fs, setFs] = useState(false), [fsMore, setFsMore] = useState(false), [sel, setSel] = useState<string | null>(null), [tool, setTool] = useState<"" | "ruler" | "hline">("");
   const [hl, setHl] = useState<number[]>([]), [ruler, setRuler] = useState<{ a: { t: number; p: number }; b: { t: number; p: number } | null } | null>(null);
   const [hover, setHover] = useState<{ t: number; o: number; h: number; l: number; c: number; v: number; p: number } | null>(null);
   const [sec, setSec] = useState(0), [duka, setDuka] = useState<Map<number, number>>(new Map());
@@ -111,7 +117,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   }, [L.duka, candles.length ? candles[0].m : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean }; st: { segs: Seg[]; on: boolean } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
@@ -139,7 +145,24 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
         for (let b = 0; b < P.v.length; b++) { if (!P.v[b]) continue; const y1 = cs.priceToCoordinate(P.lo + (b + 1) * P.step), y0 = cs.priceToCoordinate(P.lo + b * P.step); if (y1 == null || y0 == null) continue;
           const len = (P.v[b] / P.mx) * Wd, inV = b >= P.dn && b <= P.up; c.globalAlpha = b === P.p ? 0.6 : inV ? 0.3 : 0.14; c.fillStyle = inV ? "#D4A72C" : "#8A9692"; c.fillRect(Z.width - len, Math.min(y0, y1) * r, len, Math.max(1, Math.abs(y0 - y1) * r - 1)); }
         c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
-    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp };
+    // the market condition strip at the foot of the pane, moved and zoomed with the candles (the colours follow the light / dark theme)
+    const st = { segs: [] as Seg[], on: false };
+    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "top" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
+      if (!st.on || !st.segs.length || !el.current) return;
+      const fill: Record<string, string> = { Bull: css("--gd-dot-bull", "#24476a"), Bear: css("--gd-dot-bear", "#5b2c38"), Range: css("--gd-dot-range", "#384349") }, ink = css("--gd-text", "#e6edeb"), ts = chart.timeScale();
+      tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const y = Z.height - STRIP_H - 1;
+        c.font = "10.5px sans-serif"; c.textBaseline = "middle";
+        const half = ts.options().barSpacing / 2;
+        for (const s of st.segs) { const a0 = ts.timeToCoordinate(s.t0), b0 = s.t1 != null ? ts.timeToCoordinate(s.t1) : null, bl = ts.timeToCoordinate(s.tl);
+          if (a0 == null) continue; const a = a0 - half, b = b0 != null ? b0 - half : bl != null ? bl + half : null;
+          if (b == null || b < 0 || a > Z.width) continue; const x = Math.max(0, a), w = Math.min(Z.width, b) - x - 1; if (w <= 0) continue;
+          const now = s.dot.split("→").pop() ?? "";
+          c.globalAlpha = 1; c.fillStyle = fill[now] ?? fill.Range; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill();
+          if (s.dot.includes("→")) { c.save(); c.clip(); c.strokeStyle = ink; c.globalAlpha = 0.28; c.lineWidth = 2; c.beginPath();
+            for (let h = x - STRIP_H; h < x + w; h += 6) { c.moveTo(h, y + STRIP_H); c.lineTo(h + STRIP_H, y); } c.stroke(); c.restore(); }
+          if (w > c.measureText(s.dot).width + 8) { c.globalAlpha = 1; c.fillStyle = ink; c.fillText(s.dot, x + 4, y + STRIP_H / 2 + 0.5); } }
+        c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st };
     chart.subscribeCrosshairMove((p) => {
       if (!p.time || !p.point) { setHover(null); return; }
       const d = p.seriesData.get(cs) as LC.CandlestickData | undefined, pr = cs.coordinateToPrice(p.point.y);
@@ -161,20 +184,30 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   }, []);
 
   // ---- the data ----
-  const follow = useRef(true);
+  const follow = useRef(true), lastTf = useRef(0);
   useEffect(() => {
     const A = api.current; if (!A || !B.length) return;
     const ts = A.chart.timeScale(), keep = ts.getVisibleLogicalRange(), atEnd = ts.scrollPosition() > -2;
     A.cs.setData(B.map((b) => ({ time: T(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
     A.vs.setData(L.vol ? B.map((b) => ({ time: T(b.m), value: b.v, color: b.c >= b.o ? "rgba(76,203,139,0.35)" : "rgba(255,107,107,0.35)" })) : []);
     A.ds.setData(L.duka && duka.size ? B.map((b) => { let s = 0; for (let m = b.m; m < b.m + tf; m++) s += duka.get(m) ?? 0; return { time: T(b.m), value: s }; }) : []);
-    A.chart.priceScale("v").applyOptions({ scaleMargins: { top: L.duka && duka.size ? 0.76 : 0.84, bottom: L.duka && duka.size ? 0.08 : 0 } });
+    // the volume stands on the strip when it is on
+    const sb = L.strip ? (STRIP_H + 4) / Math.max(200, el.current?.clientHeight ?? 500) : 0;
+    A.chart.priceScale("v").applyOptions({ scaleMargins: { top: L.duka && duka.size ? 0.76 : 0.84, bottom: (L.duka && duka.size ? 0.08 : 0) + sb } });
+    A.chart.priceScale("d").applyOptions({ scaleMargins: { top: 0.84, bottom: sb } });
     A.es.setData(L.ema ? B.map((b) => ({ time: T(b.m), value: E5.get(b.last) ?? b.c })) : []);
     A.as.setData(L.asia ? B.map((b) => { const hm = ((b.m + PKT) % 1440 + 1440) % 1440; return { time: T(b.m), value: hm >= 300 && hm < 540 ? 1 : 0 }; }) : []);
     A.zs.setData(ZZ.map(([i, v]) => ({ time: T(B[i].m), value: v })));
     A.vp.P = VP; A.vp.on = L.vp;
-    if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange(keep); else if (follow.current) ts.scrollToRealTime();
-  }, [B, E5, L, duka, tf, ZZ, VP]);
+    const dotAt = new Map(dots.map((d) => [Math.floor(d.e / 3600000), d.dot]));
+    A.st.on = L.strip; A.st.segs = !L.strip ? [] : tf > 60 ? B.flatMap((b, i) => { const dot = dotAt.get(Math.floor(b.last / 60)); return dot ? [{ t0: T(b.m), t1: i + 1 < B.length ? T(B[i + 1].m) : null, tl: T(b.m), dot }] : []; })
+      : dots.flatMap((d) => { const i0 = firstAt(B, d.e / 60000), i1 = firstAt(B, d.e / 60000 + 60);
+      return d.dot && i1 > i0 ? [{ t0: T(B[i0].m), t1: i1 < B.length ? T(B[i1].m) : null, tl: T(B[i1 - 1].m), dot: d.dot }] : []; });
+    // a new timeframe with few candles (H4, H1 on 3 days) is fitted to the width, the others go to the newest candle
+    const newTf = lastTf.current !== tf; lastTf.current = tf;
+    if (newTf && B.length < 160) { follow.current = true; ts.fitContent(); }
+    else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange(keep); else if (follow.current) ts.scrollToRealTime();
+  }, [B, E5, L, duka, tf, ZZ, VP, dots]);
 
   // the price lines: open trades, the day's open, the profiles, the lines placed by hand
   useEffect(() => {
@@ -198,7 +231,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   useEffect(() => {
     const A = api.current; if (!A) return;
     if (!L.marks) { A.cs.setMarkers([]); return; }
-    const bt = (ms: number) => T(Math.floor(ms / 60000 / tf) * tf), first = B.length ? B[0].m * 60000 : Infinity;
+    const bt = (ms: number) => T(bucket(Math.floor(ms / 60000), tf)), first = B.length ? B[0].m * 60000 : Infinity;
     const out: LC.SeriesMarker<LC.Time>[] = [];
     for (const k of marks) {
       if (k.t0 >= first) out.push({ time: bt(k.t0), position: k.dir === 1 ? "belowBar" : "aboveBar", shape: k.dir === 1 ? "arrowUp" : "arrowDown", color: k.dir === 1 ? "#5CA8FF" : "#FF9A5C", text: k.sw?.length ? k.sw.map(short).join(", ") : "" });
@@ -246,7 +279,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const liveBar = useRef<{ key: Bar[]; m: number; o: number; h: number; l: number } | null>(null);
   useEffect(() => {
     const A = api.current; if (!A || !tick || !offRef.current || !B.length) return;
-    const last = B[B.length - 1], bm = Math.floor(Math.floor(tick.t / 60000) / tf) * tf; if (bm < last.m) return;
+    const last = B[B.length - 1], bm = bucket(Math.floor(tick.t / 60000), tf); if (bm < last.m) return;
     let lb = liveBar.current;
     if (!lb || lb.key !== B || lb.m !== bm) lb = bm === last.m ? { key: B, m: bm, o: last.o, h: last.h, l: last.l } : { key: B, m: bm, o: last.c, h: last.c, l: last.c };
     lb.h = Math.max(lb.h, tick.px); lb.l = Math.min(lb.l, tick.px); liveBar.current = lb;
@@ -277,7 +310,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const backNow = () => { follow.current = true; api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
   useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { follow.current = ts.scrollPosition() > -2; }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
   const pick = (k: string) => { setSel((s) => (s === k ? null : k)); const r = rows.find((x) => x.key === k), A = api.current; if (!r || !A) return;
-    follow.current = false; const from = T(Math.floor(r.t0 / 60000 / tf) * tf - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
+    follow.current = false; const from = T(bucket(Math.floor(r.t0 / 60000), tf) - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
 
   // ---- the panel ----
   // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
@@ -290,7 +323,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
   const nowMin = Math.floor(sec / 60000) || lastM;
 
-  return <div ref={box} className={`gd-live ${fs ? "gd-live-fs" : ""}`}>
+  return <div ref={box} className={`gd-live ${fs ? `gd-live-fs${fsMore ? "" : " gd-live-fs-min"}` : ""}`}>
     <div className="gd-live-bar">
       <div className="gd-live-tfs">{TFS.map(([n, m]) => <button key={n} type="button" className={tf === m ? "on" : ""} aria-pressed={tf === m} onClick={() => setTf(m)}>{n}</button>)}</div>
       <span className="gd-live-cd" title="The next M5 candle closes in">M5 close in <b>{cd}</b></span>
@@ -300,6 +333,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
         {hl.length > 0 && <button type="button" onClick={() => setHl([])} title="Remove the lines placed by hand">Clear lines ({hl.length})</button>}
         <button type="button" onClick={backNow} title="Back to the newest candle, price scale on automatic">⇥ Now</button>
         <button type="button" className={showA ? "on" : ""} onClick={() => setShowA(!showA)}>🔔 Alerts</button>
+        {fs && <button type="button" className={fsMore ? "on" : ""} aria-expanded={fsMore} onClick={() => setFsMore(!fsMore)} title="The figures, the open trades and the whole-day line under the chart">{fsMore ? "▴ Hide panel & trades" : "▾ Show panel & trades"}</button>}
         <button type="button" onClick={toggleFs}>{fs ? "✕ Close" : "⛶ Full screen"}</button>
       </div>
     </div>
@@ -318,12 +352,13 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
         {log.length ? <ul>{[...log].reverse().slice(0, 200).map((x, i) => <li key={i}><b>{new Date(x.t + PKT * 60000).toISOString().slice(5, 10)} {hmP(x.t)}</b> {x.text}</li>)}</ul> : <p className="gd-sub">No alert yet.</p>}
       </div>}
     </div>}
-    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}</>
+    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}{(() => { const d = L.strip ? dots.find((x) => hover.t >= x.e && hover.t < x.e + 3600000) : null; return d?.dot ? <> · H1 {d.dot}</> : null; })()}</>
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
       : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub">({tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to TradingView` : ", measuring its distance to TradingView: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
     <div ref={el} className="gd-live-chart" />
 
+    {(!fs || fsMore) && <>
     <div className="gd-live-panel">
       <div><span>Open now</span><b className={tone(Math.round(openNow))}>{money(openNow)}</b></div>
       <div><span>Closed today</span><b className={tone(Math.round(tiles.closed))}>{money(tiles.closed)}</b></div>
@@ -343,6 +378,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
           <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
         : <tr><td colSpan={11} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
     {fs && under}
+    </>}
   </div>;
 }
 export type { Bar };

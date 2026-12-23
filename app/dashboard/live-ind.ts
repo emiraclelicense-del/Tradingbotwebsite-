@@ -1,13 +1,23 @@
 // Golden Dashboard, live chart (22 Dec, items 10 and 11): the candles of a timeframe, the M5 EMA 50 (the runner's line),
 // the volume profile of the trading day so far (POC, value area 70 %, VAH, VAL) and the day before, and the ZigZag. The same sums
 // as the replay (app/replay/replay-app.js: profile, zzDraw), so the two charts agree.
+import { nyMinuteOfDay } from "../trading-day";
 export type C1 = { m: number; o: number; h: number; l: number; c: number; v?: number };   // m = UTC minute
 export type Bar = { m: number; o: number; h: number; l: number; c: number; v: number; last: number };   // last = its last 1-minute candle's minute
 
+// the candle a minute falls in: up to H1 on the clock (every timeframe divides the hour); H4 counted from the trading day's
+// start (17:00 New York), as TradingView counts it from the session
+const dayStart = new Map<number, number>();
+export function bucket(m: number, tf: number) {
+  if (tf <= 60) return Math.floor(m / tf) * tf;
+  const h = Math.floor(m / 60); let s = dayStart.get(h);
+  if (s == null) { s = m - ((nyMinuteOfDay(m * 60000) - 17 * 60 + 1440) % 1440); if (dayStart.size > 5000) dayStart.clear(); dayStart.set(h, s); }
+  return s + Math.floor((m - s) / tf) * tf;
+}
 export function bars(c1: C1[], tf: number): Bar[] {
   const out: Bar[] = [];
   for (const c of c1) {
-    const b = Math.floor(c.m / tf) * tf, l = out[out.length - 1];
+    const b = bucket(c.m, tf), l = out[out.length - 1];
     if (l && l.m === b) { if (c.h > l.h) l.h = c.h; if (c.l < l.l) l.l = c.l; l.c = c.c; l.v += c.v ?? 0; l.last = c.m; }
     else out.push({ m: b, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v ?? 0, last: c.m });
   }

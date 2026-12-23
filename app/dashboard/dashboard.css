@@ -522,7 +522,12 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-layers input[type=number]{background:var(--gd-card2);color:var(--gd-text);border:1px solid var(--gd-border);border-radius:6px;padding:2px 6px}
 .gd-live-chart{height:min(62vh,560px);min-height:320px;width:100%;position:relative}
 .gd-live-fs .gd-live-chart{height:calc(100vh - 330px);min-height:260px}
-@media (max-width:640px){.gd-live-chart{height:380px}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}}
+/* full screen with the panel and trades folded away: the chart takes the rest of the screen */
+/* phone / small window full screen: the buttons and switches each on one line that scrolls sideways, so the chart keeps the height */
+@media (max-width:900px){.gd-live-fs-min .gd-live-bar{gap:6px}.gd-live-fs-min .gd-live-tfs,.gd-live-fs-min .gd-live-tools{max-width:100%}.gd-live-fs-min .gd-live-tfs,.gd-live-fs-min .gd-live-tools,.gd-live-fs-min .gd-live-layers{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  .gd-live-fs-min .gd-live-tfs>*,.gd-live-fs-min .gd-live-tools>*,.gd-live-fs-min .gd-live-layers>*{flex-shrink:0}.gd-live-fs-min .gd-live-cd{display:none}}
+.gd-live-fs>*{flex-shrink:0}.gd-live-fs-min{overflow:hidden}.gd-live-fs-min .gd-live-chart{flex:1 1 auto;height:auto;min-height:200px}
+@media (max-width:640px){.gd-live-chart{height:380px}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}.gd-live-fs-min .gd-live-chart{height:auto}}
 .gd-live-alerts{border:1px solid var(--gd-border);border-radius:12px;padding:10px 12px;background:var(--gd-card2);display:flex;flex-direction:column;gap:8px}
 .gd-live-aset{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
 .gd-live-aset .gd-dim{opacity:.6}

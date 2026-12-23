@@ -1,5 +1,6 @@
 "use client";
 
+import "../data-series/data-series.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STORED_TFS, tfMinutes, tfOfGap, TFS, viewCandles, type Tf, type ViewCandle } from "./candles";
 import SiteNav from "../site-nav";
@@ -138,8 +139,13 @@ export default function M1DataPage() {
   const [upToken, setUpToken] = useState("");
   const [upMsg, setUpMsg] = useState("");
   const [upBusy, setUpBusy] = useState(false);
-  const [delFrom, setDelFrom] = useState(pktToday());   // UTC days of the range delete, both days included
-  const [delTo, setDelTo] = useState(pktToday());
+  // Kaiser 23 Dec: the export / delete block has its own symbol and timeframe; From / To = UTC days (both included), empty = from
+  // the first candle / to the last one
+  const [delSym, setDelSym] = useState("XAUUSD");
+  const [delTf, setDelTf] = useState<Tf>("M1");
+  const [delFrom, setDelFrom] = useState("");
+  const [delMsg, setDelMsg] = useState("");
+  const [delTo, setDelTo] = useState("");
   const [delSrc, setDelSrc] = useState("all");
   const parsed = useMemo(() => (upText ? parseCsv(upText, upZone) : null), [upText, upZone]);
   // the timeframe of the file: the most common step between its candles
@@ -327,7 +333,7 @@ export default function M1DataPage() {
         stored += j.stored ?? 0;
         setUpMsg(`Sending… ${Math.min(i + UPLOAD_BATCH, parsed.rows.length).toLocaleString()} / ${parsed.rows.length.toLocaleString()}`);
       }
-      setUpMsg(`Done: ${stored.toLocaleString()} ${upTfUsed} candles of ${sym} sent (candles already stored are kept as they were).`);
+      setUpMsg(`Done: ${stored.toLocaleString()} ${upTfUsed} candles of ${sym} stored (a candle already there with the same open time was replaced).`);
       setSymbol(sym); setTf(upTfUsed); setTick((n) => n + 1);
     } catch (e) { setUpMsg(`Upload failed: ${String(e)}. ${stored.toLocaleString()} candles sent before.`); } finally { setUpBusy(false); }
   }
@@ -345,22 +351,30 @@ export default function M1DataPage() {
     } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
   }
 
-  // delete the candles of one symbol and timeframe between two UTC days (both included), of every source or one: the way to
-  // replace wrong candles, since an upload keeps the minutes already stored
+  // delete the candles of one symbol and ONE timeframe between two UTC days (both included; empty = from the first / to the last
+  // candle), of every source or one: first the number of candles is read and shown, then the delete is asked for
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  const delSel = () => ({ from: delFrom ? `${delFrom}T00:00:00Z` : undefined, to: delTo ? new Date(Date.parse(`${delTo}T00:00:00Z`) + 86400000).toISOString() : undefined, source: delSrc });
+  const delOk = (!delFrom || DAY.test(delFrom)) && (!delTo || DAY.test(delTo)) && (!delFrom || !delTo || delTo >= delFrom);
+  const delWhat = () => `the ${delTf} candles of ${delSym.toUpperCase().trim()} from ${delFrom ? `${delFrom} 00:00` : "the first candle"} to ${delTo ? `${delTo} 23:59 UTC` : "the last candle"}, ${delSrc === "all" ? "every source (TradingView included)" : `source "${SOURCE_NAMES[delSrc] ?? delSrc}"`}`;
+  const exportSel = () => { const d = delSel(); return `/api/m1-feed?symbol=${encodeURIComponent(delSym.toUpperCase().trim())}&tf=${delTf}${d.from ? `&from=${delFrom}` : ""}${d.to ? `&to=${d.to.slice(0, 10)}` : ""}${delSrc !== "all" ? `&source=${delSrc}` : ""}`; };
   async function removeRange() {
-    const sym = upSym.toUpperCase().trim();
-    if (!upToken) { setUpMsg("Enter the upload key (the M1 Feed token) first."); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(delFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(delTo) || delTo < delFrom) { setUpMsg("Pick the first and the last day (the last day not before the first)."); return; }
-    const to = new Date(Date.parse(`${delTo}T00:00:00Z`) + 86400000).toISOString();
-    const srcName = delSrc === "all" ? "every source (TradingView included)" : `source "${SOURCE_NAMES[delSrc] ?? delSrc}"`;
-    if (!window.confirm(`Delete the ${upTfUsed} candles of ${sym} from ${delFrom} 00:00 to ${delTo} 23:59 UTC, ${srcName}? Download them first if you may want them back.`)) return;
-    setUpBusy(true);
+    const sym = delSym.toUpperCase().trim();
+    if (!upToken) { setDelMsg("Enter the upload key (the M1 Feed token) first."); return; }
+    if (!/^[A-Z0-9._!-]{1,20}$/.test(sym)) { setDelMsg("Pick a symbol."); return; }
+    if (!delOk) { setDelMsg("The last day must not be before the first."); return; }
+    setUpBusy(true); setDelMsg("Counting…");
     try {
-      const res = await fetch("/api/m1-feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: upToken, symbol: sym, tf: upTfUsed, delete: { from: `${delFrom}T00:00:00Z`, to, source: delSrc } }) });
-      const j = await res.json().catch(() => ({}));
-      setUpMsg(res.ok && j.ok ? `Deleted ${Number(j.deleted ?? 0).toLocaleString()} ${upTfUsed} candles of ${sym} (${delFrom} to ${delTo} UTC, ${srcName}).` : `Not deleted: ${res.status === 401 ? "wrong upload key" : j.error ?? res.status}`);
-      setTick((n) => n + 1);
-    } catch (e) { setUpMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
+      const post = (o: Record<string, unknown>) => fetch("/api/m1-feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: upToken, symbol: sym, tf: delTf, ...o }) }).then(async (r) => ({ r, j: await r.json().catch(() => ({})) }));
+      const c = await post({ count: delSel() });
+      if (!c.r.ok || !c.j.ok) { setDelMsg(`Not counted: ${c.r.status === 401 ? "wrong upload key" : c.j.error ?? c.r.status}`); return; }
+      const n = Number(c.j.count ?? 0);
+      if (!n) { setDelMsg(`Nothing to delete: no ${delWhat()}.`); return; }
+      if (!window.confirm(`Delete ${n.toLocaleString()} candles: ${delWhat()}?\n\nOther timeframes of ${sym} are not touched. Use Export CSV first if you may want them back.`)) { setDelMsg(`Not deleted (${n.toLocaleString()} candles in the selection).`); return; }
+      const d = await post({ delete: delSel() });
+      setDelMsg(d.r.ok && d.j.ok ? `Deleted ${Number(d.j.deleted ?? 0).toLocaleString()} candles: ${delWhat()}.` : `Not deleted: ${d.r.status === 401 ? "wrong upload key" : d.j.error ?? d.r.status}`);
+      setTick((k) => k + 1);
+    } catch (e) { setDelMsg(`Not deleted: ${String(e)}`); } finally { setUpBusy(false); }
   }
 
   const shown = [...view].reverse().slice(page * PAGE, page * PAGE + PAGE);
@@ -430,7 +444,7 @@ export default function M1DataPage() {
 
     <section className="table-card" aria-label="Import CSV">
       <div className="table-title"><h2>Import CSV</h2></div>
-      <p className="subhead">Upload a CSV file (1-minute, or an H1 / D1 file: pick its timeframe below): this page&apos;s own CSV, a TradingView chart export, an MT5 export (&lt;DATE&gt; &lt;TIME&gt;) or any file with time, open, high, low, close (volume optional). Minutes already stored stay as they are; only missing minutes are added (source &quot;CSV upload&quot;).</p>
+      <p className="subhead">Upload a CSV file (1-minute, or an H1 / D1 file: pick its timeframe below): this page&apos;s own CSV, a TradingView chart export, an MT5 export (&lt;DATE&gt; &lt;TIME&gt;) or any file with time, open, high, low, close (volume optional). A candle already stored with the same symbol, timeframe and open time is replaced by the one in the file (never a second one; source &quot;CSV upload&quot;).</p>
       <div className="history-filters m1-filters">
         <fieldset className="time-filter"><legend>Symbol of the file · selected: <b>{upSym}</b></legend><div className="time-filter-buttons">
           {SYMBOLS.map((x) => <button key={x} type="button" className={upSym === x ? "active" : ""} aria-pressed={upSym === x} onClick={() => setUpSym(x)}>{upSym === x ? "✓ " : ""}{x}</button>)}
@@ -460,15 +474,27 @@ export default function M1DataPage() {
         <button type="button" disabled={upBusy} onClick={removeUpload}>Delete the uploaded {upTfUsed} candles of {upSym}</button>
         <span className="tv-dates">Only candles with source &quot;CSV upload&quot; are deleted; TradingView and the other back-fills stay. Needs the upload key.</span>
       </div></fieldset>
-      <fieldset className="time-filter"><legend>Delete a time range (to replace wrong candles: delete them, then upload the right file)</legend><div className="time-filter-buttons">
-        <span className="tv-dates"><label>From (UTC day) <input type="date" value={delFrom} onChange={(e) => setDelFrom(e.target.value)} aria-label="Delete from" /></label></span>
-        <span className="tv-dates"><label>To (UTC day, included) <input type="date" value={delTo} onChange={(e) => setDelTo(e.target.value)} aria-label="Delete to" /></label></span>
-        <span className="tv-dates"><label>Source <select value={delSrc} onChange={(e) => setDelSrc(e.target.value)} aria-label="Delete source">
+</div>
+    </section>
+
+    <section className="table-card" aria-label="Export and delete">
+      <div className="table-title"><h2>Export · delete</h2></div>
+      <p className="subhead">Pick the symbol, ONE timeframe and the UTC days: Export CSV keeps a copy, Delete shows the number of candles and asks before anything is deleted. Empty From = from the first candle; empty To = to the last candle. Other timeframes of the symbol are never touched. Needs the upload key (above).</p>
+      <div className="ds-row">
+        <label>Symbol <select value={delSym} onChange={(e) => setDelSym(e.target.value)} aria-label="Delete symbol">{symbols.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label>Timeframe <select value={delTf} onChange={(e) => setDelTf(e.target.value as Tf)} aria-label="Delete timeframe">{TFS.map((x) => <option key={x} value={x}>{x}{x === "M1" ? " (1-minute candles)" : " (as uploaded)"}</option>)}</select></label>
+        <label>From (UTC day) <input type="date" value={delFrom} onChange={(e) => setDelFrom(e.target.value)} aria-label="Delete from" /></label>
+        <label>To (UTC day, included) <input type="date" value={delTo} onChange={(e) => setDelTo(e.target.value)} aria-label="Delete to" /></label>
+        <label>Source <select value={delSrc} onChange={(e) => setDelSrc(e.target.value)} aria-label="Delete source">
           <option value="all">Every source</option>{Object.entries(SOURCE_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select></label></span>
-        <button type="button" disabled={upBusy} onClick={removeRange}>Delete the {upTfUsed} candles of {upSym} in this range</button>
-        <span className="tv-dates">Symbol and timeframe as picked above; needs the upload key.</span>
-      </div></fieldset></div>
+        </select></label>
+      </div>
+      <div className="ds-row ds-list">
+        {delOk ? <a className="tv-export" href={exportSel()} download>Export CSV</a> : <span className="ds-dim">the last day is before the first</span>}
+        <button type="button" className="ds-del" disabled={upBusy || !delOk} onClick={removeRange}>Delete…</button>
+        <span className="ds-dim">{delTf} candles of {delSym}, {delFrom || "first candle"} → {delTo || "last candle"}</span>
+      </div>
+      {delMsg && <p className="ds-info">{delMsg}</p>}
     </section>
   </main>;
 }

@@ -3,6 +3,7 @@
 import { actualStatus } from "./status";
 import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
+import NewsTools from "./tools";
 import { supabase } from "../supabase";
 
 // News: the economic calendar of every currency (table news_events); a star marks the US releases that move gold the most.
@@ -229,7 +230,9 @@ export default function NewsPage() {
       for (const r of rows) {
         if (have.has(r.id)) continue;
         const ms = Date.parse(r.at), day = nyDay(r.at);
-        const twin = events.filter((e) => e.country === r.country && e.title === r.title && nyDay(e.at) === day && !ids.has(e.id) && !taken.has(e.id))
+        // Kaiser 23 Dec: only a row of the live weekly calendar is matched under another minute; a row from a calendar file is
+        // replaced only by the same time, currency and title (so a file with corrected times is not pulled back to the old minute)
+        const twin = events.filter((e) => e.source === "feed" && e.country === r.country && e.title === r.title && nyDay(e.at) === day && !ids.has(e.id) && !taken.has(e.id))
           .sort((x, y) => Math.abs(Date.parse(x.at) - ms) - Math.abs(Date.parse(y.at) - ms))[0];
         if (twin) { taken.add(twin.id); r.id = twin.id; r.at = twin.at; }
       }
@@ -238,7 +241,7 @@ export default function NewsPage() {
       const old = new Map(events.map((e) => [e.id, e]));
       const full = rows.map((r) => { const e = old.get(r.id);
         return { id: r.id, title: e?.title ?? r.title, country: r.country, impact: r.impact || e?.impact || "Low", at: r.at, week_start: weekStartOf(Date.parse(r.at)),
-          forecast: r.forecast || e?.forecast || "", previous: r.previous || e?.previous || "", actual: r.actual || e?.actual || "", note: e?.note || r.note || "", source: e?.source || "import",
+          forecast: r.forecast || e?.forecast || "", previous: r.previous || e?.previous || "", actual: r.actual || e?.actual || "", note: r.note || e?.note || "", source: e?.source || "import",
           ...(srcCol ? { actual_source: r.actual && r.actual !== (e?.actual ?? "") ? "import" : e?.actual_source || "" } : {}) }; });
       setSaving(true);
       for (let i = 0; i < full.length; i += 500) {
@@ -286,6 +289,8 @@ export default function NewsPage() {
         <div className="research-actions"><button className="primary submit" disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add news"}</button><button type="button" className="research-cancel" onClick={() => { setEditing(null); setShowForm(false); }}>Cancel</button></div>
       </form>
     </section>}
+
+    {isAdmin && <NewsTools onDone={() => setReload((n) => n + 1)} />}
 
     <section className="stats news-stats" aria-label="Summary">
       <article><span>Next high-impact USD news</span><strong>{nextHigh ? nextHigh.title : loading ? "…" : "none listed yet"}</strong>{nextHigh && <span>{dayTitle(dayOf(zone, nextHigh.at))}, {timeOf(zone, nextHigh.at)} {ZONE_NAME[zone]} · {until(Date.parse(nextHigh.at) - now)}</span>}</article>

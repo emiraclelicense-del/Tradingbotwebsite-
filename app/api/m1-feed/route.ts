@@ -91,19 +91,26 @@ export async function POST(request: Request) {
   // M1 Data page: take back a wrong CSV upload ({"delete":"csv-upload"}): only candles of that source are removed, never the feed
   // or delete a time range of every source ({"delete":{"from":ISO,"to":ISO,"source"?:name}}; from inclusive, to exclusive): the way to
   // replace wrong candles, since an upload keeps the minutes already stored
-  if (body.delete && typeof body.delete === "object") {
-    const d = body.delete as Record<string, unknown>;
-    const from = typeof d.from === "string" ? Date.parse(d.from) : NaN, to = typeof d.to === "string" ? Date.parse(d.to) : NaN;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return Response.json({ error: "delete needs from and to (ISO times, to after from)" }, { status: 400 });
+  // Kaiser 23 Dec: from / to may be left out (no from = from the first candle, no to = to the last one); {"count":{...}} with the
+  // same fields only counts the candles (the page shows the number and asks before it deletes)
+  const sel = (body.delete && typeof body.delete === "object" ? body.delete : body.count && typeof body.count === "object" ? body.count : null) as Record<string, unknown> | null;
+  if (sel) {
+    const d = sel, has = (v: unknown) => typeof v === "string" && v.trim() !== "";
+    const from = has(d.from) ? Date.parse(String(d.from)) : -Infinity, to = has(d.to) ? Date.parse(String(d.to)) : Infinity;
+    if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return Response.json({ error: "from / to = ISO times (to after from), or left out" }, { status: 400 });
     const src = d.source === undefined || d.source === "all" ? null : typeof d.source === "string" && /^[a-z0-9-]{1,30}$/.test(d.source) ? d.source : undefined;
     if (src === undefined) return Response.json({ error: "bad source" }, { status: 400 });
     const db = createClient(url, key, { auth: { persistSession: false } });
-    let qd = htf ? db.from("htf_candles").delete({ count: "exact" }).eq("symbol", symbol).eq("tf", htf) : db.from("m1_candles").delete({ count: "exact" }).eq("symbol", symbol);
-    qd = qd.gte("t", new Date(from).toISOString()).lt("t", new Date(to).toISOString());
+    const counting = !(body.delete && typeof body.delete === "object");
+    const t = htf ? db.from("htf_candles") : db.from("m1_candles");
+    let qd = counting ? t.select("t", { count: "exact", head: true }).eq("symbol", symbol) : t.delete({ count: "exact" }).eq("symbol", symbol);
+    if (htf) qd = qd.eq("tf", htf);
+    if (Number.isFinite(from)) qd = qd.gte("t", new Date(from).toISOString());
+    if (Number.isFinite(to)) qd = qd.lt("t", new Date(to).toISOString());
     if (src) qd = qd.eq("source", src);
     const { error, count } = await qd;
     if (error) return Response.json({ error: error.message }, { status: 500 });
-    return Response.json({ ok: true, deleted: count ?? 0 });
+    return Response.json(counting ? { ok: true, count: count ?? 0 } : { ok: true, deleted: count ?? 0 });
   }
   if (body.delete !== undefined) {
     if (body.delete !== "csv-upload") return Response.json({ error: "only csv-upload candles, or a time range, can be deleted" }, { status: 400 });
@@ -134,10 +141,12 @@ export async function POST(request: Request) {
   if (rows.length > 500) return Response.json({ error: "too many candles in one call" }, { status: 400 });
 
   const db = createClient(url, key, { auth: { persistSession: false } });
-  // the live feed refreshes a candle; a back-fill only adds the minutes not stored yet
+  // the live feed refreshes a candle; a back-fill script only adds the minutes not stored yet; Kaiser 23 Dec: a CSV file uploaded on
+  // the M1 Data page replaces the candle of the same symbol, timeframe and open time (never a second one)
+  const keep = source !== "tv" && source !== "csv-upload";
   const { error } = htf
-    ? await db.from("htf_candles").upsert(rows, { onConflict: "symbol,tf,t", ignoreDuplicates: true })
-    : await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: source !== "tv" });
+    ? await db.from("htf_candles").upsert(rows, { onConflict: "symbol,tf,t", ignoreDuplicates: keep })
+    : await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: keep });
   if (error) {
     // 22 Dec (Kaiser: 305 minutes lost 21-22 Dec while the database hung): a live candle the database refuses is kept in a file
     // on the server and stored by a later call, so a database outage no longer loses minutes
@@ -150,4 +159,40 @@ export async function POST(request: Request) {
   if (source === "tv" && symbol === "XAUUSD")
     after(() => Promise.allSettled([actualsTick(db), ...(process.env.TV_SYNC_EVERY_MINUTE === "1" ? [syncTv({ minute: true })] : [])]).then(() => undefined));
   return Response.json({ ok: true, stored: rows.length });
+}
+
+// Kaiser 23 Dec: Export CSV of a selection (symbol, timeframe M1 or a stored one, from .. up to, not including, to; UTC; both may be
+// left out), read 1000 at a time in time order: time_utc, open, high, low, close, volume, source (the columns the upload reads)
+export async function GET(request: Request) {
+  const q = new URL(request.url).searchParams, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return Response.json({ error: "database settings missing" }, { status: 500 });
+  const symbol = String(q.get("symbol") ?? "").toUpperCase(), tf = String(q.get("tf") ?? "M1").toUpperCase(), src = q.get("source") ?? "all";
+  if (!/^[A-Z0-9._!-]{1,20}$/.test(symbol)) return Response.json({ error: "symbol is required" }, { status: 400 });
+  if (tf !== "M1" && !(STORED_TFS as readonly string[]).includes(tf)) return Response.json({ error: "bad tf" }, { status: 400 });
+  if (src !== "all" && !/^[a-z0-9-]{1,30}$/.test(src)) return Response.json({ error: "bad source" }, { status: 400 });
+  const day = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v.length === 10 ? `${v}T00:00:00Z` : v)).toISOString() : null);
+  const from = day(q.get("from")), to = day(q.get("to"));
+  const db = createClient(url, key, { auth: { persistSession: false } }), enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(ctl) {
+      ctl.enqueue(enc.encode("time_utc,open,high,low,close,volume,source\n"));
+      let after = from, first = true;
+      for (;;) {
+        let r = (tf === "M1" ? db.from("m1_candles").select("t,o,h,l,c,v,source") : db.from("htf_candles").select("t,o,h,l,c,v,source").eq("tf", tf)).eq("symbol", symbol);
+        if (src !== "all") r = r.eq("source", src);
+        if (after) r = first ? r.gte("t", after) : r.gt("t", after);
+        if (to) r = r.lt("t", to);
+        const { data, error } = await r.order("t", { ascending: true }).limit(1000);
+        if (error) { ctl.enqueue(enc.encode(`# error: ${error.message}\n`)); break; }
+        const rows = (data ?? []) as { t: string; o: number; h: number; l: number; c: number; v: number | null; source: string | null }[];
+        if (!rows.length) break;
+        ctl.enqueue(enc.encode(rows.map((x) => `${new Date(x.t).toISOString().slice(0, 16).replace("T", " ")},${x.o},${x.h},${x.l},${x.c},${x.v ?? ""},${x.source ?? ""}`).join("\n") + "\n"));
+        after = rows[rows.length - 1].t; first = false;
+        if (rows.length < 1000) break;
+      }
+      ctl.close();
+    },
+  });
+  const name = `${symbol}_${tf}${from ? `_${from.slice(0, 10)}` : ""}${to ? `_to_${new Date(Date.parse(to) - 86400000).toISOString().slice(0, 10)}` : ""}.csv`;
+  return new Response(stream, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
 }

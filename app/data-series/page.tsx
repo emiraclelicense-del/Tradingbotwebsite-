@@ -23,6 +23,8 @@ export default function DataSeriesPage() {
   const [token, setToken] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const [list, setList] = useState<Listed[]>([]), [listErr, setListErr] = useState(""), [tick, setTick] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set()), [listMsg, setListMsg] = useState("");
+  // Kaiser 23 Dec: the delete may take a part of a series (as_of from / to, both included; empty = from the first / to the last row)
+  const [delFrom, setDelFrom] = useState(""), [delTo, setDelTo] = useState(""), [prefix, setPrefix] = useState("");
   const [pick, setPick] = useState(""), [rows, setRows] = useState<SeriesRow[]>([]), [loading, setLoading] = useState(false);
 
   const table = useMemo(() => (text ? parseCSV(text) : []), [text]);
@@ -82,18 +84,22 @@ export default function DataSeriesPage() {
       setTick((n) => n + 1);
     } catch (e) { setMsg(`Stopped after ${stored.toLocaleString()} rows: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
   }
-  // delete one or more whole series (needs the upload key)
+  // delete one or more series, whole or the as_of days picked (needs the upload key): the rows are counted first and the delete
+  // asks with that number
   async function remove(ids: string[]) {
     if (!ids.length) return;
     if (!token) { setListMsg("Enter the upload key (the M1 Feed token) at the top of the page first."); return; }
-    if (!window.confirm(ids.length === 1 ? `Delete every row of ${ids[0]}?` : `Delete every row of these ${ids.length} series?\n\n${ids.join("\n")}`)) return;
-    setBusy(true); setListMsg("");
+    if (delFrom && delTo && delTo < delFrom) { setListMsg("The last as_of day must not be before the first."); return; }
+    const days = delFrom || delTo ? ` with as_of ${delFrom ? `from ${delFrom}` : "from the first row"} ${delTo ? `to ${delTo} (included)` : "to the last row"}` : " (every row)";
+    const post = (o: Record<string, unknown>) => fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, from: delFrom || undefined, to: delTo || undefined, ...o }) }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
+    setBusy(true); setListMsg("Counting…");
     try {
-      const res = await fetch("/api/data-series", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, delete: ids }) });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
-      setListMsg(`${ids.length === 1 ? ids[0] : `${ids.length} series`}: ${(j.deleted ?? 0).toLocaleString()} rows deleted.`);
-      if (ids.includes(pick)) setPick(""); setSel(new Set()); setTick((n) => n + 1);
+      const n = Number((await post({ count: ids })).count ?? 0);
+      if (!n) { setListMsg(`Nothing to delete in ${ids.length === 1 ? ids[0] : `${ids.length} series`}${days}.`); return; }
+      if (!window.confirm(`Delete ${n.toLocaleString()} rows of ${ids.length === 1 ? ids[0] : `these ${ids.length} series`}${days}?${ids.length > 1 ? `\n\n${ids.slice(0, 60).join("\n")}${ids.length > 60 ? "\n…" : ""}` : ""}`)) { setListMsg(`Not deleted (${n.toLocaleString()} rows in the selection).`); return; }
+      const j = await post({ delete: ids });
+      setListMsg(`${ids.length === 1 ? ids[0] : `${ids.length} series`}${days}: ${(j.deleted ?? 0).toLocaleString()} rows deleted.`);
+      if (ids.includes(pick) && !delFrom && !delTo) setPick(""); setSel(new Set()); setTick((k) => k + 1);
     } catch (e) { setListMsg(`Not deleted: ${e instanceof Error ? e.message : String(e)}`); } finally { setBusy(false); }
   }
   const sources = [...new Set(list.map((x) => x.source || "—"))];
@@ -162,7 +168,14 @@ export default function DataSeriesPage() {
         <span className="ds-dim">Select:</span>
         <button type="button" onClick={() => setSel(new Set(sel.size === list.length ? [] : list.map((x) => x.series_id)))}>{sel.size === list.length ? "None" : `All (${list.length})`}</button>
         {sources.map((src) => { const ids = list.filter((x) => (x.source || "—") === src).map((x) => x.series_id); return <button key={src} type="button" onClick={() => setSel(new Set(ids))}>{src} ({ids.length})</button>; })}
-        <button type="button" className="ds-del" disabled={busy || !sel.size} onClick={() => remove([...sel])}>Delete selected ({sel.size})</button>
+        <label>Starts with <input size={12} value={prefix} onChange={(e) => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ""))} placeholder="e.g. COT_GOLD_" /></label>
+        <button type="button" disabled={!prefix} onClick={() => setSel(new Set(list.filter((x) => x.series_id.startsWith(prefix)).map((x) => x.series_id)))}>Select {prefix ? `${prefix}… (${list.filter((x) => x.series_id.startsWith(prefix)).length})` : "by name"}</button>
+      </div>}
+      {list.length > 0 && <div className="ds-row">
+        <label>Delete as_of from <input type="date" value={delFrom} onChange={(e) => setDelFrom(e.target.value)} /></label>
+        <label>to (included) <input type="date" value={delTo} onChange={(e) => setDelTo(e.target.value)} /></label>
+        <button type="button" className="ds-del" disabled={busy || !sel.size} onClick={() => remove([...sel])}>Delete selected ({sel.size}){delFrom || delTo ? ", these days" : ""}</button>
+        <span className="ds-dim">empty from / to = the whole series; also used by the Delete button of each row. The number of rows is shown before anything is deleted. An upload replaces the rows with the same series_id and as_of.</span>
       </div>}
       {listMsg && <p className="ds-info">{listMsg}</p>}
       <div className="table-wrap ds-list"><table className="entries-table">

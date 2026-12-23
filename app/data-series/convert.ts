@@ -60,8 +60,17 @@ const cotRelease = (d: string): string | null => {
   if (d < addDays(COT_RELEASES[0], -7) || d >= COT_RELEASES[COT_RELEASES.length - 1]) return null;
   return COT_RELEASES.find((x) => x > d) ?? null;
 };
+// Kaiser 23 Dec (new CFTC rule): from 16 Dec 2026 the COT is out twice a week at 15:30 New York: the Monday report on the Wednesday,
+// the Wednesday report on the Friday. After the listed schedule days: a Monday / Wednesday as_of is out 2 days later; any other day
+// on the next Wednesday or Friday at least 2 days after it.
+export const COT_TWICE_FROM = "2026-12-14";
+const cotTwice = (d: string): string | null => {
+  if (d < COT_TWICE_FROM) return null;
+  if (dow(d) === 1 || dow(d) === 3) return addDays(d, 2);
+  let f = addDays(d, 2); while (dow(f) !== 3 && dow(f) !== 5) f = addDays(f, 1); return f;
+};
 export const cotAvailable = (d: string) => {
-  let f = cotRelease(d);
+  let f = cotRelease(d) ?? cotTwice(d);
   if (!f) { f = addDays(d, 1); while (dow(f) !== 5) f = addDays(f, 1); }
   return iso(nyWall(f, 15.5));
 };
@@ -98,12 +107,12 @@ function fred(t: string[][]): Converted {
 
 // COT: the CFTC disaggregated columns (the full 191-column file or the key-columns file) -> COT_GOLD_* series. Only the "All"
 // figures are kept: the "_Old" / "_Other" crop-year splits, "Change_in_*", "Pct_of_*" and the spreads are left out (the full file
-// stays as the archive). Positions in contracts, trader counts in traders, concentration in % of open interest.
+// stays as the archive). Positions in contracts, trader counts in traders, concentration in % (of open interest).
 const COT_GRP: [RegExp, string][] = [[/m_money|managed_money|^mm_|_mm_/, "MM"], [/prod_merc|producer|^prod_/, "PROD"], [/swap/, "SWAP"], [/other_rept/, "OTHER"], [/tot_rept|total_rept/, "TOTAL_REPT"], [/nonrept|non_rept|nonreportable/, "NONREPT"]];
 function cotName(c: string): { id: string; unit: string } | null {
   const x = c.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   if (/_old$|_other$|change|chg|pct|percent|spread|^market|contract_market|cftc_|commodity|units|futonly|fut_only|report_date|as_of|yymmdd|_code/.test(x)) return null;
-  if (/^conc_/.test(x)) { const m = /^conc_(gross|net)_le_(\d)_tdr_(long|short)/.exec(x); return m ? { id: `COT_GOLD_CONC_${m[1].toUpperCase()}_TOP${m[2]}_${m[3].toUpperCase()}`, unit: "% of OI" } : null; }
+  if (/^conc_/.test(x)) { const m = /^conc_(gross|net)_le_(\d)_tdr_(long|short)/.exec(x); return m ? { id: `COT_GOLD_CONC_${m[1].toUpperCase()}_TOP${m[2]}_${m[3].toUpperCase()}`, unit: "%" } : null; }
   if (/^(open_interest|oi)(_all)?$/.test(x)) return { id: "COT_GOLD_OI", unit: "contracts" };
   const tr = /^traders?_|_traders?$|trader_count/.test(x);
   if (tr && /tot(al)?(_all)?$|^traders?_tot(al)?_all$/.test(x) && !/rept/.test(x)) return { id: "COT_GOLD_TRADERS_TOTAL", unit: "traders" };
@@ -126,11 +135,11 @@ function cot(t: string[][]): Converted {
     for (const [id, [v, unit]] of Object.entries(got)) rows.push({ series_id: id, as_of: d, available_from_utc: cotAvailable(d), value: v, unit, source: "CFTC" }); }
   // checks: one report a week, on a Tuesday
   const ds = [...dates].sort(), wk = new Map<string, string[]>();
-  for (const d of ds) { if (dow(d) !== 2 && !cotRelease(d)) checks.push(`${d} is not a Tuesday (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(d)]}): COT reports are as of a Tuesday`);
+  for (const d of ds) { if (dow(d) !== 2 && !cotRelease(d) && !(d >= COT_TWICE_FROM && (dow(d) === 1 || dow(d) === 3))) checks.push(`${d} is not a Tuesday (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(d)]}): COT reports are as of a Tuesday`);
     const mon = addDays(d, -((dow(d) + 6) % 7)); wk.set(mon, [...(wk.get(mon) ?? []), d]); }
-  for (const [mon, xs] of wk) if (xs.length > 1 && !xs.every((x) => cotRelease(x))) checks.push(`week of ${mon} has ${xs.length} reports (${xs.join(", ")}): one week has one report`);
+  for (const [mon, xs] of wk) if (xs.length > 1 && !xs.every((x) => cotRelease(x) || x >= COT_TWICE_FROM)) checks.push(`week of ${mon} has ${xs.length} reports (${xs.join(", ")}): one week has one report`);
   for (let i = 1; i < ds.length; i++) { const gap = (Date.parse(ds[i]) - Date.parse(ds[i - 1])) / 86400000; if (gap > 7.5) checks.push(`gap of ${Math.round(gap)} days between ${ds[i - 1]} and ${ds[i]}`); }
-  const two = [...wk.values()].filter((xs) => xs.length > 1 && xs.every((x) => cotRelease(x)));
+  const two = [...wk.values()].filter((xs) => xs.length > 1 && xs.every((x) => cotRelease(x) || x >= COT_TWICE_FROM));
   return { kind: "cot", rows, skipped, notes: [`${ds.length} reports${mi >= 0 ? " (gold rows only)" : ""}`, `${taken.size} columns kept${left.length ? `, ${left.length} left out (changes, % of open interest, old / other crop, spreads, codes)` : ""}`,
     "available_from_utc = 15:30 New York (20:30 UTC winter, 19:30 UTC summer) on the release day: the Friday after the as_of Tuesday, or the CFTC release schedule day (Dec 2026 on); holiday weeks before that are flagged",
     ...two.map((xs) => `${xs.join(" and ")}: two reports in one week, both on the CFTC release schedule (out ${xs.map((x) => cotRelease(x)).join(" and ")})`)], checks };

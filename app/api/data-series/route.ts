@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 // Data Series page (Kaiser 21 Dec) -> data_series: ONE table for every series that is not a price candle, 6 columns
 // (series_id, as_of, available_from_utc, value, unit, source). The page converts each file in the browser (app/data-series/convert.ts)
 // and posts {"token":"...","rows":[...]}; rows are upserted by (series_id, as_of), so a file uploaded twice is stored once and a
-// corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} (or a list) removes whole series. The token is the Upload key of the
+// corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} (or a list) removes whole series, or with "from" / "to" (as_of) a part of them. The token is the Upload key of the
 // M1 Data page (M1_FEED_TOKEN, else EA_LOG_TOKEN). Reading needs no key (the table is public): the page and the connector read it.
 
 export const runtime = "nodejs";
@@ -25,13 +25,20 @@ export async function POST(request: Request) {
   if (!tokenOk(body.token, token)) return Response.json({ error: "bad upload key" }, { status: 401 });
   const db = createClient(url, key, { auth: { persistSession: false } });
 
-  // {"delete":"SERIES_ID"} or {"delete":["A","B",...]}: every row of those series
-  if (body.delete !== undefined) {
-    const ids = (Array.isArray(body.delete) ? body.delete : [body.delete]).map((x) => String(x).toUpperCase());
+  // {"delete":"SERIES_ID"} or {"delete":["A","B",...]}: every row of those series; Kaiser 23 Dec: with "from" / "to" (as_of days,
+  // both included; either may be left out) only that part of the series. {"count":...} with the same fields only counts the rows.
+  if (body.delete !== undefined || body.count !== undefined) {
+    const counting = body.delete === undefined, v = counting ? body.count : body.delete;
+    const ids = (Array.isArray(v) ? v : [v]).map((x) => String(x).toUpperCase());
     if (!ids.length || ids.length > 500 || !ids.every((x) => ID.test(x))) return Response.json({ error: "delete = a series_id or a list of them" }, { status: 400 });
-    const { error, count } = await db.from("data_series").delete({ count: "exact" }).in("series_id", ids);
+    const from = body.from == null || body.from === "" ? null : String(body.from), to = body.to == null || body.to === "" ? null : String(body.to);
+    if ((from && !DAY.test(from)) || (to && !DAY.test(to)) || (from && to && to < from)) return Response.json({ error: "from / to = YYYY-MM-DD (as_of, both included), to not before from" }, { status: 400 });
+    let q = counting ? db.from("data_series").select("series_id", { count: "exact", head: true }).in("series_id", ids) : db.from("data_series").delete({ count: "exact" }).in("series_id", ids);
+    if (from) q = q.gte("as_of", from);
+    if (to) q = q.lte("as_of", to);
+    const { error, count } = await q;
     if (error) return Response.json({ error: error.message }, { status: 500 });
-    return Response.json({ ok: true, deleted: count ?? 0 });
+    return Response.json(counting ? { ok: true, count: count ?? 0 } : { ok: true, deleted: count ?? 0 });
   }
 
   if (!Array.isArray(body.rows)) return Response.json({ error: "rows are required" }, { status: 400 });

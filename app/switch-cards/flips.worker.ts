@@ -18,7 +18,8 @@ const perKey = () => `${from}|${to}`;
 const resOf = (k: string): FlipRes | null => {
   const r = flips.get(k);
   if (!r || !base || !job || !data) return null;
-  const on = onOf(job.f, k), A = on ? base : r, B = on ? r : base;
+  // a set key ("a=1,b=0"): "on" = that setting, "off" = the switches as they are
+  const on = !k.includes("=") && onOf(job.f, k), A = on ? base : r, B = on ? r : base;
   return { k, on: figOf(A, data, from, to), off: figOf(B, data, from, to), did: didOf(A, B, from, to) };
 };
 const sendAll = () => {

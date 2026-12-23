@@ -191,10 +191,18 @@ export const NYL_LIVE = "2026-12-22T21:20:00Z";
 export const RTC_LIVE = "2026-12-22T21:32:00Z";
 // Kaiser 23 Dec notes 3 / 5: Move-day targets and Good-morning Bounces went on the Golden Grid page on paper (UTC)
 export const MDG_LIVE = "2026-12-23T00:00:00Z";
+// Kaiser 23 Dec note 7 (switch clean-up, no trade changes): the time the merged board went live
+export const CLEANUP_LIVE = "2026-12-23T00:00:00Z";
 // Kaiser 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
-export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper"; note: string };
+export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper" | "merged"; note: string };
 export const SWITCH_LOG: SwitchLogRow[] = [
+  ...([["No Reclaim at tide 0", "6a + 6c: a Reclaim at tide 0 is skipped only when the day has run 2.0 H1 ATR or more against it; paper: tide 0 without the 2 ATR condition"],
+    ["Q1a quiet day", "Q1a + Q1a at tide 4: every tide but 0, not when strong; paper: Q1a without tide 4"],
+    ["Second close", "second close + the $15 line, with the 22 Dec evening scope; paper: without the $15 line"],
+    ["Bounce target at tide 4", "the $12 target + the $7 lock; paper: without the $7 lock"],
+    ["Fed", "5a + 5b: no new entry from 08:00 New York on the Fed decision day to 08:00 New York the next day; paper: the Fed day alone, the day after alone"]] as const)
+    .map(([sw, note]): SwitchLogRow => ({ at: CLEANUP_LIVE, where: "Golden Grid + Harvest", sw, to: "merged", note: `Kaiser 23 Dec note 7 (clean-up, no trade changes): ${note}; off on Golden Signals where its parts are off` })),
   { at: MDG_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on paper", note: "Kaiser 23 Dec note 3: move day at 09:00 PKT (score above 0.2); Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, 09:00-17:59 PKT: $25 target, stop to the entry at $9; worked out and shown, not traded" },
   { at: MDG_LIVE, where: "Golden Grid", sw: "Good-morning Bounces", to: "on paper", note: "Kaiser 23 Dec note 5: good morning = M5 close out of the 06:00-06:59 PKT box with the daily trend by 09:00 PKT; Bounces M1-M6 at tide 4 with the trend from 09:00 PKT: $25 / $9 in place of $12 / $7; worked out and shown, not traded" },
   { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Wide signals", to: "on", note: "Kaiser 23 Dec note 4: a Wide-tier signal is not sent when the last closed M15 candle closed against its side of the M15 EMA 50; Top, Core, Reclaim M5-M6, Golden Grid and Golden Harvest unchanged" },

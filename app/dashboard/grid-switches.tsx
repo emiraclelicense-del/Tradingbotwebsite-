@@ -33,7 +33,7 @@ export default function GridSwitches({ g, product, data, loading, fromMs, toMs, 
   const set = (f: (u: (o: Record<string, boolean>) => Record<string, boolean>) => void, base: object) => (k: string, v: boolean) => f((o) => { const n = { ...o }; if (v === isOn(base, k)) delete n[k]; else n[k] = v; return n; });
   if (product === "grid") return <SwitchCards p="grid" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={sw} onSw={onSw} onReset={onReset}
     note={<p className="swc-sub">Golden Grid what-if: every Golden Grid figure of this dashboard follows (not saved). &quot;What it did&quot; = the trades the rule itself skipped / took / changed (a loss skipped = saved, +); &quot;Switch on makes&quot; counts the knock-on on the later trades too.{T.nr.any > 0 ? ` ${T.nr.any} trades the replay could not reproduce are kept as they are.` : ""}</p>}
-    did={(k, li) => (li == null ? null : line(li))}
+    did={(l) => (l.lis.length ? <>{l.lis.map((x, i) => <span key={x}>{i ? " · " : ""}{line(x, i ? T.lines[x] : "What it did")}</span>)}</> : null)}
     paper={(k) => (PAPER_OF[k] ?? []).filter((x) => !T.on[x]).map((x) => <small key={x} className="swc-line" style={{ display: "block" }}><i>paper · </i>{line(x, T.lines[x])}</small>)} />;
   if (product === "harvest") return <SwitchCards p="harvest" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={hsw} onSw={set(setHsw, HV_SW)} onReset={() => setHsw({})}
     note={<p className="swc-sub">Starting from the Golden Harvest board; a what-if here changes these cards only (the Golden Harvest page has its own board).</p>} />;

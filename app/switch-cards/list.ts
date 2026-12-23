@@ -25,6 +25,50 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
     ["gm", "Good-morning Bounces", 44], ["a1s", "Rebound 3-zone target", 17]])],
 ];
 export const CARD_KEYS = CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => s.k));
+const SW_BY = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s] as const)));
+
+// Kaiser 23 Dec note 7 (switch clean-up, no trade changes): five pairs on one switch each. The engine keeps both parts (old rows keep
+// their skip reasons): On = every part on, Off = the main part(s) off (the condition part as it is, so Off gives the same trades as
+// before). Each keeps today's other settings as paper lines.
+export type Merge = { k: string; label: string; main: string[]; cond: string[]; li: number[]; paper: [string, Record<string, boolean>][] };
+export const MERGES: Merge[] = [
+  { k: "s6a", label: "No Reclaim at tide 0", main: ["s6a"], cond: ["s6c"], li: [6, 8], paper: [["tide 0 without the 2 ATR condition", { s6a: true, s6c: false }]] },
+  { k: "qa", label: "Q1a quiet day", main: ["qa"], cond: ["qa4"], li: [19, 20], paper: [["Q1a without tide 4", { qa: true, qa4: false }]] },
+  { k: "sc", label: "Second close", main: ["sc"], cond: ["sc15"], li: [25], paper: [["the second close without the $15 line", { sc: true, sc15: false }]] },
+  { k: "bt", label: "Bounce target at tide 4", main: ["bt"], cond: ["btL"], li: [27], paper: [["the Bounce target without the $7 lock", { bt: true, btL: false }]] },
+  { k: "s5a", label: "Fed", main: ["s5a", "s5b"], cond: [], li: [4, 5], paper: [["the Fed day alone", { s5a: true, s5b: false }], ["the day after alone", { s5a: false, s5b: true }]] },
+];
+export const MERGE_OF = new Map(MERGES.map((m) => [m.k, m]));
+// a worker key that sets switches ("s6a=1,s6c=0") in place of turning one the other way
+export const setKey = (set: Record<string, boolean>) => Object.entries(set).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(",");
+export const mergedOn = (f: object, m: Merge) => m.main.every((k) => isOn(f, k)) && m.cond.every((k) => isOn(f, k));
+// what the merged buttons set
+export const mergedSet = (m: Merge, v: boolean): Record<string, boolean> => Object.fromEntries(v ? [...m.main, ...m.cond].map((k) => [k, true]) : m.main.map((k) => [k, false]));
+export const mergedKey = (f: object, m: Merge) => setKey(mergedSet(m, !mergedOn(f, m)));
+
+// the board after the clean-up: families, cards, lines (a merged line is named by its main key)
+export type Line = CardSw & { merge?: Merge; lis: number[] };
+export type CardBox = { title?: string; lines: Line[] };
+export type Family = { fam: string; what: string; fold?: boolean; cards: CardBox[] };
+const L = (k: string): Line => { const m = MERGE_OF.get(k), s = SW_BY.get(k)!; return m ? { ...s, label: m.label, merge: m, lis: m.li } : { ...s, label: k === "n1" ? "Old N1 lock (100k)" : s.label, lis: s.li == null ? [] : [s.li] }; };
+const one = (...ks: string[]): CardBox[] => ks.map((k) => ({ lines: [L(k)] }));
+export const LAYOUT: Family[] = [
+  { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11") },
+  { fam: "a) Dot switches", what: "the market condition", cards: one("dtp", "s3", "s6a", "t4r", "bba") },
+  { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl") },
+  { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }] },
+  { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
+  { fam: "Quiet-day lines", what: "the Golden Map label", cards: [{ title: "Quiet-day lines Q1a to Q1d", lines: ["qa", "qb", "qc", "qd"].map(L) }, ...one("qe")] },
+  { fam: "Exit", what: "Golden Map, with its exit switch", cards: one("sc", "scF", "bt", "rt", "rtc", "md", "gm", "a1s") },
+  { fam: "Off, on paper", what: "off on the board, worked out on paper every day", fold: true, cards: one("gbl", "n1", "c1", "q1") },
+];
+export const LINES = LAYOUT.flatMap((f) => f.cards.flatMap((c) => c.lines));
+// the line is on (a merged line: every part on)
+export const lineOn = (f: object, l: Line) => (l.merge ? mergedOn(f, l.merge) : isOn(f, l.k));
+// what a line's buttons set
+export const lineSet = (l: Line, v: boolean): Record<string, boolean> => (l.merge ? mergedSet(l.merge, v) : { [l.k]: v });
+// the worker keys of a product's board: each line the other way, and each merged line's paper lines
+export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (p === "signals" && LOT_KEYS.has(l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
 // the switches that act on the lot only: not used on the signals (each signal has its tier lot)
 export const LOT_KEYS = new Set(CARD_FAMILIES.flatMap(([, , l]) => l.filter((s) => s.kind === "lot").map((s) => s.k)));
 
@@ -36,5 +80,6 @@ export const swOf = (p: CardProduct, chg: Record<string, boolean> = {}) => ({ ..
 export const onOf = (f: object, k: string) => isOn(f, k);
 // "paper": off, but worked out and shown (Move-day targets / Good-morning Bounces with their paper switch)
 export const paperOf = (f: object, k: string) => (k === "md" || k === "gm") && !isOn(f, k) && (f as Record<string, unknown>)[`${k}P`] === true;
-// the filters a switch flip uses: the switch the other way (a paper switch turned on is simply on)
-export const flipOf = (f: Record<string, unknown>, k: string) => ({ ...f, [k]: !isOn(f, k) });
+// the filters a worker key uses: the switch the other way (a paper switch turned on is simply on), or "a=1,b=0" set
+export const flipOf = (f: Record<string, unknown>, k: string) => (k.includes("=")
+  ? { ...f, ...Object.fromEntries(k.split(",").map((x) => { const [a, b] = x.split("="); return [a, b === "1"]; })) } : { ...f, [k]: !isOn(f, k) });

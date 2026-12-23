@@ -81,7 +81,7 @@ export default function GoldenHarvestPage() {
       <p className="gm-plan-what gm-hv-note">These act on Harvest&apos;s Golden Grid trades only (signals and tests follow the Golden Signals lists, switches off). The lot switches change the Golden Grid trades&apos; base lot 0.05. {!isDef && <button type="button" className="gm-link" onClick={() => setSw(SW)}>Back to the Harvest default</button>}</p>
       {/* Kaiser 23 Dec note 6: the switches as cards with the Harvest account with each one on and off (the board's own switches) */}
       <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
-        onSw={(k, v) => setSw({ ...sw, [k]: v } as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
+        onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
 
     <section className="tv-hero" aria-label="Golden Harvest at its lot plan, after cost">

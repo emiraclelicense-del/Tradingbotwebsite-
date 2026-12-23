@@ -275,7 +275,7 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 }
 .gm-switches{grid-column:1/-1;border:1px solid #253238;border-radius:10px;background:#0e161a;padding:10px 14px}
 .gm-switches>summary{cursor:pointer;font-size:13px;font-weight:700;color:#c4d0cc}
-.gm-switch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:10px;margin-top:10px}
+.gm-switch-grid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}@media (min-width:640px){.gm-switch-grid{grid-template-columns:1fr 1fr}}
 .gm-filters{margin:0 0 14px;border:1px solid #253238;border-radius:10px;background:#0e161a;padding:10px 14px}
 .gm-filters>summary{cursor:pointer;font-size:13px;font-weight:700;color:#c4d0cc}
 .gm-filters[open]>summary{margin-bottom:10px}
@@ -383,3 +383,9 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .swc-muted{color:var(--swc-m)}
 .swc-pos{color:var(--swc-pos)}.swc-neg{color:var(--swc-neg)}
 .gs-swc>summary{cursor:pointer;font-size:13.5px;padding:4px 0;color:#c4d0cc}
+/* Kaiser 23 Dec note 7: cards with several lines, the folded "Off, on paper" group */
+.swc-card-t{margin:0 0 4px;font-size:13.5px}
+.swc-sub-line{padding:6px 0;border-top:1px dashed var(--swc-b)}.swc-sub-line:first-of-type{border-top:0;padding-top:0}
+.swc-sub-line.swc-chg{box-shadow:inset 3px 0 0 #f0b429;padding-left:8px}
+.swc-fold{margin-top:14px}.swc-fold>summary{cursor:pointer;margin:0 0 6px}
+.gm-multi-line{padding:8px 0;border-top:1px dashed #253238}.gm-multi-line:first-of-type{border-top:0;padding-top:2px}.gm-multi-h{display:block;font-size:13px;margin-bottom:4px}.gm-sw-fold>summary{cursor:pointer}

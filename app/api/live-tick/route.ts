@@ -1,54 +1,42 @@
-// GET /api/live-tick (user 23 Dec: the live chart every second): the gold price now, from the OANDA practice price stream
-// (XAU_USD, mid of bid and ask). The server keeps ONE stream open while a page asks (closed 2 minutes after the last ask) and
-// every page reads the newest price here once a second. The token and account stay in the server's settings:
-//   OANDA_TOKEN    the OANDA practice API token
-//   OANDA_ACCOUNT  the OANDA practice account id (e.g. 101-004-1234567-001)
-//   OANDA_STREAM   optional, default https://stream-fxpractice.oanda.com (the live accounts: https://stream-fxtrade.oanda.com)
-// Answer: { px, bid, ask, t (ms of OANDA's price time), age (ms), on (stream open), err }. Nothing is stored.
+// /api/live-tick (user 23 Dec: the live chart every second, from MT5): the gold price now.
+//   POST  from the MT5 tick feed (TV_Webhook/GoldenTickFeed.mq5 on the VPS, once a second):
+//         {"token":"<M1_FEED_TOKEN>","sym":"XAUUSDp","bid":3607.12,"ask":3607.31,"tms":<the tick's time, broker ms>}
+//   GET   for the pages: { px (mid of bid and ask), bid, ask, sym, t (ms UTC the newest tick arrived), age (ms), mins, err }
+//         mins = the MT5 mid at the close of each of the last 10 minutes, [unix minute, mid], so a page can measure the
+//         broker's distance to the TradingView 1-minute closes (OANDA) and shift the price by it.
+// The token is the M1 feed's (M1_FEED_TOKEN, else EA_LOG_TOKEN, in the server's settings). Nothing is stored: the price lives in the server's memory.
+import { timingSafeEqual } from "crypto";
+
 export const dynamic = "force-dynamic";
 
-type State = { px: number | null; bid: number | null; ask: number | null; t: number; err: string; on: boolean; ask0: number; failAt: number };
-const S: State = ((globalThis as { __liveTick?: State }).__liveTick ??= { px: null, bid: null, ask: null, t: 0, err: "", on: false, ask0: 0, failAt: 0 });
-const IDLE_MS = 120_000, RETRY_MS = 10_000;
+type State = { px: number | null; bid: number | null; ask: number | null; sym: string; t: number; tms: number; mins: Map<number, number> };
+const S: State = ((globalThis as { __liveTick?: State }).__liveTick ??= { px: null, bid: null, ask: null, sym: "", t: 0, tms: 0, mins: new Map() });
 
-async function run() {
-  if (S.on) return;
-  const tok = process.env.OANDA_TOKEN, acc = process.env.OANDA_ACCOUNT, host = process.env.OANDA_STREAM || "https://stream-fxpractice.oanda.com";
-  if (!tok || !acc) { S.err = "the per-second price is not set up on the server yet (OANDA_TOKEN, OANDA_ACCOUNT)"; S.failAt = Date.now(); return; }
-  S.on = true;
-  const ctrl = new AbortController();
-  try {
-    const r = await fetch(`${host}/v3/accounts/${encodeURIComponent(acc)}/pricing/stream?instruments=XAU_USD`, { headers: { Authorization: `Bearer ${tok}` }, signal: ctrl.signal, cache: "no-store" });
-    if (!r.ok || !r.body) throw new Error(`OANDA answered ${r.status}`);
-    S.err = "";
-    const rd = r.body.getReader(), dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      // OANDA sends a heartbeat every 5 seconds, so this is checked at least that often
-      if (Date.now() - S.ask0 > IDLE_MS) { ctrl.abort(); break; }
-      const { value, done } = await rd.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (!line) continue;
-        let m: { type?: string; time?: string; bids?: { price: string }[]; asks?: { price: string }[] };
-        try { m = JSON.parse(line); } catch { continue; }
-        if (m.type !== "PRICE") continue;
-        const b = Number(m.bids?.[0]?.price), a = Number(m.asks?.[0]?.price), t = Date.parse(m.time ?? "");
-        if (Number.isFinite(b) && Number.isFinite(a)) { S.bid = b; S.ask = a; S.px = Math.round(((a + b) / 2) * 1000) / 1000; S.t = Number.isFinite(t) ? t : Date.now(); }
-      }
-    }
-  } catch (e) {
-    if (!ctrl.signal.aborted) { S.err = e instanceof Error ? e.message : String(e); S.failAt = Date.now(); }
-  } finally {
-    S.on = false;
-  }
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+export async function POST(req: Request) {
+  const want = process.env.M1_FEED_TOKEN || process.env.EA_LOG_TOKEN;
+  if (!want) return Response.json({ error: "no feed token on the server" }, { status: 500 });
+  let j: { token?: unknown; sym?: unknown; bid?: unknown; ask?: unknown; tms?: unknown };
+  try { j = await req.json(); } catch { return Response.json({ error: "bad JSON" }, { status: 400 }); }
+  if (typeof j.token !== "string" || !same(j.token, want)) return Response.json({ error: "bad token" }, { status: 401 });
+  const bid = Number(j.bid), ask = Number(j.ask), tms = Number(j.tms);
+  if (!(bid > 0 && ask > 0 && ask >= bid && ask - bid < 20)) return Response.json({ error: "bad price" }, { status: 400 });
+  const now = Date.now(), mid = Math.round(((bid + ask) / 2) * 1000) / 1000;
+  // a tick the feed sent before (the market is quiet or shut) keeps its first arrival time, so its age grows
+  if (!Number.isFinite(tms) || tms !== S.tms || S.px == null) { S.tms = Number.isFinite(tms) ? tms : 0; S.t = now; }
+  S.bid = bid; S.ask = ask; S.px = mid; S.sym = typeof j.sym === "string" ? j.sym.slice(0, 20) : "";
+  // the mid at the close of this minute = the last one received in it
+  const m = Math.floor(now / 60000); S.mins.set(m, mid);
+  for (const k of S.mins.keys()) if (k < m - 180) S.mins.delete(k);
+  return Response.json({ ok: true });
 }
 
 export async function GET() {
-  const now = Date.now();
-  S.ask0 = now;
-  if (!S.on && now - S.failAt > RETRY_MS) void run();
-  return Response.json({ px: S.px, bid: S.bid, ask: S.ask, t: S.t || null, age: S.t ? now - S.t : null, on: S.on, err: S.err || null }, { headers: { "cache-control": "no-store" } });
+  const now = Date.now(), m = Math.floor(now / 60000);
+  const mins = [...S.mins.entries()].filter(([k]) => k < m).sort((a, b) => a[0] - b[0]).slice(-10);
+  const age = S.t ? now - S.t : null;
+  return Response.json({ px: S.px, bid: S.bid, ask: S.ask, sym: S.sym || null, t: S.t || null, age, mins,
+    err: S.px == null ? "no price from the MT5 tick feed yet" : age != null && age > 15000 ? "no new MT5 tick in the last 15 seconds" : null },
+    { headers: { "cache-control": "no-store" } });
 }

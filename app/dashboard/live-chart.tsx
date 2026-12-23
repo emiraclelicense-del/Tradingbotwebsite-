@@ -65,15 +65,16 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const [sec, setSec] = useState(0), [duka, setDuka] = useState<Map<number, number>>(new Map());
   const [aset, setAset] = useState<AlertSet>(loadSet), [log, setLog] = useState<LogRow[]>([]), [showA, setShowA] = useState(false), [showLog, setShowLog] = useState(false);
   const [toast, setToast] = useState<string[]>([]);
-  // the price every second (user 23 Dec): /api/live-tick (OANDA practice stream on the server), read while the tab is shown and
-  // the market is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles)
-  const [tick, setTick] = useState<{ px: number; t: number } | null>(null), [tickErr, setTickErr] = useState("");
+  // the price every second (user 23 Dec): /api/live-tick (the MT5 tick feed on the VPS), read while the tab is shown and the market
+  // is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles). raw = the broker's mid, mins =
+  // its mid at the close of the last minutes (to measure its distance to the TradingView closes)
+  const [tick, setTick] = useState<{ px: number; t: number; raw: number; sym: string; mins: [number, number][] } | null>(null), [tickErr, setTickErr] = useState("");
   useEffect(() => {
     let busy = false;
     const read = async () => {
       if (busy || document.visibilityState !== "visible" || !marketOpen(Date.now())) return; busy = true;
-      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; t: number | null; age: number | null; err: string | null };
-        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, t: j.t }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? (j.px != null ? "no new price" : "waiting for the first price")); }
+      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; t: number | null; age: number | null; sym: string | null; mins?: [number, number][]; err: string | null };
+        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, raw: j.px, t: j.t, sym: j.sym ?? "MT5", mins: j.mins ?? [] }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? "no new price"); }
       } catch { setTick(null); setTickErr("not reachable"); } finally { busy = false; }
     };
     void read(); const id = setInterval(read, 1000); return () => clearInterval(id);
@@ -233,10 +234,18 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     if (aset.sound) beep(got.some((a) => a.tone === "bad") ? "bad" : got.some((a) => a.tone === "good") ? "good" : "info");
     if (aset.notify) for (const a of got) notify(a.text);
   }, [candles, rows, closed, whole, m5Close, bk.px, lastM, aset]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the broker's distance to the TradingView (OANDA) closes: TradingView close - MT5 mid at the close of the newest minute both have;
+  // until one is known the price is shown but the figures stay on the last 1-minute close
+  const offRef = useRef<{ m: number; d: number } | null>(null);
+  if (tick) { const cm = new Map(candles.slice(-15).map((c) => [c.m, c.c])), pm = Date.parse(bk.pxT);
+    if (bk.px != null && Number.isFinite(pm)) cm.set(Math.floor(pm / 60000), bk.px);   // the figures' own price at their minute
+    for (let i = tick.mins.length - 1; i >= 0; i--) { const [m, v] = tick.mins[i], c = cm.get(m); if (c != null) { if (!offRef.current || offRef.current.m < m) offRef.current = { m, d: Math.round((c - v) * 1000) / 1000 }; break; } }
+    if (offRef.current) tick.px = Math.round((tick.raw + offRef.current.d) * 1000) / 1000; }
+  const offset = offRef.current;
   // the forming candle moves with the price every second (the 1-minute candles redraw it when the next one arrives)
   const liveBar = useRef<{ key: Bar[]; m: number; o: number; h: number; l: number } | null>(null);
   useEffect(() => {
-    const A = api.current; if (!A || !tick || !B.length) return;
+    const A = api.current; if (!A || !tick || !offRef.current || !B.length) return;
     const last = B[B.length - 1], bm = Math.floor(Math.floor(tick.t / 60000) / tf) * tf; if (bm < last.m) return;
     let lb = liveBar.current;
     if (!lb || lb.key !== B || lb.m !== bm) lb = bm === last.m ? { key: B, m: bm, o: last.o, h: last.h, l: last.l } : { key: B, m: bm, o: last.c, h: last.c, l: last.c };
@@ -245,7 +254,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   }, [tick, B, tf]);
   // "within $2 of a stop" every second as well (only once the minute check has learned the state, so nothing old fires)
   useEffect(() => {
-    if (!tick || !M.current.seeded || !aset.near) return;
+    if (!tick || !offRef.current || !M.current.seeded || !aset.near) return;
     const S: Snap = { now: tick.t, px: tick.px, pxMin: Math.floor(tick.t / 60000), open: rows.filter((r) => M.current.open.has(r.key)).map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: false, stop: r.stop, emg: r.emg, m5Stop: null })),
       closed: [], whole: [], m5Close: null, feedGap: null, demo: null };
     const got = check(S, M.current, { ...aset, open: false, t1: false }).filter((a) => a.k === "near");
@@ -272,7 +281,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
 
   // ---- the panel ----
   // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
-  const pxNow = tick?.px ?? bk.px, dPx = tick && bk.px != null ? tick.px - bk.px : 0;
+  const live = tick && offset ? tick : null, pxNow = live?.px ?? bk.px, dPx = live && bk.px != null ? live.px - bk.px : 0;
   const plNow = (r: LiveRow) => (r.pl == null ? null : r.pl + dPx * r.dir * r.openLot * 100);
   const openNow = (bk.n ? tiles.open : 0) + rows.reduce((a, r) => a + (r.pl == null ? 0 : dPx * r.dir * r.openLot * 100), 0);
   const total = tiles.closed + openNow, hi = Math.max(high ?? total, total), lotsB = bk.lots.buy, lotsS = bk.lots.sell;
@@ -311,7 +320,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     </div>}
     <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)} · cursor {hover.p.toFixed(2)}{pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}</>
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
-      : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · per-second price: {tickErr}</small> : null}</> : "·"}</p>
+      : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub">({tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to TradingView` : ", measuring its distance to TradingView: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
     <div ref={el} className="gd-live-chart" />
 

@@ -19,6 +19,8 @@ export const HV_SW = {
   qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, bt: true, rt: true, wsw: true, na11: false,
   // 22 Dec (decided) New York lock: on, as on the Golden Grid (its day line = the Golden Grid figure of the same trades)
   nyl: true,
+  // 23 Dec paper lines T2 / RM / TG: on paper only (worked out on Harvest's own trades, no trade changes)
+  t2: false, rm: false, tg: false,
 };
 // 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
 export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false };

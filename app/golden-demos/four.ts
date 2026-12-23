@@ -104,6 +104,24 @@ export function hourBars(f: FourData | null | undefined) {
   f.hb.split(";").forEach((s, i) => { if (!s) return; const [a, b, d] = s.split(",").map(Number); const h = (a + prev) / 100, l = (b + prev) / 100; prev += d; out.push({ t: (f.hb0! + i) * 60, h, l, c: prev / 100 }); });
   hbCache.set(f, out); return out;
 }
+// 23 Dec (state of the day, TG): EMA 20 and EMA 50 of the closed H4 candles on the UTC clock (00:00, 04:00 ... 20:00; close =
+// the close of the last H1 candle in it), from the first H4 close of 1 Oct as the start of both; h4EmaAt = the reading of the last
+// H4 candle closed at or before ms (unix ms): [e20, e50], or null before the first
+const h4Cache = new WeakMap<FourData, [number, number, number][]>();
+export function h4EmaAt(f: FourData | null | undefined, ms: number): [number, number] | null {
+  if (!f) return null;
+  let pts = h4Cache.get(f);
+  if (!pts) {
+    const hb = hourBars(f) ?? [], cl = new Map<number, number>();
+    for (const b of hb) cl.set(Math.floor((b.t * 60) / 14400) * 14400, b.c);
+    let e20 = NaN, e50 = NaN; pts = [];
+    for (const s0 of [...cl.keys()].sort((a, b) => a - b)) { const c = cl.get(s0)!; if (Number.isNaN(e20)) { e20 = c; e50 = c; } else { e20 = (2 / 21) * c + (19 / 21) * e20; e50 = (2 / 51) * c + (49 / 51) * e50; } pts.push([(s0 + 14400) * 1000, e20, e50]); }
+    h4Cache.set(f, pts);
+  }
+  let lo = 0, hi = pts.length - 1, at = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= ms) { at = m; lo = m + 1; } else hi = m - 1; }
+  return at < 0 ? null : [pts[at][1], pts[at][2]];
+}
 // from 21 Oct: the 24-hour position (18 Dec v4) reads the 1,440 1-minute candles before an entry, back over the weekend
 const PX_FROM = Date.parse("2026-10-21T00:00:00Z") / 1000;
 // the decoded 1-minute candles (high, low, close by minute from pb; NaN = no candle), worked out once per FourData

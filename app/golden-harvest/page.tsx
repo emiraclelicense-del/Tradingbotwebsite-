@@ -13,6 +13,8 @@ import PlanBox from "../golden-demos/plan-box";
 import { planSources } from "../golden-signals/report";
 import SwitchCards from "../switch-cards/cards";
 import { isOn } from "../dashboard/switch-fams";
+import { DayStateBar, PaperLineTables } from "../golden-demos/paper-lines-view";
+import { PP_KEYS, ppFigures } from "../golden-demos/paper-lines";
 import { HV_ACCT as ACCT, HV_CHANGES, HV_PART as PART, HV_SW as SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
@@ -48,6 +50,9 @@ export default function GoldenHarvestPage() {
   const tier = useMemo(() => (src ? hvTier(src) : new Map<string, number>()), [src]);
   const rec: PTrade[] = useMemo(() => (src ? hvRecord(g, src, sw) : []), [g, src, sw]);
   const per = useMemo(() => rec.filter((t) => t.s0 >= g.from / 60000 && t.s0 < g.to / 60000), [rec, g.from, g.to]);
+  // 23 Dec paper lines T2 / RM / TG on Harvest's own trades (its lots), the marks and the state of the day from its engine run
+  const hvPP = useMemo(() => { const at = new Map(g.recRows().map((r) => [r.tk ?? r.key, r]));
+    return ppFigures(per.map((t) => { const r = at.get(t.key); return { key: t.key, t: t.s0 * 60000, play: t.play, tf: r?.tf ?? "", side: r?.side ?? "", v: t.v1 * t.lot, pp: r?.pp }; }), g.ppDays, g.from, g.to); }, [g, per]);
   const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
   const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
   const full = useMemo(() => hvStats(rec, data.four, tier), [rec, data.four, tier]);
@@ -83,6 +88,12 @@ export default function GoldenHarvestPage() {
       <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
         onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
+
+    {!loading && <section className="table-card"><div className="table-title"><div><p className="eyebrow">PAPER LINES · 23 DEC</p><h2>T2 · RM · TG on Harvest&apos;s own trades</h2>
+      <p className="entry-sub">Paper only, no trade changes: from six years of back-test zones (RM and TG have not met one live day) · each trade at its Harvest lot, Golden Map, after $17 a lot · a trade marked by more than one line is under each; &quot;all three together&quot; counts it once</p></div></div>
+      <DayStateBar days={g.ppDays} />
+      {PP_KEYS.map((k) => <PaperLineTables key={k} P={hvPP} k={k} on={k === "all" ? sw.t2 && sw.rm && sw.tg : sw[k]} />)}
+    </section>}
 
     <section className="tv-hero" aria-label="Golden Harvest at its lot plan, after cost">
       <span className="tv-hero-label">Golden Harvest P/L · its lot plan · Golden Map · after $17 cost</span>

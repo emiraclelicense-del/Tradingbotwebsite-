@@ -23,6 +23,8 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
   ["Exit", "Golden Map, with its exit switch", G("exit", [["sc", "Second close (M5-close stop)", 25], ["sc15", "Second close · the $15 line (first stop close)", null], ["scF", "Second close · further against", 26],
     ["bt", "Bounce target at tide 4", 27], ["rt", "Reclaim target at tide 4", 35], ["btL", "Bounce target · the $7 lock", null], ["rtc", "Rebound two-close stop", 42], ["md", "Move-day targets", 43],
     ["gm", "Good-morning Bounces", 44], ["a1s", "Rebound 3-zone target", 17]])],
+  // 23 Dec paper lines (Golden Grid and Golden Harvest, on paper only; pp3 = the three together, a trade once)
+  ["Paper lines", "on paper only, no trade changes", G("gate", [["t2", "T2 · Reclaim against the daily trend at tide 2", 45], ["rm", "RM · Rising market", 46], ["tg", "TG · Turn guard", 47], ["pp3", "All three together", 48]])],
 ];
 export const CARD_KEYS = CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => s.k));
 const SW_BY = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s] as const)));
@@ -37,6 +39,8 @@ export const MERGES: Merge[] = [
   { k: "sc", label: "Second close", main: ["sc"], cond: ["sc15"], li: [25], paper: [["the second close without the $15 line", { sc: true, sc15: false }]] },
   { k: "bt", label: "Bounce target at tide 4", main: ["bt"], cond: ["btL"], li: [27], paper: [["the Bounce target without the $7 lock", { bt: true, btL: false }]] },
   { k: "s5a", label: "Fed", main: ["s5a", "s5b"], cond: [], li: [4, 5], paper: [["the Fed day alone", { s5a: true, s5b: false }], ["the day after alone", { s5a: false, s5b: true }]] },
+  // 23 Dec paper lines: "all three together" = T2, RM and TG at once (a trade marked by more than one is left out once)
+  { k: "pp3", label: "All three together (T2 + RM + TG, a trade once)", main: ["t2", "rm", "tg"], cond: [], li: [48], paper: [] },
 ];
 export const MERGE_OF = new Map(MERGES.map((m) => [m.k, m]));
 // a worker key that sets switches ("s6a=1,s6c=0") in place of turning one the other way
@@ -60,7 +64,9 @@ export const LAYOUT: Family[] = [
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
   { fam: "Quiet-day lines", what: "the Golden Map label", cards: [{ title: "Quiet-day lines Q1a to Q1d", lines: ["qa", "qb", "qc", "qd"].map(L) }, ...one("qe")] },
   { fam: "Exit", what: "Golden Map, with its exit switch", cards: one("sc", "scF", "bt", "rt", "rtc", "md", "gm", "a1s") },
-  { fam: "Off, on paper", what: "off on the board, worked out on paper every day", fold: true, cards: one("gbl", "n1", "c1", "q1") },
+  { fam: "Off, on paper", what: "off on the board, worked out on paper every day", fold: true, cards: [...one("gbl", "n1", "c1", "q1"),
+    // 23 Dec: T2 / RM / TG, paper only (from six years of back-test zones; RM and TG have not met one live day)
+    { title: "Paper lines T2 · RM · TG (23 Dec)", lines: ["t2", "rm", "tg", "pp3"].map(L) }] },
 ];
 export const LINES = LAYOUT.flatMap((f) => f.cards.flatMap((c) => c.lines));
 // the line is on (a merged line: every part on)
@@ -68,9 +74,12 @@ export const lineOn = (f: object, l: Line) => (l.merge ? mergedOn(f, l.merge) : 
 // what a line's buttons set
 export const lineSet = (l: Line, v: boolean): Record<string, boolean> => (l.merge ? mergedSet(l.merge, v) : { [l.k]: v });
 // the worker keys of a product's board: each line the other way, and each merged line's paper lines
-export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (p === "signals" && LOT_KEYS.has(l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
+export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (p === "signals" && SIG_UNUSED.has(l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
 // the switches that act on the lot only: not used on the signals (each signal has its tier lot)
 export const LOT_KEYS = new Set(CARD_FAMILIES.flatMap(([, , l]) => l.filter((s) => s.kind === "lot").map((s) => s.k)));
+// 23 Dec: the paper lines T2 / RM / TG are for Golden Grid and Golden Harvest only (not used on the signals)
+export const PP_SW = new Set(["t2", "rm", "tg", "pp3"]);
+export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
 
 export const PRODUCT_NAME: Record<CardProduct, string> = { grid: "Golden Grid", harvest: "Golden Harvest", signals: "Golden Signals" };
 // the switches of each product as it runs (its own board / the lists' fixed set)

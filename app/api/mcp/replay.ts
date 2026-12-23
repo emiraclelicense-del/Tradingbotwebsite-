@@ -11,7 +11,7 @@ import { planSources } from "../../golden-signals/report";
 import { BOARD_PRODUCTS, board, boardLines } from "../../switch-cards/board";
 import { didOf, figOf, runOf, type Fig, type Run } from "../../switch-cards/compute";
 import type { FlipRes } from "../../switch-cards/flips.worker";
-import { LINES, LOT_KEYS, PRODUCT_NAME, flipOf, lineOn, mergedKey, mergedOn, onOf, paperOf, setKey, swOf as cardSw, type CardProduct } from "../../switch-cards/list";
+import { LINES, PP_SW, SIG_UNUSED, PRODUCT_NAME, flipOf, lineOn, mergedKey, mergedOn, onOf, paperOf, setKey, swOf as cardSw, type CardProduct } from "../../switch-cards/list";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "../replay/candles";
 import { HEAD, build, mondayOf, weekTrades } from "../replay/data";
@@ -100,7 +100,7 @@ export async function replayTool(name: string, a: A, pub: Db) {
       if (data.error) throw new Error(data.error);
       const f = cardSw(cp), want = typeof a.switch === "string" && a.switch.trim() ? new Set(a.switch.split(",").map((x) => x.trim())) : null;
       const d0 = ymd(a.from), d1 = ymd(a.to), from = d0 ? tradingDayStart(d0) : 0, to = d1 ? tradingDayEnd(d1) : Infinity;
-      const lines = LINES.filter((l) => !want || want.has(l.k)), stOf = (l: (typeof LINES)[number]) => (paperOf(f, l.k) ? "paper" : lineOn(f, l) ? "on" : "off");
+      const lines = LINES.filter((l) => !want || want.has(l.k)), stOf = (l: (typeof LINES)[number]) => (paperOf(f, l.k) || (PP_SW.has(l.k) && !lineOn(f, l)) ? "paper" : lineOn(f, l) ? "on" : "off");
       const base: Run = runOf(cp, data, f), res: Record<string, FlipRes> = {};
       const fig = (x: Fig) => ({ total: m2(x.total), trades: x.n, drawdown: m2(x.dd), worst_day: x.worst ? { day: x.worst.day, usd: m2(x.worst.usd) } : null, losing_days: x.losing, days: x.days });
       const flip = (k: string) => { if (res[k]) return; const r = runOf(cp, data, flipOf(f, k)), on = !k.includes("=") && onOf(f, k), A = on ? base : r, Bx = on ? r : base;
@@ -109,7 +109,7 @@ export async function replayTool(name: string, a: A, pub: Db) {
         product: PRODUCT_NAME[cp], period: d0 || d1 ? `${d0 || "start"} to ${d1 || "now"}` : "the whole record", now: fig(figOf(base, data, from, to)),
         basis: "Golden Map after the $17 cost, at the lot used (Golden Grid base lot 0.1; Golden Harvest its lot plan; Golden Signals the tier lots); drawdown: Golden Grid closed trades in the order they closed, Golden Harvest with the open trades minute by minute, Golden Signals closed results in entry order. six_years: the six-year back-test files hold the versions' switches only, none of these.",
         cards: lines.map((l) => {
-          if (cp === "signals" && LOT_KEYS.has(l.k)) return { key: l.k, switch: l.label, state: "not used", note: "not used on signals (each signal has its tier lot)" };
+          if (cp === "signals" && SIG_UNUSED.has(l.k)) return { key: l.k, switch: l.label, state: "not used", note: PP_SW.has(l.k) ? "not used on signals (a Golden Grid and Golden Harvest paper line)" : "not used on signals (each signal has its tier lot)" };
           // as the cards (cards.tsx lineRes): a merged line from its own key, On / Off the right way round
           let r: FlipRes | null = null;
           if (!l.merge) { flip(l.k); r = res[l.k]; }

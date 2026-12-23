@@ -278,7 +278,7 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "Tide 0 Reclaim": ["Golden Reclaim", "switch 6a (tide): skips a Reclaim with tide 0 (with 6c, on by default from 17 Dec evening: only when the day ran 2.0 H1 ATR or more against the trade) = none of the four signs on its side at the entry (daily trend EMA 20 / 50; the day's run from the 18:05 New York open of 1 x H1 ATR or more; H1 close against its EMA 50; M15 close against its EMA 50). Switch 6b gives the tide 4 trades lot x1.13", "page and connector: on by default (17 Dec), with 6b"],
   "V1 Shanghai volume": ["Golden Bounce M1-M5", "17 Dec: direction = the sign of the sum over the 1-minute candles 01:00-01:14 UTC of sign(close - open) x tick volume; when not 0, a Bounce M1-M5 entered 01:15-02:14 UTC on the side against it is skipped", "page and connector: off by default (followed)"],
   "N1 New York lock": ["every play", "17 Dec: no new entry 08:00-17:00 New York when the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $10,000 or more at the base lot 0.1 (read before rounding the lots; was $100,000 at the base lot 1)", "page and connector: off by default (followed)"],
-  "Tide 4 release": ["every play", "17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block is taken by the live rules and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day)", "page and connector: on by default"],
+  "Tide 4 release": ["every play", "17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block was taken by the live rules before its entry or in the same minute (24 Dec; until then: at any time) and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); 24 Dec: decided at the entry, a row still running is taken and open from its entry minute", "page and connector: on by default"],
   "Double turn pause": ["every play", "18 Dec v2: H1 structure UP when an H1 close is above the highest high of the previous N closed H1 candles (N = 8, a setting), DOWN when below their lowest low, else as before (H1 candles from 1 Oct); a turn = a change at that H1 close; a turn within 6 hours of the one before (double turn) = no new entry until clear (the default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or for 4 hours (a setting); a new double turn inside starts it again; open trades run on", "page and connector: on by default, until clear"],
   "Bull→Bear Asia only": ["every play", "18 Dec v2: while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry from 05:00 to 21:00 UTC (10:00 to 02:00 PKT); entries before 05:00 UTC stay", "page and connector: on by default"],
   "NY first hour release": ["Golden Reclaim M1-M6", "18 Dec v2: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit), also with other tags such as Golden Flow V1 released; other skip reasons, dots, plays and charts stay skipped", "page and connector: on by default"],
@@ -408,6 +408,7 @@ export const TP1_FIX_NOTE = "TP1 time recalculated on 1-minute candles";
 export const RUN_LATE_NOTE = "time = all parts closed (Run and Split): the script does not send the runner's own exit time";
 export const MIN_NOTE = "Minute from the 1-minute candles (the script stamped the chart candle)";
 const minNote = (what: string) => `${MIN_NOTE}: ${what}`;
+export const NO_EXIT_NOTE = "Exit time and price worked out on the 1-minute candles at once (the script sent the result without an exit minute; same exit prices, the result stays the one stored)";
 export const EXIT_FIX_NOTE = "Exit time recalculated on 1-minute candles (the script did not send it for this older row; same rules, the result matches the stored one)";
 export const unixUtc = (x?: string) => (x && /^\d{9,11}$/.test(x) ? new Date(Number(x) * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
 export const playOf = (bot: string): Play | null => PLAYS.find((p) => bot.includes(p)) ?? null;
@@ -1336,7 +1337,30 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const m = firstReach(s0, dir, t1.px);
       if (m != null) { const t = new Date(m * 60000).toISOString(), old = t1.t; xp = { ...xp, t1: { ...t1, t } }; if (xp.strike?.t === old) xp = { ...xp, strike: { ...xp.strike, t } }; ch = true; }
     }
+    // 24 Dec (point 2): a closed row with a result but no exit minute of its own (an older script version, e.g. the released
+    // SKIP RANGING Bounce H1 of 23 Dec 05:56 UTC): its first-target minute from the entry, then each part at its price (below),
+    // on the 1-minute candles at once, so the day's minute line has its exit; the row's closed time = the last part out
+    let nx = false;
+    if (x.pl != null && xp.t1?.hit && !xp.t1.t && xp.t1.px != null) {
+      const m = firstReach(s0, dir, xp.t1.px);
+      if (m != null) { const t = new Date(m * 60000).toISOString(), t1o = xp.t1; xp = { ...xp, t1: { ...t1o, t } }; if (xp.strike && !xp.strike.t && xp.strike.px === t1o.px) xp = { ...xp, strike: { ...xp.strike, t, fix: true } }; ch = nx = true; }
+    }
     const tp = xp.t1?.px ?? null, tHit = xp.t1?.hit && xp.t1.t ? mOf(xp.t1.t) : null, end = PX.pb + PX.c.length - 1;
+    if (x.pl != null) for (const k of ["run", "strike", "guard"] as const) {
+      const p = xp[k]; if (!p || p.t || p.px == null) continue;
+      const back = tp != null && (p.px - tp) * dir < -0.0101 && (p.px - e) * dir > -1.5;   // between the entry and the first target: after the target
+      if (back && tHit == null) continue;
+      const a = back ? tHit! + 1 : s0, b = Math.min(end, s0 + 7 * 1440), m5 = m5RunAt(dir, p.px, new Date(a * 60000).toISOString(), new Date(b * 60000).toISOString());
+      let m: number | null = m5 == null ? null : m5 / 60000;
+      if (m == null) for (let q = a; q <= b; q++) if (near(q, p.px, 0.0101)) { m = q; break; }
+      if (m != null) { xp = { ...xp, [k]: { ...p, t: new Date(m * 60000).toISOString(), fix: true, late: false } }; ch = nx = true; }
+    }
+    if (nx) {
+      const ci = r.times.findIndex(([l]) => l === "Closed");
+      const last = [xp.run?.t, xp.strike?.t, xp.guard?.t].filter((t): t is string => !!t).sort().pop() ?? "";
+      if (ci >= 0 && !r.times[ci][1] && last) { const nt = [...r.times] as [string, string][]; nt[ci] = ["Closed", last]; return { ...r, xp, times: nt, details: [NO_EXIT_NOTE, ...r.details] }; }
+      return { ...r, xp, details: [NO_EXIT_NOTE, ...r.details] };
+    }
     // the exit part only for the rows whose exit time is the chart candle's closed time (old script rows, the team's fix 3)
     if (r.details.some((d) => d.startsWith("Exit time = the row's closed time"))) for (const k of ["run", "strike", "guard"] as const) {
       const p = xp[k]; if (!p?.t || p.px == null) continue;
@@ -1374,7 +1398,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const exitMsOf = (r: Row) => { const m = Date.parse(r.mx?.t || ""); if (Number.isFinite(m)) return m; const e = Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || ""); if (Number.isFinite(e)) return e;
     return tradingDayStart(tradingDayOf(T0(r))) + 24 * 3600000 - 15 * 60000; };
   const zidOf = (r: Row) => (r.key.split("|")[3] ?? "").replace(/\d{4}-\d{2}-\d{2}T.*$/, "");
-  const T4_ANY = true;   // the team's check figures (149 trades, 26 Oct - 16 Dec): an order block taken at any time holds the release back
+  // 24 Dec (point 1b): only a row of the same chart and order block taken before the entry or in the same minute holds the
+  // release back (a bot knows only what was taken before); until 23 Dec one taken at any time, also later, held it back
   const T4_WHY = /^(SKIP RANGING|New York first hour|.*SKIP \(pot closed\))$/i;
   // the exit worked out on the 1-minute candles from the minute after the entry: target k x the stop distance, the stop (checked
   // first in a minute; trail: moved to entry + $0.20 once 2 x the distance was reached, from the next minute), closed at the close
@@ -1414,17 +1439,18 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       }
     }
     // Tide 4 release: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed), tide 4, no switch skipping it, no
-    // row of the same chart and order block taken by the live rules, outside the Fed window of an on Fed switch -> taken (its lot,
-    // its Golden Map exit), marked "Tide 4 release"
+    // row of the same chart and order block taken by the live rules before it, outside the Fed window of an on Fed switch -> taken
+    // (its lot, its Golden Map exit), marked "Tide 4 release". 24 Dec (point 1a): decided at the entry: a row still running (no
+    // result yet) is taken and open from its entry minute, so it is in the open lots, the open profit and the money at the stops
     // the first entry of a taken row on each chart and order block: a row is held back when one was taken at or before its entry
     const live = new Map<string, number>();
     for (const e of rows) if (e.row.rl!.inR) { const k = `${e.row.tf}|${zidOf(e.row)}`; if (!live.has(k)) live.set(k, T0(e.row)); }
     for (const e of rows) {
       const r = e.row, x = r.rl!;
-      if (x.inR || x.pl == null || r.map == null || r.ms || r.f4?.tide?.n !== 4) continue;
+      if (x.inR || (x.pl != null && r.map == null) || r.ms || r.f4?.tide?.n !== 4) continue;
       const why = reasonOf(r); if (!why || !T4_WHY.test(why)) continue;
       const fw = fedSwitchAt(T0(r)); if ((fw === "Fed day New York" && s5a) || (fw === "Day after Fed" && s5b)) continue;
-      const lt = live.get(`${r.tf}|${zidOf(r)}`); if (lt != null && (T4_ANY ? true : lt <= T0(r))) continue;
+      const lt = live.get(`${r.tf}|${zidOf(r)}`); if (lt != null && Math.floor(lt / 60000) <= Math.floor(T0(r) / 60000)) continue;
       e.row = t4r ? { ...r, t4: "rel", f4: { ...r.f4, x113: s6b }, rl: { ...x, marks: [...x.marks, "Tide 4 release"], inR: true, inS: true, lh: false } } : { ...r, t4: "would" };
     }
     // 18 Dec v2: the dot switches (Double turn pause, Bull→Bear Asia only) on every trade taken so far (would = paper when off)

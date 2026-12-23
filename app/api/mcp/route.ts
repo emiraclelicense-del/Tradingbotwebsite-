@@ -196,7 +196,7 @@ const TOOLS = [
         switch_tide0_reclaim: { type: "string", description: "17 Dec switch 6a 'no Reclaim at tide 0' (tide = how many of daily trend, day run >= 1 H1 ATR from the 18:05 New York open, H1 close vs EMA 50, M15 close vs EMA 50 are on the trade's side; skip reason Tide 0 Reclaim): on (default) or off" },
         switch_tide4_lot: { type: "string", description: "17 Dec switch 6b 'tide 4 lot x1.13' (on the lot after switch 2, rounded down to 0.01, cap 3.9): on (default) or off" },
         switch_tide0_against: { type: "string", description: "17 Dec switch 6c '6a only when the day ran 2 ATR against': 6a skips a Reclaim at tide 0 only when the day's run from the 18:05 New York open is 2.0 H1 ATR or more against the trade (day_run_atr x side <= -2.0): on (default) or off (6a as before)" },
-        switch_tide4_release: { type: "string", description: "17 Dec 'Tide 4 release': a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed), tide 4, no row of the same chart and order block taken by the live rules (any time), not in the window of an on Fed switch (08:00 New York on the Fed day to 08:00 New York the next day) is taken at its lot with its Golden Map exit, rule 'Tide 4 release': on (default) or off" },
+        switch_tide4_release: { type: "string", description: "17 Dec 'Tide 4 release': a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed), tide 4, no row of the same chart and order block taken by the live rules before its entry or in the same minute (24 Dec; until then any time), decided at the entry (a row still running is taken and open from its entry minute), not in the window of an on Fed switch (08:00 New York on the Fed day to 08:00 New York the next day) is taken at its lot with its Golden Map exit, rule 'Tide 4 release': on (default) or off" },
         switch_v1_shanghai: { type: "string", description: "17 Dec 'V1 Shanghai volume': direction = sign of the sum of sign(close - open) x tick volume of the 1-minute candles 01:00-01:14 UTC; a Bounce M1-M5 entered 01:15-02:14 UTC against it is skipped: on or off (default)" },
         switch_n1_ny_lock: { type: "string", description: "17 Dec 'N1 New York lock': no new entry 08:00-17:00 New York while the trading day's closed Golden Map profit (lot used, after cost, closed by the entry minute) is $100,000 or more: on or off (default)" },
         switch_q1_quiet_strike: { type: "string", description: "17 Dec 'Q1 quiet day holds Strike': once a taken Reclaim M1-M6 got 'Strike (quiet day, H1 ADX ...)', every later Reclaim M1-M6 of that trading day keeps Strike instead of 'Run (H1 ADX ...)': on or off (default)" },
@@ -318,6 +318,7 @@ const TOOLS = [
   {
     name: "tick_seconds",
     description: "Seconds (23 Dec): one row per second (UTC) from the MT5 tick feed on the VPS - PrimeXBT's MT5 terminal (demo account), symbol XAUUSDp, stored as XAUUSD_PXBT (the feed started 23 Dec 09:37 UTC; older days only where back-filled from the terminal's tick history). Columns: s (the second, UTC), open / high / low / close of the mid ((bid + ask) / 2) of the ticks in that second, ticks (how many), spread_avg / spread_max (ask - bid, dollars). "
+      + "releases=YYYY: the big US releases of that year and how many seconds are stored around each (filled / part / empty; the back-fill of 24 Dec from the terminal's tick history, feed v2.10 'Back-fill list'). "
       + "compare_m1=YYYY-MM-DD (a trading day, 17:00 to 17:00 New York, named by the day it ends): every minute's seconds high / low against the page's 1-minute candle (XAUUSD, OANDA on TradingView), raw and aligned (the seconds shifted so the minute's last second closes at the candle's close, as the page shows them), with the minutes where the high or low differs by threshold (default $1) or more.",
     inputSchema: {
       type: "object",
@@ -328,6 +329,7 @@ const TOOLS = [
         limit: { type: "number", description: "Max rows, default 3600, max 20000" },
         compare_m1: { type: "string", description: "a trading day YYYY-MM-DD: compare its seconds with the page's 1-minute candles" },
         threshold: { type: "number", description: "with compare_m1: the dollar difference listed (default 1)" },
+        releases: { type: "string", description: "a year, e.g. 2026: the big US releases of that year (jobs report, CPI, Fed rate decisions, core PCE, from the News page) with the seconds stored from 5 minutes before to 4 hours after each - which ones are filled" },
       },
     },
   },
@@ -872,6 +874,34 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const noTbl = (m: string) => (m.includes("tick_seconds") ? "the tick_seconds table is not created yet" : m);
     const COLS = "s,open,high,low,close,ticks,spread_avg,spread_max";
     type SR = { s: string; open: number; high: number; low: number; close: number; ticks: number; spread_avg: number; spread_max: number };
+    // 24 Dec (point 3): the big US releases of a year and the seconds stored around each (5 minutes before to 4 hours after)
+    const yr = typeof a.releases === "string" && /^\d{4}$/.test(a.releases.trim()) ? Number(a.releases.trim()) : typeof a.releases === "number" && a.releases >= 2000 && a.releases < 2100 ? Math.floor(a.releases) : 0;
+    if (yr) {
+      const KIND: [RegExp, string][] = [[/^Nonfarm Payrolls \(NFP\)$/i, "Jobs report (NFP)"], [/^CPI \(headline\)$/i, "CPI"], [/^FOMC rate decision/i, "Fed rate decision"], [/^Core PCE price index$/i, "Core PCE"]];
+      const { data: ev, error: ee } = await pub.from("news_events").select("at,title").eq("country", "USD").eq("impact", "High").gte("at", `${yr}-01-01`).lt("at", `${yr + 1}-01-01`).order("at", { ascending: true }).limit(2000);
+      if (ee) throw new Error(ee.message);
+      const seen = new Map<string, { at: string; kinds: string[] }>();
+      for (const e of (ev ?? []) as { at: string; title: string }[]) {
+        const k = KIND.find(([re]) => re.test(e.title.trim()))?.[1]; if (!k) continue;
+        const at = new Date(e.at).toISOString(), o = seen.get(at) ?? { at, kinds: [] }; if (!o.kinds.includes(k)) o.kinds.push(k); seen.set(at, o);
+      }
+      const WANT = (5 + 240) * 60;   // seconds in a window
+      const rows = await Promise.all([...seen.values()].map(async (x) => {
+        const f0 = new Date(Date.parse(x.at) - 5 * 60000).toISOString(), t0 = new Date(Date.parse(x.at) + 240 * 60000).toISOString();
+        const base = () => pub.from("tick_seconds").select("s", { count: "exact", head: true }).eq("symbol", sym).gte("s", f0).lt("s", t0);
+        const [c, fst, lst] = await Promise.all([base(), pub.from("tick_seconds").select("s").eq("symbol", sym).gte("s", f0).lt("s", t0).order("s", { ascending: true }).limit(1),
+          pub.from("tick_seconds").select("s").eq("symbol", sym).gte("s", f0).lt("s", t0).order("s", { ascending: false }).limit(1)]);
+        if (c.error) throw new Error(noTbl(c.error.message));
+        const n = c.count ?? 0, one = (r: { data: { s: string }[] | null }) => (r.data?.[0]?.s ? new Date(r.data[0].s).toISOString().replace(".000Z", "Z") : null);
+        // gold trades in most seconds of these hours: 80 % of the window's seconds or more = filled
+        return { release_utc: x.at.replace(".000Z", "Z"), what: x.kinds.join(" + "), window_utc: [f0.replace(".000Z", "Z"), t0.replace(".000Z", "Z")], seconds: n, first_second: one(fst), last_second: one(lst),
+          state: n === 0 ? "empty" : n >= WANT * 0.8 ? "filled" : "part" };
+      }));
+      const by = (s0: string) => rows.filter((r) => r.state === s0).length;
+      return { symbol: sym, year: yr, source: "PrimeXBT MT5 terminal (demo), XAUUSDp, mid of bid / ask, with the spread", window: "5 minutes before to 4 hours after each release (14,700 seconds)",
+        releases: rows.length, filled: by("filled"), part: by("part"), empty: by("empty"), filled_days: [...new Set(rows.filter((r) => r.seconds > 0).map((r) => r.release_utc.slice(0, 10)))],
+        note: "filled = 80 % of the window's seconds or more (a second without a tick has no row); part = some seconds; empty = none yet (not back-filled, or the terminal's history does not reach that day). Live seconds start 21 Dec 23:01 UTC.", rows };
+    }
     const day = typeof a.compare_m1 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.compare_m1.trim()) ? a.compare_m1.trim() : "";
     if (day) {
       const d0 = new Date(tradingDayStart(day)).toISOString(), d1 = new Date(tradingDayEnd(day)).toISOString(), thr = typeof a.threshold === "number" && a.threshold > 0 ? a.threshold : 1;

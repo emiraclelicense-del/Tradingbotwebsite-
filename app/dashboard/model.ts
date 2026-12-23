@@ -1,7 +1,7 @@
 // Golden Dashboard (18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
 // Golden Harvest), each at its own lots and its own exit, from the same engine as its own page; the filters of Part 1 act on
 // every product the same way.
-import { COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
+import { ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { HV_LOTS, hvSigLot, hvTestLot, ptOf, sizeTrades } from "../golden-demos/planner";
 import { HV_ACCT, HV_SW, hvGolden, hvMul, hvRecord } from "../golden-harvest/harvest";
@@ -35,16 +35,17 @@ export type G = ReturnType<typeof gridOf>;
 
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row
 // (mapNet / mapX: Golden Harvest's own Golden Map result after cost at one lot and its exit minute, as the Harvest page has them)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number> };
+// one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number> };
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
-  if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used" };
+  if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, one: ONE_LOT, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used (base lot 0.1)" };
   const src = planSources(data), tier = new Map<string, string>(), lot = new Map<string, number>();
   if (product === "signals") {
     // Golden Signals: every signal of the Wide list (Top and Core are inside it) at its tier lot
     const rows: Row[] = [];
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
-    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)" };
+    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)" };
   }
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
@@ -66,7 +67,7 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     if (!(l > 0)) continue;
     rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
   }
-  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: hg as unknown as G, mapNet, mapX, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)
@@ -101,7 +102,7 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
     const v1 = exitVal(p, r, f.exit); if (v1 == null) continue;
     const x = exitMs(p, r, f.exit), t0 = t0Of(r), at = byExit ? x : t0;
     if (!(at >= from && at < to)) continue;
-    const lot = f.oneLot ? 1 : p.lotOf(r); if (!(lot > 0)) continue;
+    const lot = f.oneLot ? p.one : p.lotOf(r); if (!(lot > 0)) continue;
     const v = (v1 - (f.cost ? COST : 0)) * lot;
     out.push({ r, play: r.play, tf: r.tf, dir: r.side.toLowerCase() === "buy" ? 1 : -1, t0, x, day: tradingDayOf(t0), lot, v, won: v > 0, tier: p.tier.get(keyOf(r)) ?? "" });
   }
@@ -116,7 +117,7 @@ export const todayStart = (now = Date.now()) => tradingDayStart(tradingDayOf(now
 export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
   // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (21 Dec)
-  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => 1 : p.lotOf, () => true, (r) => Math.floor(exitMs(p, r, f.exit) / 60000));
+  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => Math.floor(exitMs(p, r, f.exit) / 60000));
 };
 export const sumOf = (b: BookSum) => b.t;
 export const entryNum = (r: Row) => num(r.entry);
@@ -147,3 +148,6 @@ export function statOf(ts: CT[], grand: number | null = null, cost = true): Stat
     share: grand ? total / grand : null, lots: lotsN, fees: cost ? COST * lotsN : 0, t1Hit: t1n ? t1h / t1n : null, avgMin: ts.length ? mins / ts.length : 0, byDay, byWeek };
 }
 export const FEW = 30;   // 18 Dec, Part 0.5: under 30 trades = "few trades"
+
+// the name of the flat lot of the "one lot" view of a product (Golden Grid: 0.1 lot)
+export const oneName = (product: Product) => (product === "grid" ? `${ONE_LOT} lot` : "1 lot");

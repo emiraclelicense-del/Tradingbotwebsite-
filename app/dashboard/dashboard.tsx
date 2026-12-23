@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, oneName, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
 import Timeframes from "./timeframes";
@@ -212,7 +212,7 @@ export default function GoldenDashboard() {
         </div>
       </div>
       <p className="gd-tags">
-        <span>{f.oneLot ? "1 lot" : "lot used"}</span><span>{EXITS.find((e) => e[0] === f.exit)![1]}</span><span>{f.cost ? "after cost" : "before cost"}</span>
+        <span>{f.oneLot ? oneName(f.product) : "lot used"}</span><span>{EXITS.find((e) => e[0] === f.exit)![1]}</span><span>{f.cost ? "after cost" : "before cost"}</span>
         <button type="button" className="gd-tag-btn" onClick={() => setUtc(!utc)} aria-pressed={utc} title="Times in PKT (UTC + 5); click to show UTC beside them">{utc ? "PKT + UTC" : "PKT"}</button>
         {(() => { const t = Math.max(pxMin, candles.length ? candles[candles.length - 1].m * 60000 : 0);   // the price minute, as Today's figures
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
@@ -236,7 +236,7 @@ export default function GoldenDashboard() {
           {box("Dot", f.dot || "Any", <>{opt(f.dot, "", "Any", (v) => set("dot", v))}{DOTS.map((d) => opt(f.dot, d, d, (v) => set("dot", v)))}</>)}
           {box("Exit", EXITS.find((e) => e[0] === f.exit)![1], <>{EXITS.map(([k, l]) => opt(f.exit, k, l, (v) => set("exit", v)))}</>)}
           {box("Trades", WHICH.find((w) => w[0] === f.which)![1], <>{WHICH.map(([k, l]) => opt(f.which, k, l, (v) => set("which", v)))}</>)}
-          {box("Lot · cost", `${f.oneLot ? "1 lot" : "Lot used"} · cost ${f.cost ? "on" : "off"}`, <>{opt(f.oneLot, false, "Lot used", (v) => set("oneLot", v))}{opt(f.oneLot, true, "1 lot", (v) => set("oneLot", v))}<small className="gd-box-note">Cost ($17 a lot)</small>{opt(f.cost, true, "On", (v) => set("cost", v))}{opt(f.cost, false, "Off", (v) => set("cost", v))}</>)}
+          {box("Lot · cost", `${f.oneLot ? oneName(f.product) : "Lot used"} · cost ${f.cost ? "on" : "off"}`, <>{opt(f.oneLot, false, "Lot used", (v) => set("oneLot", v))}{opt(f.oneLot, true, oneName(f.product), (v) => set("oneLot", v))}<small className="gd-box-note">Cost ($17 a lot)</small>{opt(f.cost, true, "On", (v) => set("cost", v))}{opt(f.cost, false, "Off", (v) => set("cost", v))}</>)}
         </div>
       </>}
     </section>
@@ -265,7 +265,7 @@ export default function GoldenDashboard() {
             : <p className="gd-empty gd-soon">This section comes next, in the order of the team&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
         </section>); })()}
       {!present && <details className="gd-glossary"><summary>How to read this page</summary><dl>
-        <dt>Lot used</dt><dd>The lot each trade had on its product (Golden Grid: its own lot with the lot switches; Golden Signals: the tier lot; Golden Harvest: 0.05 x its factor, a signal at its signal lot). &quot;1 lot&quot; shows every trade at one lot.</dd>
+        <dt>Lot used</dt><dd>The lot each trade had on its product (Golden Grid: its own lot with the lot switches; Golden Signals: the tier lot; Golden Harvest: 0.05 x its factor, a signal at its signal lot). &quot;0.1 lot&quot; (Golden Grid) / &quot;1 lot&quot; (Signals, Harvest) shows every trade at that one flat lot. Golden Grid lots: the lot by its rules x the base lot 0.1, rounded down to 0.01.</dd>
         <dt>Golden Map</dt><dd>The exit the Golden Map chose for each trade (Run, Strike, Split or Guard); the default exit of every figure.</dd>
         <dt>After cost</dt><dd>Spread and fees, $17 a lot round trip, taken off every trade.</dd>
         <dt>Dot</dt><dd>The market condition of the last H1 candle closed before the entry: Bull, Bear or Range (ADX under 20), or an arrow (X→Y) when it changed in the 6 candles before.</dd>

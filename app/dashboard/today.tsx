@@ -5,7 +5,7 @@ import { COST, swNames, type LiveBar, type OpenBook } from "../golden-demos/engi
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
 import LiveChart from "./live-chart";
-import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, type CT, type Filters, type Prod, type Product } from "./model";
+import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, oneName, type CT, type Filters, type Prod, type Product } from "./model";
 import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
@@ -118,7 +118,7 @@ function TodayCard({ R, f, hm }: { R: TodayResults; f: Filters; hm: (t: number) 
     </div>
     <div className="gd-sec-t">By play</div>
     <div className="gd-play4">{R.plays.map((x) => <div key={x.k} className={x.n ? "" : "gd-mute"}><span>{SHORT[x.k]}</span><b className={x.closed ? tone(Math.round(x.usd)) : ""}>{x.n} · {x.closed ? money(x.usd) : "—"}</b></div>)}</div>
-    <div className="gd-sec-t">Skipped today <small className="gd-sub">at 1 lot, {f.cost ? "after cost" : "before cost"}</small></div>
+    <div className="gd-sec-t">Skipped today <small className="gd-sub">at {oneName(f.product)}, {f.cost ? "after cost" : "before cost"}</small></div>
     <div className="gd-fig9 gd-fig3">
       <F l="Skipped" v={S.n} n={`${S.running} still running on paper`} />
       <F l="Would have won" v={money(S.wonUsd)} cls={S.wonUsd ? "gd-pos" : ""} n={`${S.wonN} trades`} />

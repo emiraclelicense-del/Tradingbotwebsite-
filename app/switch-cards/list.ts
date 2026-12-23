@@ -50,7 +50,7 @@ export const mergedKey = (f: object, m: Merge) => setKey(mergedSet(m, !mergedOn(
 export type Line = CardSw & { merge?: Merge; lis: number[] };
 export type CardBox = { title?: string; lines: Line[] };
 export type Family = { fam: string; what: string; fold?: boolean; cards: CardBox[] };
-const L = (k: string): Line => { const m = MERGE_OF.get(k), s = SW_BY.get(k)!; return m ? { ...s, label: m.label, merge: m, lis: m.li } : { ...s, label: k === "n1" ? "Old N1 lock (100k)" : s.label, lis: s.li == null ? [] : [s.li] }; };
+const L = (k: string): Line => { const m = MERGE_OF.get(k), s = SW_BY.get(k)!; return m ? { ...s, label: m.label, merge: m, lis: m.li } : { ...s, label: k === "n1" ? "Old N1 lock (10k)" : s.label, lis: s.li == null ? [] : [s.li] }; };
 const one = (...ks: string[]): CardBox[] => ks.map((k) => ({ lines: [L(k)] }));
 export const LAYOUT: Family[] = [
   { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11") },

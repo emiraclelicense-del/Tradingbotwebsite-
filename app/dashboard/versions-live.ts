@@ -17,7 +17,7 @@
 //   16:45 New York; E4 against-trend Reclaim = target 2 x the first-target distance, closed 16:45 New York. Before the first target a
 //   Reclaim stops at the first 5-minute close beyond its row stop, at least $10 from the entry (the 5-minute bar the entry falls in
 //   counts). First target: +$7 on M1-M6, the zone depth (entry to row stop) from M7. Break and the rest: Golden Map, as Golden Origin.
-import { COST, FOMC_MS, num, type GoldenData } from "../golden-demos/engine";
+import { COST, FOMC_MS, GRID_BASE_LOT, ONE_LOT, num, type GoldenData } from "../golden-demos/engine";
 import { minutePx } from "../golden-demos/four";
 import { tradingDayEnd, tradingDayOf, tradingWeekOf } from "../trading-day";
 import type { CT } from "./model";
@@ -25,7 +25,8 @@ import type { SwDay, VDay, VersionK } from "./versions";
 
 export const LIVE_START = "2026-10-26";
 export const FILE_STATES_END = "2026-11-20";   // the first 20 live trading days: R2 / R3 states from the team's file
-const WEEK_CAP = -100000, CAP_ATR = 30, ASIDE_N = 20;
+// 23 Dec: the Golden Grid base lot 0.1 -> the cap / 10 (was -100,000)
+const WEEK_CAP = -100000 * GRID_BASE_LOT, CAP_ATR = 30, ASIDE_N = 20;
 const FED = new Set(FOMC_MS.map((f) => tradingDayOf(f)));
 
 // ---- R1 / R5: the day states from the daily candles (a day reads the trading days closed before it) ----
@@ -118,7 +119,7 @@ export function liveVersions(lotT: CT[], oneT: CT[], data: GoldenData, fileSw: S
     else if (t.play === 0 && !ag) pips = t.r.rl?.pl ?? null;
     else if (t.play === 3) pips = P ? reclaimPips(P, t, ag ? "e4" : "e3") : null;
     const o1 = one.get(t.r.key) ?? t.v / (t.lot || 1);
-    const pLot = pips === undefined ? t.v : pips == null ? null : (pips - c) * t.lot, pOne = pips === undefined ? o1 : pips == null ? null : pips - c;
+    const pLot = pips === undefined ? t.v : pips == null ? null : (pips - c) * t.lot, pOne = pips === undefined ? o1 : pips == null ? null : (pips - c) * ONE_LOT;
     if (pips === null && see) open++;
     return { t, lot: t.v, one: o1, pLot, pOne, ag, s1g, see };
   });

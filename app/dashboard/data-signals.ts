@@ -13,7 +13,7 @@ export function testsProd(data: GoldenData, grid: G): Prod {
   for (const { r, v1, test } of src.tests) { const k = r.tk ?? r.key; if (tier.has(k)) continue; tier.set(k, test); if (v1 != null) mapNet.set(k, v1); rows.push(r); }
   // 22 Dec item 15: Reclaim M5-M6 at the Core tier lot, the other tests at the test lot
   const lotByTest = new Map(TESTS.map((T) => [T.name as string, testLot(T)]));
-  return { rows, lotOf: (r) => lotByTest.get(tier.get(r.tk ?? r.key) ?? "") ?? 0.5, tier, g: grid, mapNet, note: `the tests: Reclaim M5-M6 at the Core tier lot (${TIER_LOTS_DEFAULT.core}), the others at 0.5` };
+  return { rows, lotOf: (r) => lotByTest.get(tier.get(r.tk ?? r.key) ?? "") ?? 0.5, one: 1, tier, g: grid, mapNet, note: `the tests: Reclaim M5-M6 at the Core tier lot (${TIER_LOTS_DEFAULT.core}), the others at 0.5` };
 }
 
 export type SigSource = "signals" | "tests" | "harvest";

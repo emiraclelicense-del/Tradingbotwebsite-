@@ -18,7 +18,7 @@ function ScoreTable({ xs, bar }: { xs: Combo[]; bar: number | null }) {
     <td>{sg0(c.vsRest)}</td><td><b>{sc(c.score)}</b>{kid && c.foldScore != null ? <small className="gd-sub"> · {sc(c.foldScore)} against the line above</small> : null}</td>
     <td>{c.past ? <b className="gd-badge-past">past the bar</b> : <small className="gd-sub">below the bar</small>}</td><td>{c.both ? "yes" : "no"}</td></tr>;
   if (!xs.length) return <p className="gd-empty">No group here.</p>;
-  return <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Group</th><th>Trades</th><th>Days</th><th>Win rate</th><th>Total</th><th>A trade against the rest (1 lot)</th><th>Score{bar != null ? ` (bar ${bar.toFixed(2)})` : ""}</th><th></th><th>Both halves</th></tr></thead>
+  return <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Group</th><th>Trades</th><th>Days</th><th>Win rate</th><th>Total</th><th>A trade against the rest (one flat lot)</th><th>Score{bar != null ? ` (bar ${bar.toFixed(2)})` : ""}</th><th></th><th>Both halves</th></tr></thead>
     <tbody>{xs.map((c) => <Fragment key={c.id}>{row(c)}{c.kids.map((k) => row(k, true))}</Fragment>)}</tbody></table></div>;
 }
 

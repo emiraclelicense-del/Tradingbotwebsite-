@@ -1,10 +1,10 @@
 // The connector's golden_dashboard tool (18 Dec design, Part 6): the Golden Dashboard, the website's opening page, section by
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COST, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
+import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
 import { goldenForTools } from "../../golden-snapshot";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
@@ -124,8 +124,10 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   if (data.error) throw new Error(data.error);
   const grid = gridOf(data, false), p = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",
-    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? "1 lot" : "lot used", cost: f.cost ? "after $17 a lot" : "before cost" };
-  const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters };
+    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost" };
+  const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters,
+    // 23 Dec (base lot note): the Golden Grid figures are at the base lot 0.1 (its one-lot view at a flat 0.1); Signals and Harvest keep their own lots
+    base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan" } };
 
   if (section === "today") {
     const live = await liveToday(pub), d0 = todayStart();

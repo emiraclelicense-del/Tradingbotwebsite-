@@ -82,7 +82,7 @@ export function todayResults(D: Day, p: Prod, f: Filters, pts: DayPt[]) {
   const c1 = f.cost ? COST : 0;
   let wN = 0, wU = 0, lN = 0, lU = 0, run = 0; const why = new Map<string, number>();
   for (const r of rows) { const k = skipReason(r); why.set(k, (why.get(k) ?? 0) + 1);
-    const v = exitVal(p, r, f.exit); if (v == null) { run++; continue; } const x = v - c1; if (x > 0) { wN++; wU += x; } else { lN++; lU += x; } }
+    const v = exitVal(p, r, f.exit); if (v == null) { run++; continue; } const x = (v - c1) * p.one; if (x > 0) { wN++; wU += x; } else { lN++; lU += x; } }
   return { trades: ent.length + openT.length, closed: ent.length, open: openT.length, won, lost: ent.length - won, winRate: ent.length ? won / ent.length : null, biggest: big,
     low: lo, high: hi, now: pts.length ? pts[pts.length - 1].whole : 0, belowMin: below, plays,
     skip: { n: rows.length, running: run, wonN: wN, wonUsd: wU, lostN: lN, lostUsd: lU, saved: -(wU + lU), why: [...why.entries()].sort((a, b) => b[1] - a[1]) } };

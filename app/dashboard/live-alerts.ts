@@ -4,8 +4,8 @@
 export type AlertKey = "open" | "t1" | "close" | "m5" | "near" | "gb10" | "gb20" | "gb30" | "demo" | "feed";
 export const ALERTS: [AlertKey, string][] = [
   ["open", "A trade opened"], ["t1", "First target hit"], ["close", "A trade closed (with $)"], ["m5", "First M5 close against a second-close trade"],
-  ["near", "Price within $2 of a stop or emergency stop"], ["gb10", "Give-back: −$10,000 from the high within 30 min"], ["gb20", "Give-back: −$20,000 within 30 min"],
-  ["gb30", "Give-back: −$30,000 within 30 min"], ["demo", "A demo-account trade the page doesn't have, or the other way round"], ["feed", "Minutes missing from the price feed"]];
+  ["near", "Price within $2 of a stop or emergency stop"], ["gb10", "Give-back: −$1,000 from the high within 30 min"], ["gb20", "Give-back: −$2,000 within 30 min"],
+  ["gb30", "Give-back: −$3,000 within 30 min"], ["demo", "A demo-account trade the page doesn't have, or the other way round"], ["feed", "Minutes missing from the price feed"]];
 export type AlertSet = Record<AlertKey, boolean> & { sound: boolean; notify: boolean };
 export const ALERT_DEFAULT: AlertSet = { open: true, t1: true, close: true, m5: true, near: true, gb10: true, gb20: true, gb30: true, demo: true, feed: true, sound: true, notify: false };
 export type LogRow = { t: number; k: AlertKey; text: string };
@@ -66,7 +66,7 @@ export function check(S: Snap, M: Memory, on: AlertSet): { k: AlertKey; text: st
   const W = S.whole, last = W[W.length - 1];
   if (last) { const w30 = W.filter((x) => x.t >= last.t - 30 * 60000); let hi = w30[0];
     for (const x of w30) if (x.v > hi.v) hi = x;
-    for (const [k, lv] of [["gb10", 10000], ["gb20", 20000], ["gb30", 30000]] as const) {
+    for (const [k, lv] of [["gb10", 1000], ["gb20", 2000], ["gb30", 3000]] as const) {   // 23 Dec: / 10 with the base lot 0.1
       const id = `${k}`, done = M.gb.get(id);
       if (hi.v - last.v >= lv && (done == null || last.t - done > 30 * 60000)) { M.gb.set(id, last.t); say(k, `Give-back: today's total ${money(last.v)} is ${money(last.v - hi.v)} from its high ${money(hi.v)} at ${new Date(hi.t + 5 * 3600000).toISOString().slice(11, 16)} PKT`, "bad"); }
     } }

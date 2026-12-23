@@ -1,7 +1,7 @@
 // Golden Dashboard, section H "Zones" (18 Dec design), from the zones log: zones marked per chart and per day, reached %, and
 // traded / skipped / missed / never reached / no script data by play and by chart (the connector's zones tool, the same function);
 // the skipped and missed zones: the best move in the 4 hours after and how many would have reached the first target.
-import { COST, reasonOf, type Row } from "../golden-demos/engine";
+import { COST, ONE_LOT, reasonOf, type Row } from "../golden-demos/engine";
 import { minutePx, t1BeforeStop, type FourData } from "../golden-demos/four";
 import { tradingDayOf } from "../trading-day";
 import { ZONE_STATUS, zonesReport, type ZoneRow } from "../api/mcp/zones";
@@ -34,7 +34,7 @@ export function zonesData(zones: ZoneRow[], rows: Row[], four: FourData | undefi
         const dir = o.trade_side === "buy" ? 1 : -1, m5 = /M5 close/.test(r.stop) || r.exitSub.some((t) => /100p on M5 close/.test(t));
         const hit = t1BeforeStop(px, e0, e0 + 240, dir, o.entry, t1, m5 ? o.entry - dir * 20 : num(r.stop), m5) != null;
         g.withT++; if (hit) g.hitT++;
-        if (r.map != null) { g.mapN++; g.map += r.map - COST; if (hit) { g.mapHitN++; g.mapHit += r.map - COST; } }
+        if (r.map != null) { g.mapN++; g.map += ONE_LOT * (r.map - COST); if (hit) { g.mapHitN++; g.mapHit += ONE_LOT * (r.map - COST); } }
       }
     }
   }

@@ -22,7 +22,8 @@ export type Combo = { id: string; dims: Dim[]; vals: string[]; label: string; ts
   recent: number | null; before: number | null; change: number | null; kids: Combo[]; foldScore: number | null };
 
 // one-lot result of a trade (after cost if the cost is on, as the figures)
-const one = (t: CT) => (t.lot > 0 ? t.v / t.lot : 0);
+let ONE_AT = 1;   // the product's flat lot (Golden Grid 0.1), set by combosData
+const one = (t: CT) => (t.lot > 0 ? (t.v / t.lot) * ONE_AT : 0);
 // the luck test by day: the group's average a trade (1 lot) against the average of the other trades of the same day (in `base`)
 function byDay(g: CT[], base: Map<string, [number, number]>) {
   const m = new Map<string, [number, number]>();
@@ -36,7 +37,7 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.l
 const daySums = (ts: CT[]) => { const m = new Map<string, [number, number]>(); for (const t of ts) { const x = m.get(t.day) ?? [0, 0]; x[0] += one(t); x[1]++; m.set(t.day, x); } return m; };
 
 export function combosData(p: Prod, f: Filters, from: number, to: number) {
-  const ts = closedOf(p, f, from, to, false), base = daySums(ts);
+  ONE_AT = p.one; const ts = closedOf(p, f, from, to, false), base = daySums(ts);
   const allDays = [...base.keys()].sort(), mid = allDays[Math.floor(allDays.length / 2)] ?? "";
   const weeks = [...new Set(allDays.map(tradingWeekOf))].sort(), recentW = new Set(weeks.slice(-2)), beforeW = new Set(weeks.slice(-8, -2));
   const groups: Combo[] = [];

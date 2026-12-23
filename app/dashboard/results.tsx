@@ -7,7 +7,7 @@ import { Fragment, useMemo } from "react";
 import { COST, type GoldenData } from "../golden-demos/engine";
 import { resultsData, type ResultsData } from "./data";
 import { Bars, Bars2, Calendar, Lines } from "./charts";
-import { BUY_COL, EXITS, FEW, PLAY_COL, SELL_COL, SHORT, closedOf, statOf, type Filters, type Prod } from "./model";
+import { BUY_COL, EXITS, FEW, PLAY_COL, SELL_COL, SHORT, closedOf, oneName, statOf, type Filters, type Prod } from "./model";
 import { LiveVersions, LiveVersionView, NineCard, nineFigs, type VData } from "./versions-view";
 import { daysOfTrades, vStat, type VersionK } from "./versions";
 import { tradingDayOf } from "../trading-day";
@@ -38,7 +38,7 @@ export default function Results({ f, p, from, to, label, utc, four, onDay, ver =
   return <div className="gd-sec">
     {/* the total result of the period first, then the balance and the detail tiles below */}
     <NineCard title={<>Total result · {grid ? "Golden Origin · " : ""}{label}</>} total={st.total}
-      small={<>{f.cost ? `after $${COST} a lot` : "before cost"} · {f.oneLot ? "1 lot" : "lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} · {st.days} trading days · {lots(st.lots)} lots{f.cost ? ` · cost ${usd0(-st.fees)} · before cost ${sg0(st.total + st.fees)}` : ""}</>}
+      small={<>{f.cost ? `after $${COST} a lot` : "before cost"} · {f.oneLot ? oneName(f.product) : "lot used"} · {EXITS.find((e) => e[0] === f.exit)![1]} · {st.days} trading days · {lots(st.lots)} lots{f.cost ? ` · cost ${usd0(-st.fees)} · before cost ${sg0(st.total + st.fees)}` : ""}</>}
       figs={nineFigs(vs, eq && eq.peak.usd < 0 ? usd0(eq.peak.usd) : eq ? "none" : "—", eq ? (eq.peak.usd < 0 ? when(eq.peak.t, utc) : undefined) : "Golden Map exit only")} />
     {grid && vd && origin && <LiveVersions vd={vd} origin={origin} originFall={oFall} from={dFrom} to={dTo} label={label} />}
     <Card title="Balance, day by day" sub={<>{label} · the closed balance at the end of every trading day{eq ? ", and the equity at each day's lowest minute (open trades marked)" : ""}; losing days marked red</>}>
@@ -85,7 +85,7 @@ export default function Results({ f, p, from, to, label, utc, four, onDay, ver =
           <p className="gd-sub">{s.n} trades · worst day {s.worstDay ? `${usd0(s.worstDay.usd)} (${dname(s.worstDay.day)})` : "none"}</p><Lines pts={pts} names={["balance"]} height={70} small label={`${SHORT[k]} balance`} /></div>; })}</div>
     </Card>
 
-    <Card title="Each play by exit" sub={`Total of each exit at ${f.oneLot ? "1 lot" : "the lot used"}${f.cost ? ", after cost" : ""}; the small line = against the Golden Map`}>
+    <Card title="Each play by exit" sub={`Total of each exit at ${f.oneLot ? oneName(f.product) : "the lot used"}${f.cost ? ", after cost" : ""}; the small line = against the Golden Map`}>
       <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Play</th>{EXITS.map(([, l]) => <th key={l}>{l}</th>)}</tr></thead>
         <tbody>{R.exitTable.map(({ k, vs }) => { const m = vs[0];
           return <tr key={k} className={k < 0 ? "gd-total" : ""}><td>{k >= 0 ? <><i className="gd-sq" style={{ background: PLAY_COL[k] }} />{SHORT[k]}</> : "Total"}</td>

@@ -34,7 +34,7 @@ export default function Switches({ vd, ver, src, from, to, label, btYear }: { vd
     { k: "ts", name: "Trend switch", what: "Against-trend Bounces and Reclaims are skipped when that group's last 20 trading days add up to a loss", where: "In Shield, Power, Balance", daysName: "Days closed" },
     { k: "s1", name: "S1", what: "M1–M6 Bounces and Reclaims against the daily EMA are skipped when their last 5 trading days add up to a loss", where: "In Shield, Power, Balance", daysName: "Days closed" },
     { k: "fed", name: "Fed day", what: "No trades over the whole Fed trading day (from 17:00 New York the evening before)", where: "In Shield, Power, Balance", daysName: "Fed days" },
-    { k: "cap", name: "Weekly cap", what: "Stop for the week at −$100,000 (lot used), when ATR 14 ≥ 30; checked at each day's close", where: "In Shield, Power, Balance", daysName: "Days stopped" },
+    { k: "cap", name: "Weekly cap", what: "Stop for the week at −$10,000 (lot used, base lot 0.1), when ATR 14 ≥ 30; checked at each day's close", where: "In Shield, Power, Balance", daysName: "Days stopped" },
     ...(v === "shield" || v === "balance" ? [{ k: "aside" as const, name: "Stand-aside", what: "No trading the next day while the version's own 1-lot paper line is below its 20-day average", where: "In Shield and Balance", daysName: "Days aside" }] : []),
   ];
   // the log: the days a switch was closed (live: the period chosen; back-test: the year chosen)

@@ -31,7 +31,7 @@ const SW: [string, string][] = [["", "The Golden Grid as it is"],
   ["wsw:1", "with W (against the daily trend)"], ["na11:1", "with NA 11"], ["nyl:0", "without the New York lock"], ["rtc:0", "without the Rebound two-close stop"], ["t4r:0", "without Tide 4 release"], ["dtp:0", "without the Double turn pause"],
   ["bba:0", "without Bull→Bear Asia only"], ["nyr:0", "without NY first hour release"], ["a1s:0", "without the Rebound 3-zone target"], ["b24:0", "without the 24-hour Bounce lot"],
   ["s1:0", "without switch 1"], ["s3:0", "without switch 3"], ["s4:0", "without switch 4"], ["s5a:0", "without 5a Fed day"], ["s5b:0", "without 5b day after Fed"], ["s6a:0", "without 6a"], ["s2:0", "without the x1.3 lot"], ["s6b:0", "without the x1.13 lot"],
-  ["v1s:1", "with V1 Shanghai volume"], ["n1:1", "with N1 New York lock"], ["gbl:1", "with the Give-back lock"]];
+  ["v1s:1", "with V1 Shanghai volume"], ["n1:1", "with the old N1 lock (10k)"], ["gbl:1", "with the Give-back lock"]];
 
 export default function ReplayView() {
   const root = useRef<HTMLDivElement>(null);

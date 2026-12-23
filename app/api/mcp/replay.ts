@@ -7,8 +7,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { GRID_SW } from "../../golden-demos/engine";
 import { goldenForTools } from "../../golden-snapshot";
 import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../../golden-harvest/harvest";
-import { ALL_FILTERS as SIG_SW, planSources } from "../../golden-signals/report";
-import { FAMS, isOn } from "../../dashboard/switch-fams";
+import { planSources } from "../../golden-signals/report";
+import { BOARD_PRODUCTS, board, boardLines } from "../../switch-cards/board";
+import { didOf, figOf, runOf, type Fig, type Run } from "../../switch-cards/compute";
+import type { FlipRes } from "../../switch-cards/flips.worker";
+import { LINES, LOT_KEYS, PRODUCT_NAME, flipOf, lineOn, mergedKey, mergedOn, onOf, paperOf, setKey, swOf as cardSw, type CardProduct } from "../../switch-cards/list";
+import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "../replay/candles";
 import { HEAD, build, mondayOf, weekTrades } from "../replay/data";
 
@@ -45,12 +49,17 @@ export const REPLAY_TOOLS = [
   },
   {
     name: "product_switches",
-    description: "Golden Dashboard, Switches tab card 'The switches of each product' (user 22 Dec): every switch by family with its state (on / off) on Golden Grid (its page), Golden Signals (the lists' fixed set) and Golden Harvest (its own board, acting on its Golden Grid trades), and which ones differ. "
+    description: "Golden Dashboard, Switches tab card 'The switches of each product': every switch in the board's groups after the 22 Dec clean-up (merged pairs as one switch with their paper lines, 'Off, on paper' folded) with its state (on / off / paper / not used) on Golden Grid (its page), Golden Signals (the lists' fixed set) and Golden Harvest (its own board, acting on its Golden Grid trades), and which ones differ. "
+      + "cards=golden_grid|golden_signals|golden_harvest adds the switch cards of that product (the dashboard's cards): for each switch what it did (trades skipped / taken / changed), On and Off (total, trades, drawdown, worst day, losing days) and switch_on_makes, its paper lines, for the period from / to (default the whole record); switch='sc,bt' limits it to some switches (each switch takes one to two seconds). "
       + "harvest_without=true adds the card 'Golden Harvest · with / without each 22 Dec change': since 26 Oct at its lot plan after cost, one change undone at a time (profit and equity drawdown with / without; takes a few seconds).",
     inputSchema: {
       type: "object",
       properties: {
         harvest_without: { type: "boolean", description: "also work out Golden Harvest with / without each 22 Dec change (default false)" },
+        cards: { type: "string", description: "golden_grid, golden_signals or golden_harvest: add that product's switch cards with their figures" },
+        switch: { type: "string", description: "with cards: only these switches, comma separated keys (e.g. 'sc,bt,rtc'); default every switch" },
+        from: { type: "string", description: "with cards: first trading day YYYY-MM-DD (default the whole record)" },
+        to: { type: "string", description: "with cards: last trading day YYYY-MM-DD (default the whole record)" },
       },
     },
   },
@@ -76,17 +85,43 @@ const rowObj = (x: (string | number | null)[]) => {
 
 export async function replayTool(name: string, a: A, pub: Db) {
   if (name === "product_switches") {
-    const prods: [string, object][] = [["golden_grid", GRID_SW], ["golden_signals", SIG_SW], ["golden_harvest", HV_SW]];
-    const all = FAMS.flatMap(([, , l]) => l);
+    const B = board(), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
     const out: Record<string, unknown> = {
       page: "Golden Dashboard (/), Switches tab: The switches of each product",
-      on_count: Object.fromEntries(prods.map(([p, f]) => [p, `${all.filter(([k]) => isOn(f, k)).length} of ${all.length}`])),
-      families: FAMS.map(([fam, what, list]) => ({ family: fam, what, switches: list.map(([k, label]) => {
-        const st = prods.map(([, f]) => isOn(f, k));
-        return { key: k, switch: label, ...Object.fromEntries(prods.map(([p], i) => [p, st[i] ? "on" : "off"])), differs: st.some((x) => x !== st[0]) };
-      }) })),
-      note: "Golden Grid: the switches of its page. Golden Signals: the lists' own fixed set. Golden Harvest: its own board (its signal and test trades follow the Golden Signals lists).",
+      on_count: Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], `${all.filter((l) => l.state[p] === "on").length} of ${all.length}`])),
+      families: B.map((fm) => ({ family: fm.fam, what: fm.what, folded: fm.fold, cards: fm.cards.map((c) => ({ card: c.title ?? null, switches: c.lines.map((l) => ({
+        key: l.k, switch: l.label, ...(l.parts.length ? { one_switch_for: l.parts } : {}), ...(l.paper.length ? { paper_lines: l.paper } : {}),
+        ...Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], l.note?.[p] ? `${l.state[p]} (${l.note[p]})` : l.state[p]])), differs: BOARD_PRODUCTS.some((p) => l.state[p] !== l.state.grid) })) })) })),
+      note: "Golden Grid: the switches of its page. Golden Signals: the lists' own fixed set. Golden Harvest: its own board (its signal and test trades follow the Golden Signals lists). Paper = worked out and shown, not traded. A merged switch is On when every part is on; Off turns its main part off.",
     };
+    const cp = (Object.entries(PK).find(([, v]) => v === a.cards)?.[0] ?? null) as CardProduct | null;
+    if (cp) {
+      const data = await goldenForTools(pub);
+      if (data.error) throw new Error(data.error);
+      const f = cardSw(cp), want = typeof a.switch === "string" && a.switch.trim() ? new Set(a.switch.split(",").map((x) => x.trim())) : null;
+      const d0 = ymd(a.from), d1 = ymd(a.to), from = d0 ? tradingDayStart(d0) : 0, to = d1 ? tradingDayEnd(d1) : Infinity;
+      const lines = LINES.filter((l) => !want || want.has(l.k)), stOf = (l: (typeof LINES)[number]) => (paperOf(f, l.k) ? "paper" : lineOn(f, l) ? "on" : "off");
+      const base: Run = runOf(cp, data, f), res: Record<string, FlipRes> = {};
+      const fig = (x: Fig) => ({ total: m2(x.total), trades: x.n, drawdown: m2(x.dd), worst_day: x.worst ? { day: x.worst.day, usd: m2(x.worst.usd) } : null, losing_days: x.losing, days: x.days });
+      const flip = (k: string) => { if (res[k]) return; const r = runOf(cp, data, flipOf(f, k)), on = !k.includes("=") && onOf(f, k), A = on ? base : r, Bx = on ? r : base;
+        res[k] = { k, on: figOf(A, data, from, to), off: figOf(Bx, data, from, to), did: didOf(A, Bx, from, to) }; };
+      out.switch_cards = {
+        product: PRODUCT_NAME[cp], period: d0 || d1 ? `${d0 || "start"} to ${d1 || "now"}` : "the whole record", now: fig(figOf(base, data, from, to)),
+        basis: "Golden Map after the $17 cost, at the lot used (Golden Grid base lot 0.1; Golden Harvest its lot plan; Golden Signals the tier lots); drawdown: Golden Grid closed trades in the order they closed, Golden Harvest with the open trades minute by minute, Golden Signals closed results in entry order. six_years: the six-year back-test files hold the versions' switches only, none of these.",
+        cards: lines.map((l) => {
+          if (cp === "signals" && LOT_KEYS.has(l.k)) return { key: l.k, switch: l.label, state: "not used", note: "not used on signals (each signal has its tier lot)" };
+          // as the cards (cards.tsx lineRes): a merged line from its own key, On / Off the right way round
+          let r: FlipRes | null = null;
+          if (!l.merge) { flip(l.k); r = res[l.k]; }
+          else { const mk = mergedKey(f, l.merge); flip(mk); for (const [, st] of l.merge.paper) flip(setKey(st)); const q = res[mk];
+            r = mergedOn(f, l.merge) ? { ...q, on: q.off, off: q.on, did: { skipped: q.did.taken, taken: q.did.skipped, changed: q.did.changed } } : q; }
+          if (!r) return { key: l.k, switch: l.label, state: stOf(l), note: "not worked out" };
+          return { key: l.k, switch: l.label, state: stOf(l), what_it_did: r.did, on: fig(r.on), off: fig(r.off), switch_on_makes: m2(r.on.total - r.off.total),
+            ...(l.merge ? { paper_lines: l.merge.paper.map(([lab, st]) => { const q = res[setKey(st)]; return q ? { line: lab, with_it: fig(q.on), from_now: m2(q.on.total - q.off.total) } : { line: lab, note: "not worked out" }; }) } : {}),
+            six_years: "not in the six-year files" };
+        }),
+      };
+    }
     if (a.harvest_without === true) {
       const data = await goldenForTools(pub);
       if (data.error) throw new Error(data.error);

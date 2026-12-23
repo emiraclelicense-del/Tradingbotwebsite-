@@ -4,30 +4,43 @@
 // trades only; its signal and test trades follow the Golden Signals lists), the product chosen above marked. On Golden Harvest
 // also its with / without figures of the 22 Dec changes, worked out on request (the same code as the Golden Harvest page).
 import { useMemo, useState } from "react";
-import { GRID_SW, type GoldenData } from "../golden-demos/engine";
+import type { GoldenData } from "../golden-demos/engine";
 import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../golden-harvest/harvest";
-import { ALL_FILTERS as SIG_SW, planSources } from "../golden-signals/report";
+import { planSources } from "../golden-signals/report";
 import type { Product } from "./model";
-import { FAMS, isOn } from "./switch-fams";
+import { BOARD_PRODUCTS, board, boardLines, type BoardFam, type BoardState } from "../switch-cards/board";
+import type { CardProduct } from "../switch-cards/list";
 import { Card, tone } from "./ui";
 
 const usd0 = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 const sg0 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
 
+const PILL: Record<BoardState, [string, string]> = { on: ["good", "On"], off: ["off", "Off"], paper: ["warn", "Paper"], "not used": ["off", "not used"] };
+const NAME: Record<CardProduct, string> = { grid: "Golden Grid", signals: "Golden Signals", harvest: "Golden Harvest" };
+const PROD_OF: Record<CardProduct, Product> = { grid: "grid", signals: "signals", harvest: "harvest" };
+
 export default function ProductSwitches({ product, data, loading, gridSw = {} }: { product: Product; data: GoldenData; loading: boolean; gridSw?: Record<string, boolean> }) {
-  const PRODS: [Product, string, object][] = [["grid", "Golden Grid", { ...GRID_SW, ...gridSw }], ["signals", "Golden Signals", SIG_SW], ["harvest", "Golden Harvest", HV_SW]];
-  const all = FAMS.flatMap(([, , l]) => l), count = (f: object) => all.filter(([k]) => isOn(f, k)).length;
-  const pill = (on: boolean) => <span className={`gd-pill gd-pill-${on ? "good" : "off"}`}>{on ? "On" : "Off"}</span>;
+  // 23 Dec open list A1-A2: the board's layout after the clean-up (switch-cards/board.ts), the same rows as the connector
+  const B = useMemo(() => board(gridSw), [gridSw]), all = boardLines(B);
+  const count = (p: CardProduct) => all.filter((l) => l.state[p] === "on").length;
+  const pill = (s: BoardState) => <span className={`gd-pill gd-pill-${PILL[s][0]}`}>{PILL[s][1]}</span>;
+  const rowsOf = (fm: BoardFam) => fm.cards.flatMap((c) => [
+    ...(c.title ? [<tr key={`t${c.title}`} className="gd-sw-card"><td colSpan={4}><i>{c.title}</i> <small className="gd-sub">· one card</small></td></tr>] : []),
+    ...c.lines.map((l) => { const diff = BOARD_PRODUCTS.some((p) => l.state[p] !== l.state.grid);
+      return <tr key={l.k}><td data-l="Switch" style={c.title ? { paddingLeft: "1.4em" } : undefined}>{l.label}{diff && <small className="gd-sub"> · differs</small>}
+        {l.parts.length > 0 && <small className="gd-sub" style={{ display: "block" }}>one switch for {l.parts.join(" + ")}</small>}
+        {l.paper.map((x) => <small key={x} className="gd-sub" style={{ display: "block" }}><i>paper · </i>{x}</small>)}</td>
+        {BOARD_PRODUCTS.map((p) => <td key={p} data-l={NAME[p]} className={PROD_OF[p] === product ? "gd-sw-me" : ""}>{pill(l.state[p])}{l.note?.[p] && <small className="gd-sub" style={{ display: "block" }}>{l.note[p]}</small>}</td>)}</tr>; }),
+  ]);
+  const head = <thead><tr><th>Switch</th>{BOARD_PRODUCTS.map((p) => <th key={p} className={PROD_OF[p] === product ? "gd-sw-me" : ""}>{NAME[p]}{PROD_OF[p] === product ? " ●" : ""}</th>)}</tr></thead>;
+  const famRow = (fm: BoardFam) => <tr key={fm.fam} className="gd-sw-fam"><td colSpan={4}><b>{fm.fam}</b> <small className="gd-sub">· {fm.what}</small></td></tr>;
+  const open = B.filter((f) => !f.fold), folded = B.filter((f) => f.fold);
   return <>
-    <Card title="The switches of each product" sub={<>on / off as each product runs now · {PRODS.map(([p, n, f]) => `${n} ${count(f)} of ${all.length} on`).join(" · ")}</>}>
-      <div className="gd-vtable"><table><thead><tr><th>Switch</th>{PRODS.map(([p, n]) => <th key={p} className={p === product ? "gd-sw-me" : ""}>{n}{p === product ? " ●" : ""}</th>)}</tr></thead>
-        <tbody>{FAMS.map(([fam, what, list]) => [
-          <tr key={fam} className="gd-sw-fam"><td colSpan={4}><b>{fam}</b> <small className="gd-sub">· {what}</small></td></tr>,
-          ...list.map(([k, label]) => { const st = PRODS.map(([, , f]) => isOn(f, k)), diff = st.some((x) => x !== st[0]);
-            return <tr key={k}><td data-l="Switch">{label}{diff && <small className="gd-sub"> · differs</small>}</td>
-              {PRODS.map(([p, n], i) => <td key={p} data-l={n} className={p === product ? "gd-sw-me" : ""}>{pill(st[i])}</td>)}</tr>; }),
-        ])}</tbody></table></div>
-      <p className="gd-sub gd-vnote">Golden Grid: the switches of its page. Golden Signals: the lists' own fixed set (the switches of 11 Dec; the 22 Dec quiet-day lines, second close and Bounce target change their Golden Map exit). Golden Harvest: its own board; it acts on its Golden Grid trades only, its signal and test trades follow the Golden Signals lists.</p>
+    <Card title="The switches of each product" sub={<>on / off / paper as each product runs now, in the board&apos;s groups after the clean-up · {BOARD_PRODUCTS.map((p) => `${NAME[p]} ${count(p)} of ${all.length} on`).join(" · ")}</>}>
+      <div className="gd-vtable"><table className="gd-sw-tbl">{head}<tbody>{open.flatMap((fm) => [famRow(fm), ...rowsOf(fm)])}</tbody></table></div>
+      {folded.map((fm) => <details key={fm.fam} className="gd-sw-fold"><summary><b>{fm.fam}</b> <small className="gd-sub">· {fm.what} · {fm.cards.length} switches · click to open</small></summary>
+        <div className="gd-vtable"><table className="gd-sw-tbl">{head}<tbody>{rowsOf(fm)}</tbody></table></div></details>)}
+      <p className="gd-sub gd-vnote">Golden Grid: the switches of its page. Golden Signals: the lists&apos; own fixed set. Golden Harvest: its own board; it acts on its Golden Grid trades only, its signal and test trades follow the Golden Signals lists. Paper = worked out and shown, not traded. The figures of each switch (On, Off, what it did, Switch on makes) are on the switch cards above.</p>
     </Card>
     {product === "harvest" && <HarvestWithout data={data} loading={loading} />}
   </>;

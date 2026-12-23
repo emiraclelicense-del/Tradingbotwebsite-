@@ -1,7 +1,7 @@
 "use client";
 // 23 Dec (base lot note, item 5): the $100,000 account line, fixed lots (base lot 0.1), no compounding, on the Golden Grid page:
-// the whole period and each trading week, in dollars and in % of $100,000 (figures: fixed-account.ts). The compounding view
-// (grid-account.tsx) stays under it as the second view.
+// the whole period and each trading week, in dollars and in % of $100,000 (figures: fixed-account.ts). 24 Dec: under it the
+// Fixed / Ladder / Weekly card (acct-lines-card.tsx) in place of the old compounding view.
 import { useMemo, useState } from "react";
 import type { FourData } from "./four";
 import type { Row } from "./engine";

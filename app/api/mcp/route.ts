@@ -43,13 +43,14 @@ import { REPLAY_TOOLS, replayTool } from "./replay";
 import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
-import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/planner";
+import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
+import { acctLinesJson, gridAcctTrades, GRID_SPEC, HV_SPEC, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
-import { HV_ACCT, HV_FAMILIES, HV_PART, HV_SW, HV_X, hvGolden, hvRecord, hvStats, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
+import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, HV_X, hvGolden, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
@@ -172,7 +173,7 @@ const TOOLS = [
   },
   {
     name: "golden_demos",
-    description: "The Golden Grid page (/golden-demos, formerly Golden Gate Updated) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the Golden Map against Run (display only; total, without the moving-day trades, by week / play / chart, 1 lot and lot used, after cost), the notes, and optionally the trade rows with their labels, Selected exit and Golden Map choice, entry time and exit time (exit_utc; exit_time_from says whether the script sent it or it was recalculated on 1-minute candles for an older row). Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days). totals.open_now = the open trades window (18 Dec): lots (buy / sell / net, by play), open P/L at the last 1-minute close, risk at the stops (and 'at least' with the M5-close stops at $10), the best case at the first targets, each open trade, and today's open P/L at every 1-minute close.",
+    description: "The Golden Grid page (/golden-demos, formerly Golden Gate Updated) with the SAME numbers the page shows: the four strategy cards (script with the rules / skips on, without the rules, after the $17 cost, Strike / Split / Guard, demo account), the totals, the chart (timeframe) table, the rules table, results by New York day and week, the win-rate groups, the Golden Map against Run (display only; total, without the moving-day trades, by week / play / chart, 1 lot and lot used, after cost), the notes, and optionally the trade rows with their labels, Selected exit and Golden Map choice, entry time and exit time (exit_utc; exit_time_from says whether the script sent it or it was recalculated on 1-minute candles for an older row). Filters like the page; times UTC, days are trading days (to 17:00 New York, named by the date they end on; from / to name trading days). totals.open_now = the open trades window (18 Dec): lots (buy / sell / net, by play), open P/L at the last 1-minute close, risk at the stops (and 'at least' with the M5-close stops at $10), the best case at the first targets, each open trade, and today's open P/L at every 1-minute close. 24 Dec: account_lines = the $100,000 card with Fixed, Ladder and Weekly lines (base lot 0.1) and the 7% side limit, in place of the weekly compounding view.",
     inputSchema: {
       type: "object",
       properties: {
@@ -335,20 +336,21 @@ const TOOLS = [
   },
   {
     name: "golden_harvest",
-    description: "Golden Harvest page (/golden-harvest, 17 Dec part 2 and 18 Dec C2): the Harvest demo account's own figures - every Golden Grid trade at the base lot 0.05 (Reclaim x the zone-size lot; x1.3 aligned / x1.13 tide 4 / the 24-hour factor by its lot switches), a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1), the test trades at 0.1; lots rounded down to 0.01 and cut to 3 % of the balance at the stop; Golden Map exit after the $17 cost. Its own switches (they act on Harvest's Golden Grid trades only; signals and tests follow the Golden Signals lists). Gives the switch board, P/L at the lot plan, the three drawdowns (closed, below the best balance, equity peak to low with open trades marked each minute), worst day, losing days, the parts, volume, weeks with worst day and TOTAL, and the $50,000 account at 1.25 x with the account stop on equity ($45,000 floor and 10 % below the highest closed balance). Times UTC.",
+    description: "Golden Harvest page (/golden-harvest, 17 Dec part 2 and 18 Dec C2): the Harvest demo account's own figures - every Golden Grid trade at the base lot 0.05 (Reclaim x the zone-size lot; x1.3 aligned / x1.13 tide 4 / the 24-hour factor by its lot switches), a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1), the test trades at 0.1; lots rounded down to 0.01 and cut to 3 % of the balance at the stop; Golden Map exit after the $17 cost. Its own switches (they act on Harvest's Golden Grid trades only; signals and tests follow the Golden Signals lists). Gives the switch board, P/L at the lot plan, the three drawdowns (closed, below the best balance, equity peak to low with open trades marked each minute), worst day, losing days, the parts, volume, weeks with worst day and TOTAL, and the $50,000 account at 1.25 x with the account stop on equity ($45,000 floor and 10 % below the highest closed balance). Times UTC. 24 Dec: account_lines = the $50,000 card with Fixed (1.25 x the plan), Ladder and Weekly and the 7% side limit; lot_plan.new_plan_24dec = the new lot plan (items 1-4 on by default) with the item 4 counts.",
     inputSchema: {
       type: "object",
       properties: {
         period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
         from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
         to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
-        switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") },
+        switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") + " (hp1-hp4 = the 24 Dec new lot plan items 1-4)" },
+        paper_lines: { type: "string", description: "yes = also work out the 24 Dec item 7 paper lines since 26 Oct (the plan as before, Bounces at tide 0 at half lot, tide 0/1 with no same-side trade in the 60 minutes before at half lot, the Rebound two-close stop); a few seconds" },
       },
     },
   },
   {
     name: "golden_signals",
-    description: "Golden Signals page (/golden-signals, the team's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5 at 0.5 lot) with all signals and tests together (most trades / lots open at once), and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = the team's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list.",
+    description: "Golden Signals page (/golden-signals, the team's note v9): the Top / Core / Wide lists, the Confirmed Top / Core / Wide groups, the Wide list at the tier lot, the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5 at 0.5 lot) with all signals and tests together (most trades / lots open at once), and Golden Gate itself, with the figures (signals, wins, losses, win rate, total after the $17 cost, deepest drop on closed trades, days, weeks, averages). Default period = the team's check period 1 Nov 22:00 to 11 Dec 22:00 UTC. Optionally the signal rows of one list. 24 Dec: account_lines = the $50,000 card at a quarter of the page lots, Fixed / Ladder / Weekly with the 7% side limit, with and without the three tests.",
     inputSchema: {
       type: "object",
       properties: {
@@ -560,14 +562,9 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - 17 * o.mn } })),
     // 15 Dec: the Golden Map card (follows every filter, the result filter included)
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
-    // 18 Dec reply, item 5: the Golden Grid demo account ($100,000, weekly compounding) from the period start
-    grid_account_100k: demo ? null : (() => { const a = gridAccount(g.shown, g.lotFull, data.four), m2 = (v: number) => Math.round(v * 100) / 100;
-      return { view: "compounding (the second view; the fixed-lot account is account_100k_fixed)", basis: `$100,000 from the start of the period; the full lot (base lot 1) x the multiplier; every trading-week start (Sunday 17:00 New York) multiplier = ${GRID_ACCT.perLot} / ${GRID_ACCT.avgLot} x closed balance / 100,000, kept for the week; lot = Golden Grid lot used x multiplier, rounded down to 0.01 (at least 0.01), no lot cap; Golden Map exit after the $17 cost; account stop on equity (worst price inside the minute) at the higher of $${GRID_ACCT.floor.toLocaleString("en-US")} and ${GRID_ACCT.stopPct * 100}% below the highest closed balance (checked only: the figures run on)`,
-        weeks: a.weeks.map((w) => ({ week_of: w.week, balance_at_start: m2(w.start), multiplier: w.mult.toFixed(4), trades: w.n, lots: m2(w.lots), profit: m2(w.usd), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })),
-        end_balance: m2(a.end), profit: m2(a.profit), trades: a.n, lots: m2(a.lots), worst_day: a.worstDay ? { day: a.worstDay.day, usd: m2(a.worstDay.usd) } : null, losing_days: a.losingDays, trading_days: a.days,
-        deepest_fall_below_highest_closed_balance: { pct: Math.round(a.eq.belowPct.pct * 10000) / 100, usd: m2(a.eq.belowPct.usd), utc: a.eq.belowPct.t || null, inside_minute_pct: Math.round(a.eq.belowInPct.pct * 10000) / 100 },
-        account_stop: { reached_utc: a.eq.stopHit || null, closest_above_usd: Number.isFinite(a.eq.stopNear.usd) ? m2(a.eq.stopNear.usd) : null, closest_utc: a.eq.stopNear.t || null, lowest_equity: m2(a.acct + a.eq.lowest), lowest_utc: a.eq.lowestT || null },
-        most_lots_open_at_once: m2(a.eq.mostLots) }; })(),
+    // 24 Dec (account option note): the $100,000 account card, Fixed / Ladder / Weekly from the period start (in place of the
+    // weekly compounding view)
+    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g.shown, g.lotOf), GRID_SPEC, data.four),
     drawdown: demo ? null : (() => { const dd = (s: typeof g.stDD) => ({ trades: s.n, profit_lot_used: r2(s.profit), profit_0_1_lot: r2(s.profit1), worst_drawdown_lot_used: { usd: r2(s.dd.usd), peak_utc: s.dd.peak || null, bottom_utc: s.dd.bottom || null }, worst_drawdown_0_1_lot: { usd: r2(s.dd1.usd), peak_utc: s.dd1.peak || null, bottom_utc: s.dd1.bottom || null }, worst_day: s.worstDay ? { day: s.worstDay.day, usd: r2(s.worstDay.usd) } : null, losing_days: s.losingDays, trading_days: s.days, profit_over_drawdown: s.ratio == null ? null : Math.round(s.ratio * 10) / 10, profit_over_drawdown_0_1_lot: s.ratio1 == null ? null : Math.round(s.ratio1 * 10) / 10 });
       return { basis: "Golden Map after the $17 cost; trades added in the order they closed on the Golden Map (golden_map_exit_utc; else exit_utc; no exit time = its day's 16:45 New York); worst day = trading day by entry (to 17:00 New York)", total: dd(g.stDD), equity: (() => { const e = gridEquity(g.shown, g.lotOf, data.four), x = (d: typeof e.peak) => d.usd < 0 ? { usd: r2(d.usd), from_utc: d.from, low_utc: d.t } : null;
         return e.priced ? { note: "18 Dec (D4): the same trades at the lot used after cost, open trades marked at every 1-minute close and at the worst price inside the minute (low for a buy, high for a sell); the part out at the first target (Golden Map Run / Split 50 %, Guard 30 %) closed at that minute; cost charged at entry. closed = the closed balance's fall from its high; below_best_balance = equity under the highest closed balance so far; equity_peak_to_low = equity's fall from its own high", closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: Math.round(e.mostLots * 100) / 100, most_lots_utc: e.mostLotsT || null } : { note: "no 1-minute candles read" }; })(),
@@ -952,16 +949,23 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     return {
       page: "Golden Harvest (/golden-harvest)", period: g.dayLabel, calculated_at: new Date().toISOString(),
       basis: "Golden Map exit, after $17 a lot round trip; trades by entry; equity = closed balance + open trades at every 1-minute close and at the worst price inside the minute; the part out at the first target (Run / Split 50 %, Guard 30 %) closed at that minute",
-      lot_plan: { golden_grid_base: HV_LOTS.gate, top: HV_LOTS.top, core: HV_LOTS.core, wide: HV_LOTS.wide, test: HV_LOTS.test, max_risk_a_trade_pct: 3 },
+      lot_plan: { golden_grid_base: HV_LOTS.gate, top: sw.hp1 ? HV_NEW.top : HV_LOTS.top, core: HV_LOTS.core, wide: HV_LOTS.wide, test: HV_LOTS.test, max_risk_a_trade_pct: 3,
+        new_plan_24dec: { item1_top_at_0_25: sw.hp1, item2_reclaim_m5_m6_line_at_0_3: sw.hp2, item3_reclaim_new_york_no_extra_lot: sw.hp3, item4_signal_steers_120_min: sw.hp4,
+          rules: `item 1: Top at ${HV_NEW.top} (was ${HV_LOTS.top}); item 2: the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${HV_NEW.rm} or the trade's Golden Grid lot on Harvest if larger, result = the Golden Map of the Golden Grid row, the Reclaim M5-M6 list dropped (its other trades at the Golden Grid lot); item 3: the Reclaim New York test dropped (taken only as a Golden Grid trade); item 4: a Community view signal (Top or the Reclaim M5-M6 line) steers every trade but Top for ${HV_NEW.steerMin} minutes after its entry minute, same side x${HV_NEW.same}, against x${HV_NEW.against}, the latest signal only, a trade in the signal's own minute not changed by it; item 5: the factors multiplied, rounded down once to 0.01 (at least 0.01), 3% cap on the starting balance, Core 0.2 at 05:00-08:59 PKT and Break M5 at 0.1 stay`,
+          item4_since_26_oct: hvSteerCount(g, src, sw) } },
       switch_board: Object.fromEntries(HV_FAMILIES.map(([fam, , l]) => [fam, Object.fromEntries(l.map(([k, n]) => [n, sw[k] ? "on" : "off"]))])),
       switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
       at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
       parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,
       by_week: hv ? [...hv.weeks.map((w) => ({ week_of: w.k, trades: w.n, lots: m2(w.lots), profit_after_cost: m2(w.usd), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })),
         { week_of: "TOTAL", trades: hv.st.n, lots: m2(hv.st.lots), profit_after_cost: m2(hv.st.profit), worst_day: hv.st.worstDay ? { day: hv.st.worstDay.day, usd: m2(hv.st.worstDay.usd) } : null }] : [],
-      account_50000: hv ? { note: "17 Dec part 2: $50,000 at 1.25 x the lot plan from the period start, no compounding; lots Golden Grid 0.06 (aligned 0.07), Top 0.62, Core 0.25, Wide 0.12, tests 0.12; account stop on equity: close all, cancel pending orders, stop the bot, alert (the EA part is not built yet; these are the figures on the record)",
+      account_50000: hv ? { note: "17 Dec part 2: $50,000 at 1.25 x the lot plan from the period start, no compounding; 1.25 x each trade's plan lot rounded down to 0.01 (e.g. Golden Grid 0.06, aligned 0.08; Top 0.31 with the 24 Dec item 1, else 0.62; Core 05:00-08:59 PKT 0.25), tests 0.12; account stop on equity: close all, cancel pending orders, stop the bot, alert (the EA part is not built yet; these are the figures on the record)",
         account: HV_ACCT, multiplier: HV_X, ...sum(hv.acc), stop: { highest_closed_balance: m2(hv.stop.hi), closed_balance_now: m2(hv.stop.now), floor: hv.stop.floor, floor_away: m2(hv.stop.floorAway), ten_pct_level: m2(hv.stop.ten), ten_pct_away: m2(hv.stop.tenAway),
           lowest_equity: m2(hv.stop.lowest), lowest_equity_utc: hv.stop.lowestT || null, closest_to_ten_pct_stop: { usd_above: m2(hv.stop.near10.usd), utc: hv.stop.near10.t || null, highest_closed_then: m2(hv.stop.near10.hi) }, touched: hv.stop.touched } } : null,
+      // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start
+      account_lines: per.length ? acctLinesJson(per, HV_SPEC, data.four) : null,
+      // 24 Dec new lot plan, item 7: on paper since 26 Oct (no trade changes): the plan as before, two half-lot lines, the Rebound two-close stop
+      paper_lines_since_26_oct: a.paper_lines === "yes" ? HV_PAPER.map((q) => { const h = hvStats(hvPaperRun(data, src, sw, q.k, hvGolden(data, sw, "all", "2026-10-26", "")), data.four, tier); return { line: q.label, ...(h ? sum(h.st) : {}) }; }) : "ask with paper_lines: yes (an engine run, a few seconds)"
     };
   }
   if (name === "golden_signals") {
@@ -983,7 +987,11 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const mf = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ signals: x.n, wins: x.wins, losses: x.losses, win_rate: x.winRate, total: x.total, deepest_drop: x.drop.amount });
     const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
     const wantTest = typeof a.list === "string" ? [...rep.tests, ...rep.paper].find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
+    // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots, with and without the three tests
+    const sgSrc = planSources(data), inSg = (x: { s0: number }) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000;
+    const sgAcct = (tests: boolean) => { const T = signalsAcctTrades(sgSrc, tests).filter(inSg); return T.length ? acctLinesJson(T, SG_SPEC, data.four) : null; };
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
+      account_lines: { lots: "a quarter of the page lots: Top 0.5, Core 0.25, Wide 0.12; tests Reclaim M5-M6 0.25, Reclaim New York and Break M5 0.12", with_tests: sgAcct(true), without_tests: sgAcct(false) },
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,
       result_is: "Run (the play's own exit), one lot after the $17 cost; golden_map = the same signals with the Golden Map exit",

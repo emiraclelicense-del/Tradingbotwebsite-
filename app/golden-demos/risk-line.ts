@@ -6,21 +6,12 @@
 // rest is at the stop. Lots = the lots used (Golden Grid: base lot 0.1). In dollars and in % of the $100,000 account.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { FIX_ACCT } from "./fixed-account";
+import { stopOf } from "./stop-of";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
-
-const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // one trade at its stop: before and after the part out at the first target (pm = that minute, Infinity = none)
 export type RiskTrade = { r: Row; s0: number; x: number; pre: number; post: number; pm: number; lot: number; f: number };
-export function stopOf(r: Row): number | null {
-  const e = num(r.entry); if (e == null) return null;
-  const dir = r.side.toLowerCase() === "buy" ? 1 : -1;
-  const m5 = /M5 close/.test(r.stop) || r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)");
-  if (r.rtc?.on) return e - dir * r.rtc.ed;
-  if (r.es != null) return e - dir * r.es;
-  if ((r.play === 2 || r.play === 3) && m5) return e - dir * 10;
-  return leadNum(r.stop);
-}
+export { stopOf };
 export function riskTrade(r: Row, lot: number, nowMin: number): RiskTrade | null {
   const e = num(r.entry), st = stopOf(r); if (!r.rl || e == null || st == null || !(lot > 0)) return null;
   const s0 = Math.floor(Date.parse(r.rl.t0) / 60000); if (!Number.isFinite(s0)) return null;

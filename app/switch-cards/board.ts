@@ -6,7 +6,7 @@
 import { GRID_BASE_LOT } from "../golden-demos/engine";
 import { HV_LOTS } from "../golden-demos/planner";
 import { M15_DEFAULT } from "../golden-signals/signals";
-import { CARD_FAMILIES, LAYOUT, PP_SW, SIG_UNUSED, lineOn, paperOf, swOf, type CardProduct, type Line } from "./list";
+import { CARD_FAMILIES, LAYOUT, PP_SW, notUsed, lineOn, paperOf, swOf, type CardProduct, type Line } from "./list";
 
 export type BoardState = "on" | "off" | "paper" | "not used";
 export type BoardLine = { k: string; label: string; parts: string[]; paper: string[]; state: Record<CardProduct, BoardState>; note?: Partial<Record<CardProduct, string>> };
@@ -19,7 +19,7 @@ export const LOT_WHAT = `size only · base lot: Golden Grid ${GRID_BASE_LOT} · 
 
 export function board(gridSw: Record<string, boolean> = {}): BoardFam[] {
   const F: Record<CardProduct, object> = { grid: swOf("grid", gridSw), signals: swOf("signals"), harvest: swOf("harvest") };
-  const st = (p: CardProduct, l: Line): BoardState => (p === "signals" && SIG_UNUSED.has(l.k) ? "not used" : paperOf(F[p], l.k) || (PP_SW.has(l.k) && !lineOn(F[p], l)) ? "paper" : lineOn(F[p], l) ? "on" : "off");
+  const st = (p: CardProduct, l: Line): BoardState => (notUsed(p, l.k) ? "not used" : paperOf(F[p], l.k) || (PP_SW.has(l.k) && !lineOn(F[p], l)) ? "paper" : lineOn(F[p], l) ? "on" : "off");
   const line = (l: Line): BoardLine => ({ k: l.k, label: l.label, parts: l.merge ? [...l.merge.main, ...l.merge.cond].map((k) => SW_LABEL.get(k) ?? k) : [], paper: l.merge ? l.merge.paper.map(([lab]) => lab) : [],
     state: { grid: st("grid", l), signals: st("signals", l), harvest: st("harvest", l) } });
   const fams: BoardFam[] = LAYOUT.map((fm) => ({ fam: fm.fam, what: fm.fam === "c) Lot switches" ? LOT_WHAT : fm.what, fold: !!fm.fold, cards: fm.cards.map((c) => ({ title: c.title, lines: c.lines.map(line) })) }));

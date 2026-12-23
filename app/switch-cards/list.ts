@@ -23,6 +23,8 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
   ["Exit", "Golden Map, with its exit switch", G("exit", [["sc", "Second close (M5-close stop)", 25], ["sc15", "Second close · the $15 line (first stop close)", null], ["scF", "Second close · further against", 26],
     ["bt", "Bounce target at tide 4", 27], ["rt", "Reclaim target at tide 4", 35], ["btL", "Bounce target · the $7 lock", null], ["rtc", "Rebound two-close stop", 42], ["md", "Move-day targets", 43],
     ["gm", "Good-morning Bounces", 44], ["a1s", "Rebound 3-zone target", 17]])],
+  // 24 Dec new Harvest lot plan: Golden Harvest only (its own lots)
+  ["Harvest lot plan", "Golden Harvest only", G("lot", [["hp1", "1 · Top signals at 0.25", null], ["hp2", "2 · Reclaim M5-M6 line at 0.3", null], ["hp3", "3 · Reclaim New York: no extra lot", null], ["hp4", "4 · A signal steers the lots for 120 minutes", null]])],
   // 23 Dec paper lines (Golden Grid and Golden Harvest, on paper only; pp3 = the three together, a trade once)
   ["Paper lines", "on paper only, no trade changes", G("gate", [["t2", "T2 · Reclaim against the daily trend at tide 2", 45], ["rm", "RM · Rising market", 46], ["tg", "TG · Turn guard", 47], ["pp3", "All three together", 48]])],
 ];
@@ -62,6 +64,7 @@ export const LAYOUT: Family[] = [
   { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl") },
   { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }] },
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
+  { fam: "Harvest lot plan", what: "Golden Harvest only (24 Dec)", cards: one("hp1", "hp2", "hp3", "hp4") },
   { fam: "Quiet-day lines", what: "the Golden Map label", cards: [{ title: "Quiet-day lines Q1a to Q1d", lines: ["qa", "qb", "qc", "qd"].map(L) }, ...one("qe")] },
   { fam: "Exit", what: "Golden Map, with its exit switch", cards: one("sc", "scF", "bt", "rt", "rtc", "md", "gm", "a1s") },
   { fam: "Off, on paper", what: "off on the board, worked out on paper every day", fold: true, cards: [...one("gbl", "n1", "c1", "q1"),
@@ -74,12 +77,17 @@ export const lineOn = (f: object, l: Line) => (l.merge ? mergedOn(f, l.merge) : 
 // what a line's buttons set
 export const lineSet = (l: Line, v: boolean): Record<string, boolean> => (l.merge ? mergedSet(l.merge, v) : { [l.k]: v });
 // the worker keys of a product's board: each line the other way, and each merged line's paper lines
-export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (p === "signals" && SIG_UNUSED.has(l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
+export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (notUsed(p, l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
 // the switches that act on the lot only: not used on the signals (each signal has its tier lot)
 export const LOT_KEYS = new Set(CARD_FAMILIES.flatMap(([, , l]) => l.filter((s) => s.kind === "lot").map((s) => s.k)));
 // 23 Dec: the paper lines T2 / RM / TG are for Golden Grid and Golden Harvest only (not used on the signals)
 export const PP_SW = new Set(["t2", "rm", "tg", "pp3"]);
 export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
+// 24 Dec: the Harvest lot plan switches act on Golden Harvest only
+export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4"]);
+// a switch a product does not use (not worked out there) and why
+export const notUsed = (p: CardProduct, k: string) => (p === "signals" && SIG_UNUSED.has(k)) || (p !== "harvest" && HV_ONLY.has(k));
+export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
 
 export const PRODUCT_NAME: Record<CardProduct, string> = { grid: "Golden Grid", harvest: "Golden Harvest", signals: "Golden Signals" };
 // the switches of each product as it runs (its own board / the lists' fixed set)

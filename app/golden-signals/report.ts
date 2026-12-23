@@ -196,5 +196,17 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   const list = (name: "Top" | "Core" | "Wide") => pick(sigF, name);
   // test = the test's name (Golden Dashboard section I: each test's own stat block)
   const tests = TESTS.filter((T) => !T.paper).flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);
-  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests };
+  // 24 Dec (new Harvest lot plan, items 2 and 4): the Community view's two lines, 10:00-17:59 PKT - Top (the Top list as the page
+  // shows it) and the Reclaim M5-M6 line (from the Golden Grid rows, its switches on); worked out on the first call (an engine run)
+  let viewC: { top: { s: Signal; r: Row }[]; rec: { t: Trade; r: Row }[] } | null = null;
+  const view = () => {
+    if (viewC) return viewC;
+    const inH = (m: number) => umOf(m) >= VIEW_HOURS.from && umOf(m) < VIEW_HOURS.to;
+    const gr = goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters), gat = new Map<string, Row>();
+    for (const r of gr) if (r.rl?.inR) gat.set(`${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`, r);
+    const rec = buildReclaimLine(gr).filter((t) => inH(t.min)).map((t) => ({ t, r: gat.get(`${t.key}|${t.min}`) })).filter((x): x is { t: Trade; r: Row } => !!x.r);
+    viewC = { top: list("Top").filter(({ s }) => inH(s.min)), rec };
+    return viewC;
+  };
+  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests, view };
 }

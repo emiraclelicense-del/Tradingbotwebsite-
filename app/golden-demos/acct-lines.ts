@@ -1,0 +1,126 @@
+// 24 Dec (account option note): three lines on each account card - Fixed, Ladder and Weekly - for Golden Grid, Golden Harvest
+// and Golden Signals. plan = the trade's lot in the product's plan (Golden Grid: its lot at base lot 0.1; Golden Harvest: the
+// Harvest plan; Golden Signals: a quarter of the page lots); x = the account's factor on it (Golden Harvest 1.25, else 1):
+//   Fixed  = the account's lots, plan x x.
+//   Ladder = plan x the day's step; at each trading-day start step = closed balance / (1.2 x the start balance), rounded
+//            down to 0.25, at least 0.75, at most 2.0.
+//   Weekly = at each trading-week start (Sunday 17:00 New York) Fixed x closed balance / start balance, at most 2 x plan.
+// Then the 3% cap where the account has it (3% of the balance used for the lots at the stop distance of the trade), rounded
+// down to 0.01, at least 0.01. Account stop on equity (worst price inside the minute): the higher of the floor and pct under the
+// highest closed balance (a check: the figures run on).
+// 24 Dec (new Harvest lot plan, item 6): the limit of every account card - the money at the stops of one side at most 7% of the
+// closed balance at the start of the trading day. Before each new trade: lot x (|entry - stop| x 100 + $17) summed over the same
+// side's open trades not yet at their first target, plus the new trade; the stop is the one of the Open now card's Risk at stops;
+// trades of the same minute are checked in order. A trade over the limit is not placed; a trade with no stop is never placed.
+import { COST, type Row } from "./engine";
+import { lotDown, type FourData } from "./four";
+import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
+import { tradingDayStart, tradingWeekOf } from "../trading-day";
+
+export type AcctMode = "fixed" | "ladder" | "weekly";
+export const ACCT_MODES: [AcctMode, string][] = [["fixed", "Fixed"], ["ladder", "Ladder"], ["weekly", "Weekly"]];
+export type AcctSpec = { name: string; acct: number; x: number; floor: number; stopPct: number; cap3: boolean };
+export const LADDER = { div: 1.2, step: 0.25, min: 0.75, max: 2 }, WEEKLY_MAX = 2, SIDE_LIMIT = 0.07;
+
+export type AcctWeek = { week: string; start: number; f: number; fLo: number; fHi: number; n: number; lots: number; usd: number; worst: number; worstDay: string };
+export type AcctOut = ReturnType<typeof acctLine>;
+
+const minOf = (day: string) => Math.floor(tradingDayStart(day) / 60000);
+const ladderStep = (bal: number, acct: number) => Math.min(LADDER.max, Math.max(LADDER.min, Math.floor((bal / (LADDER.div * acct)) / LADDER.step + 1e-9) * LADDER.step));
+
+// limit: the side limit in parts of the balance (0.07; null = no limit)
+export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
+  const ts = [...P].sort((a, b) => a.s0 - b.s0), T: STrade[] = [], A = spec.acct;
+  const refused: { t: PTrade; lot: number; atStops: number; line: number }[] = [], noStop: PTrade[] = [];
+  const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
+  // the closed balance at a minute: the account + the trades placed so far that closed before it
+  const balAt = (m: number) => { let b = A; for (const o of T) if (o.x < m) b += o.v; return b; };
+  let curDay = "", dayBal = A, curKey = "", keyBal = A, f = 1, capped = 0, cut = 0, open: STrade[] = [];
+  for (const t of ts) {
+    if (t.day !== curDay) { curDay = t.day; dayBal = balAt(minOf(t.day)); }
+    const key = mode === "weekly" ? tradingWeekOf(t.day) : t.day;
+    if (key !== curKey) {
+      curKey = key;
+      keyBal = mode === "weekly" ? balAt(minOf(key)) : dayBal;
+      f = mode === "ladder" ? ladderStep(keyBal, A) : mode === "weekly" ? Math.max(0, keyBal / A) : 1;
+      if (mode !== "fixed") steps.set(Math.round(f * 1e4) / 1e4, (steps.get(Math.round(f * 1e4) / 1e4) ?? 0) + 1);
+    }
+    const plan = t.lot; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
+    if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
+    if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
+    l = Math.max(0.01, lotDown(l));
+    if (limit != null) {
+      if (t.rs == null) { noStop.push(t); continue; }
+      const m = t.s0, line = limit * dayBal;
+      let sum = l * (t.rs * 100 + COST);
+      open = open.filter((o) => o.x > m);
+      for (const o of open) if (o.dir === t.dir && o.s0 <= m && o.x > m && !(o.t1m != null && o.t1m <= m) && o.rs != null) sum += o.lotS * (o.rs * 100 + COST);
+      if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
+    }
+    if (cp) capped++; if (ct) cut++;
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct };
+    T.push(st); if (st.x > st.s0) open.push(st);
+  }
+  // the weeks: balance at the start, the factor(s) used, trades, lots, profit (and in % of the start balance), worst day
+  const wk = new Map<string, AcctWeek & { dm: Map<string, number> }>();
+  for (const t of T) {
+    const k = tradingWeekOf(t.day); let w = wk.get(k);
+    if (!w) { w = { week: k, start: 0, f: 0, fLo: Infinity, fHi: -Infinity, n: 0, lots: 0, usd: 0, worst: 0, worstDay: "", dm: new Map() }; wk.set(k, w); }
+    w.n++; w.lots += t.lotS; w.usd += t.v; w.dm.set(t.day, (w.dm.get(t.day) ?? 0) + t.v);
+  }
+  const weeks: AcctWeek[] = [...wk.values()].sort((a, b) => a.week.localeCompare(b.week)).map((w) => {
+    const start = balAt(minOf(w.week)), wd = [...w.dm].sort((a, b) => a[1] - b[1])[0];
+    const fl = mode === "ladder" ? [...new Set([...w.dm.keys()].map((d) => ladderStep(balAt(minOf(d)), A)))] : [mode === "weekly" ? start / A : 1];
+    return { week: w.week, start, f: fl[fl.length - 1], fLo: Math.min(...fl), fHi: Math.max(...fl), n: w.n, lots: w.lots, usd: w.usd, worst: wd ? Math.min(0, wd[1]) : 0, worstDay: wd && wd[1] < 0 ? wd[0] : "" };
+  });
+  const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
+  const wd = [...day].sort((a, b) => a[1] - b[1])[0];
+  const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
+  const eq = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
+  // the factor for a trade now (the next day / week, from the closed balance at the end)
+  const end = A + profit, fNow = mode === "ladder" ? ladderStep(end, A) : mode === "weekly" ? end / A : 1;
+  return { mode, spec, n: T.length, lots, profit, end, fNow, steps: [...steps].sort((a, b) => a[0] - b[0]), weeks, capped, cut, refused, noStop,
+    worstDay: wd && wd[1] < 0 ? { day: wd[0], usd: wd[1] } : null, losingDays: [...day.values()].filter((v) => v < 0).length, days: day.size,
+    losingWeeks: weeks.filter((w) => w.usd < 0).length, eq, stopLine: Math.max(spec.floor, (1 - spec.stopPct) * (A + eq.cHi)) };
+}
+export const acctLines = (P: PTrade[], spec: AcctSpec, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) =>
+  ACCT_MODES.map(([m]) => acctLine(P, spec, m, four, limit));
+
+// the three accounts (24 Dec account option note)
+export const GRID_SPEC: AcctSpec = { name: "Golden Grid", acct: 100000, x: 1, floor: 85000, stopPct: 0.15, cap3: false };
+export const HV_SPEC: AcctSpec = { name: "Golden Harvest", acct: 50000, x: 1.25, floor: 45000, stopPct: 0.1, cap3: true };
+export const SG_SPEC: AcctSpec = { name: "Golden Signals", acct: 50000, x: 1, floor: 45000, stopPct: 0.1, cap3: false };
+// Golden Signals at a quarter of the page lots (Top 2, Core 1, Wide 0.5; Reclaim M5-M6 at the Core lot, the other tests 0.5)
+export const SG_LOTS = { top: 0.5, core: 0.25, wide: 0.12, rm56: 0.25, test: 0.12 };
+
+// Golden Grid: every trade taken with the rules that has a Golden Map result, at its lot (base lot 0.1)
+export function gridAcctTrades(rows: Row[], lot: (r: Row) => number) {
+  const T: PTrade[] = [];
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) T.push(t); }
+  return T;
+}
+// Golden Signals: the Wide list (Top / Core / Wide, each signal once at its tier lot) and, with tests, the three test lists
+// (Reclaim M5-M6, Reclaim New York, Break M5); a trade once (a test that is also a signal at its test lot)
+type Src = { list: (n: "Top" | "Core" | "Wide") => { s: { tier: "Top" | "Core" | "Wide"; mapNet: number | null }; r: Row }[]; tests: { r: Row; v1: number | null; test: string }[] };
+export function signalsAcctTrades(src: Src, withTests: boolean) {
+  const m = new Map<string, PTrade>(), TL = { Top: SG_LOTS.top, Core: SG_LOTS.core, Wide: SG_LOTS.wide };
+  for (const { s, r } of src.list("Wide")) { const t = ptOf(r, TL[s.tier], s.mapNet); if (t) m.set(t.key, t); }
+  if (withTests) for (const s of src.tests) { const t = ptOf(s.r, s.test === "Reclaim M5-M6" ? SG_LOTS.rm56 : SG_LOTS.test, s.v1); if (t) m.set(t.key, t); }
+  return [...m.values()];
+}
+
+// the connector's figures of the three lines (the same as the card)
+export function acctLinesJson(P: PTrade[], spec: AcctSpec, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
+  const m2 = (v: number) => Math.round(v * 100) / 100, pc = (v: number, b: number) => (b > 0 ? Math.round((v / b) * 10000) / 100 : null);
+  const fall = (x: { usd: number; t: string; hi: number }, base: number) => (x.usd < 0 ? { usd: m2(x.usd), pct_of_balance_at_high: pc(x.usd, base), utc: x.t } : null);
+  return { account: spec.acct, account_factor_on_plan: spec.x, side_limit_pct: limit == null ? null : limit * 100, cap_3pct: spec.cap3,
+    basis: `plan = each trade's lot in the product's plan; Fixed = plan x ${spec.x}; Ladder = plan x the day's step (closed balance at the trading-day start / (${LADDER.div} x ${spec.acct}), rounded down to ${LADDER.step}, ${LADDER.min}-${LADDER.max}); Weekly = Fixed x closed balance at the week start (Sunday 17:00 New York) / ${spec.acct}, at most ${WEEKLY_MAX} x plan; lots rounded down to 0.01, at least 0.01${spec.cap3 ? ", 3% of the balance at most at the stop" : ""}; side limit: lot x (|entry - stop| x 100 + 17) of the same side's open trades not yet at their first target plus the new trade at most the limit x the closed balance at the trading-day start, else not placed; no stop = never placed; account stop on equity (worst price inside the minute) at the higher of ${spec.floor} and ${spec.stopPct * 100}% under the highest closed balance (a check, the figures run on); Golden Map exit after the $17 cost a lot`,
+    lines: acctLines(P, spec, four, limit).map((a) => ({ line: a.mode, trades: a.n, lots: m2(a.lots), profit_usd: m2(a.profit), profit_pct: pc(a.profit, spec.acct), end_balance: m2(a.end), factor_now: Math.round(a.fNow * 1e4) / 1e4,
+      steps: a.mode === "fixed" ? null : a.steps.map(([f, n]) => ({ factor: f, [a.mode === "ladder" ? "days" : "weeks"]: n })),
+      closest_to_stop: Number.isFinite(a.eq.stopNear.usd) ? { usd_above: m2(a.eq.stopNear.usd), line: m2(a.eq.stopNear.line), utc: a.eq.stopNear.t } : null, stop_reached_utc: a.eq.stopHit || null, stop_line_now: m2(a.stopLine),
+      closed_fall: fall(a.eq.closed, spec.acct + a.eq.closed.hi), equity_under_best_closed_balance_inside_minute: a.eq.priced ? fall(a.eq.belowInPct, a.eq.belowInPct.hi) : null, equity_high_to_low_inside_minute: a.eq.priced ? fall(a.eq.peakIn, spec.acct + a.eq.peakIn.hi) : null,
+      worst_day: a.worstDay ? { day: a.worstDay.day, usd: m2(a.worstDay.usd) } : null, losing_days: a.losingDays, trading_days: a.days, losing_weeks: a.losingWeeks,
+      not_placed_side_limit: a.refused.map((x) => ({ entry_utc: new Date(x.t.s0 * 60000).toISOString(), side: x.t.dir === 1 ? "buy" : "sell", lot: x.lot, at_stops_usd: m2(x.atStops), limit_usd: m2(x.line), would_have_made: m2(x.t.v1 * x.lot) })),
+      not_placed_no_stop: a.noStop.map((t) => ({ entry_utc: new Date(t.s0 * 60000).toISOString(), side: t.dir === 1 ? "buy" : "sell" })), cut_to_3pct: a.cut, held_at_2x_plan: a.capped,
+      weeks: a.weeks.map((w) => ({ week_of: w.week, balance_at_start: m2(w.start), factor: w.fLo === w.fHi ? Math.round(w.f * 1e4) / 1e4 : `${w.fLo}-${w.fHi}`, trades: w.n, lots: m2(w.lots), profit_usd: m2(w.usd), profit_pct_of_start: pc(w.usd, w.start), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })) })) };
+}

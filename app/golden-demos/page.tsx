@@ -3,7 +3,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
-import GridAccount from "./grid-account";
+import AcctLinesCard from "./acct-lines-card";
+import { GRID_SPEC, gridAcctTrades } from "./acct-lines";
 import FixedAccountCard from "./fixed-account-card";
 import { gridEquity } from "./planner";
 import { supabase } from "../supabase";
@@ -14,7 +15,11 @@ import { DayStateBar, PaperLineTables } from "./paper-lines-view";
 import { PP_WHAT, type PpKey } from "./paper-lines";
 import { useFlips } from "../switch-cards/use-flips";
 import { FigLine, MergePaper, lineRes } from "../switch-cards/cards";
-import { LAYOUT, LINES, cardKeys, lineOn, lineSet, type Line } from "../switch-cards/list";
+import { LAYOUT as ALL_LAYOUT, LINES as ALL_LINES, cardKeys, lineOn, lineSet, notUsed, type Line } from "../switch-cards/list";
+
+// the board of this page: the Golden Grid's switches (the Harvest lot plan switches act on Golden Harvest only)
+const LAYOUT = ALL_LAYOUT.map((fm) => ({ ...fm, cards: fm.cards.filter((c) => !c.lines.every((l) => notUsed("grid", l.k))) })).filter((fm) => fm.cards.length);
+const LINES = ALL_LINES.filter((l) => !notUsed("grid", l.k));
 import type { Fig } from "../switch-cards/compute";
 import { isOn } from "../dashboard/switch-fams";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
@@ -143,6 +148,8 @@ export default function GoldenDemosPage() {
   const bk = useMemo(() => g.book(g.all, live), [g, live]);
   // 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
   const geq = useMemo(() => (demo || loading ? null : gridEquity(g.shown, g.lotOf, data.four)), [g, data.four, demo, loading]);
+  // 24 Dec: the trades of the Fixed / Ladder / Weekly account card (the period shown, at the lot used)
+  const acctT = useMemo(() => (demo || loading ? [] : gridAcctTrades(g.shown, g.lotOf)), [g, demo, loading]);
   const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg]);
   // 23 Dec note 6: each switch the other way, worked out in a worker (the page stays usable; kept when the newest rows come
   // in, so the cards fill on a phone too); the period is a cut of one run with every day
@@ -615,9 +622,10 @@ export default function GoldenDemosPage() {
 
     {/* 17 Dec: the account planner, under the period buttons */}
     {!demo && <PlanBox g={g} data={data} loading={loading} />}
-    {/* 23 Dec (base lot note, item 5): the $100,000 account at fixed lots first, the compounding view under it */}
+    {/* 23 Dec (base lot note, item 5): the $100,000 account at fixed lots first; 24 Dec: under it Fixed / Ladder / Weekly (in
+        place of the compounding view) */}
     {!demo && <FixedAccountCard rows={g.shown} lotOf={g.lotOf} four={data.four} ddStat={g.ddStat} whole={geq} period={g.dayLabel} loading={loading} />}
-    {!demo && <GridAccount rows={g.shown} lotOf={g.lotFull} four={data.four} period={g.dayLabel} loading={loading} />}
+    {!demo && <AcctLinesCard spec={GRID_SPEC} trades={acctT} four={data.four} period={g.dayLabel} loading={loading} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost{wiBadge}</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd0(stMap.mapLotCost) : "—"}</strong>

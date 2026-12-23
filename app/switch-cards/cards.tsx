@@ -7,7 +7,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import type { GoldenData } from "../golden-demos/engine";
 import type { Fig } from "./compute";
 import type { FlipRes } from "./flips.worker";
-import { CARD_FAMILIES, LAYOUT, LINES, PP_SW, SIG_UNUSED, PRODUCT_NAME, cardKeys, lineOn, lineSet, mergedKey, mergedOn, paperOf, setKey, swOf, type CardProduct, type Family, type Line } from "./list";
+import { CARD_FAMILIES, LAYOUT, LINES, PP_SW, notUsed, notUsedWhy, PRODUCT_NAME, cardKeys, lineOn, lineSet, mergedKey, mergedOn, paperOf, setKey, swOf, type CardProduct, type Family, type Line } from "./list";
 import { useFlips, type Flips } from "./use-flips";
 
 const SW_LABEL = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s.label] as const)));
@@ -61,7 +61,7 @@ export default function SwitchCards({ p, data, loading, from, to, label, chg, on
   const nChg = LINES.filter((l) => lineOn(f, l) !== lineOn(f0, l)).length, name = PRODUCT_NAME[p];
   const whatIf = nChg > 0 ? <span className="swc-whatif">What-if: {nChg} {nChg === 1 ? "switch" : "switches"} changed <button type="button" onClick={onReset}>Reset</button></span> : null;
   const lineEl = (l: Line, multi: boolean) => {
-    const on = lineOn(f, l), pp = PP_SW.has(l.k), pap = paperOf(f, l.k) || pp, changed = on !== lineOn(f0, l), lot = p === "signals" && SIG_UNUSED.has(l.k), r = lineRes(F, f, l);
+    const on = lineOn(f, l), pp = PP_SW.has(l.k), pap = paperOf(f, l.k) || pp, changed = on !== lineOn(f0, l), lot = notUsed(p, l.k), r = lineRes(F, f, l);
     const btn = (v: boolean, txt: string) => <button type="button" className={on === v ? "active" : ""} aria-pressed={on === v} disabled={lot} onClick={() => { for (const [k, x] of Object.entries(lineSet(l, v))) onSw(k, x); }}>{on === v ? "✓ " : ""}{txt}</button>;
     const quiet = r && !r.did.skipped && !r.did.taken && !r.did.changed && Math.abs(r.on.total - r.off.total) < 0.5;
     return <div key={l.k} className={multi ? `swc-sub-line${changed ? " swc-chg" : ""}` : undefined}>
@@ -69,7 +69,7 @@ export default function SwitchCards({ p, data, loading, from, to, label, chg, on
         <span className="swc-btns">{btn(true, "On")}{btn(false, pap ? "Paper" : "Off")}</span></div>
       {l.merge && <p className="swc-line swc-muted">One switch for {l.merge.main.concat(l.merge.cond).map((k) => SW_LABEL.get(k) ?? k).join(" + ")}</p>}
       {pp && !lot && <p className="swc-line swc-muted">Paper only, no trade changes: from six years of back-test zones (RM and TG have not met one live day); On = a what-if</p>}
-      {lot ? <p className="swc-line swc-muted">{pp ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot)."}</p> : <>
+      {lot ? <p className="swc-line swc-muted">{notUsedWhy(p, l.k)}</p> : <>
         <p className="swc-line">{did?.(l) ?? (r ? (quiet ? <>Did nothing in this period: 0, no trade</> : <>What it did ({UNIT[p]}): {[r.did.skipped ? `${r.did.skipped.toLocaleString("en-US")} skipped` : "", r.did.taken ? `${r.did.taken.toLocaleString("en-US")} taken` : "", r.did.changed ? `${r.did.changed.toLocaleString("en-US")} changed` : ""].filter(Boolean).join(" · ") || "no trade"}</>) : <span className="swc-muted">What it did: working out…</span>)}</p>
         {paper?.(l.k)}<MergePaper F={F} l={l} p={p} />
         <p className={`swc-line${on ? " swc-now" : ""}`}><span className="swc-k">On</span> {r ? <FigLine f={r.on} p={p} /> : <span className="swc-muted">working out…</span>}</p>

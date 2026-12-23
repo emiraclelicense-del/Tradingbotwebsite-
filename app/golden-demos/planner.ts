@@ -3,6 +3,7 @@
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
+import { stopOf } from "./stop-of";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 // the settings ("settings, so they can be changed later")
@@ -16,7 +17,10 @@ export const PLAN = {
   pcts: [5, 10, 15, 20],       // the "Compare sizes" rows
 };
 
-export type PTrade = { key: string; play: number; s0: number; x: number; e: number; dir: number; lot: number; v1: number; stopD: number | null; day: string; p?: { m: number; f: number; px: number } };
+// rs = the distance from entry to the stop the Open now card's Risk at stops uses (stop-of.ts; null = no stop), t1m = the minute
+// the first target was reached (the account cards' 7% limit counts an open trade until then)
+export type PTrade = { key: string; play: number; s0: number; x: number; e: number; dir: number; lot: number; v1: number; stopD: number | null; day: string; p?: { m: number; f: number; px: number };
+  rs?: number | null; t1m?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -27,8 +31,9 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - CO
   const x = Math.max(s0, Math.floor(rowMapExitMs(r) / 60000)), dir = r.side.toLowerCase() === "buy" ? 1 : -1;
   const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0, pm = t1?.hit && t1.t && t1.px != null ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   const m5 = (r.play === 2 || r.play === 3) && (r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)")), st = leadNum(r.stop);
+  const so = stopOf(r), t1m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: r.es ?? (m5 ? 10 : st == null ? null : Math.abs(st - e)), day: tradingDayOf(s0 * 60000),
-    ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}) };
+    ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}), rs: so == null ? null : Math.abs(so - e), ...(Number.isFinite(t1m) ? { t1m } : {}) };
 }
 
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
@@ -146,11 +151,13 @@ export const ddOf = (st: ReturnType<typeof planStats>, b: Basis) => st.eq[b];
 export const HV_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
 // 22 Dec item 16: a signal's Harvest lot - Top keeps its lot; Core (not Top) 0.2 only when entered 05:00-08:59 PKT (00:00-03:59
 // UTC), else the base 0.05 (x1.3 when aligned); Wide (not Core) the base 0.05 (x1.3 when aligned); rounded down to 0.01
-export function hvSigLot(r: Row, tier: "Top" | "Core" | "Wide") {
+// raw (24 Dec new Harvest lot plan, item 5): not rounded here - the factors are multiplied and rounded down once (sizeTrades)
+export function hvSigLot(r: Row, tier: "Top" | "Core" | "Wide", raw = false) {
   if (tier === "Top") return HV_LOTS.top;
   const um = Math.floor(Date.parse(r.rl?.t0 ?? "") / 60000) % 1440;
   if (tier === "Core" && um >= 0 && um < 240) return HV_LOTS.core;
-  return Math.floor(HV_LOTS.gate * (r.f4?.aligned ? 1.3 : 1) * 100 + 1e-9) / 100;
+  const l = HV_LOTS.gate * (r.f4?.aligned ? 1.3 : 1);
+  return raw ? l : Math.floor(l * 100 + 1e-9) / 100;
 }
 // 22 Dec item 15: a test trade's Harvest lot - the Reclaim M5-M6 list 0.2, the other tests 0.1 x the zone-size lot
 export const hvTestLot = (test: string | undefined, zl: number) => (test === "Reclaim M5-M6" ? 0.2 : HV_LOTS.test * zl);
@@ -181,38 +188,4 @@ export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData 
   for (const m of [...ev.keys()].sort((a, b) => a - b)) { n += ev.get(m)!; if (n > best + 1e-9) { best = n; bestT = m; } }
   if (best > 0) { out.mostLots = Math.round(best * 100) / 100; out.mostLotsT = new Date(bestT * 60000).toISOString(); }
   return out;
-}
-
-// 18 Dec reply, item 5: the Golden Grid demo account, $100,000, WEEKLY COMPOUNDING. At every trading-week start (Sunday 17:00
-// New York) the multiplier = (lot per $100,000 / the Golden Grid average lot) x closed balance / 100,000 (balance = the account +
-// every trade closed before the week start), kept for the week (compounding off: the balance stays the account); each trade's lot =
-// its Golden Grid lot used x the multiplier, rounded down to 0.01, at least 0.01, at most the lot cap (0 = no cap). Account stop on
-// equity (worst price inside the minute): the $85,000 floor and 15 % below the highest closed balance; reached = close the open
-// trades, no new ones, alert, only the owner restarts (here: the first minute it would be reached; the figures do not stop there).
-export const GRID_ACCT = { acct: 100000, perLot: 0.2, avgLot: 1.58, floor: 85000, stopPct: 0.15, cap: 0 };
-export function gridAccount(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined, o: { perLot?: number; comp?: boolean; cap?: number } = {}) {
-  const A = GRID_ACCT.acct, K = (o.perLot ?? GRID_ACCT.perLot) / GRID_ACCT.avgLot, comp = o.comp !== false, cap = o.cap ?? GRID_ACCT.cap;
-  const P: PTrade[] = [];
-  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) P.push(t); }
-  P.sort((a, b) => a.s0 - b.s0);
-  const T: STrade[] = [], weeks: { week: string; start: number; mult: number; n: number; lots: number; usd: number; worst: number; worstDay: string }[] = [];
-  let capped = 0;
-  for (let i = 0; i < P.length; ) {
-    const wk = tradingWeekOf(P[i].day), s = Math.floor(tradingDayStart(wk) / 60000);
-    let bal = A; if (comp) for (const t of T) if (t.x < s) bal += t.v;
-    const mult = K * bal / A, w = { week: wk, start: bal, mult, n: 0, lots: 0, usd: 0, worst: 0, worstDay: "" }, dm = new Map<string, number>();
-    for (; i < P.length && tradingWeekOf(P[i].day) === wk; i++) {
-      const t = P[i]; let l = Math.max(0.01, lotDown(t.lot * mult)), cp = false;
-      if (cap > 0 && l > cap) { l = cap; cp = true; capped++; }
-      T.push({ ...t, lotS: l, v: t.v1 * l, capped: cp, cut: false });
-      w.n++; w.lots += l; w.usd += t.v1 * l; dm.set(t.day, (dm.get(t.day) ?? 0) + t.v1 * l);
-    }
-    const wd = [...dm].sort((a, b) => a[1] - b[1])[0]; if (wd) { w.worst = wd[1]; w.worstDay = wd[0]; }
-    weeks.push(w);
-  }
-  const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
-  const wd = [...day].sort((a, b) => a[1] - b[1])[0];
-  const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
-  const eq = equityOf(T, four, A, { floor: GRID_ACCT.floor, pct: GRID_ACCT.stopPct });
-  return { acct: A, k: K, comp, cap, capped, n: T.length, lots, profit, end: A + profit, weeks, worstDay: wd ? { day: wd[0], usd: wd[1] } : null, losingDays: [...day.values()].filter((v) => v < 0).length, days: day.size, eq };
 }

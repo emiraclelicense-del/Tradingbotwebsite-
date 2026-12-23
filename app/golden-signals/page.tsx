@@ -3,11 +3,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
+import AcctLinesCard from "../golden-demos/acct-lines-card";
+import { SG_LOTS, SG_SPEC, signalsAcctTrades } from "../golden-demos/acct-lines";
 import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
-import { signalsReport, ALL_FILTERS as SIG_SW, CHECK_FROM, CHECK_TO } from "./report";
+import { planSources, signalsReport, ALL_FILTERS as SIG_SW, CHECK_FROM, CHECK_TO } from "./report";
 import SwitchCards from "../switch-cards/cards";
 import CommunityView from "./community-view";
 import { isOn } from "../dashboard/switch-fams";
@@ -61,6 +63,9 @@ export default function GoldenSignalsPage() {
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
     : [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity];
   const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots, m15)), [data, loading, fromMs, toMs, lots, m15]);
+  // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots (the period above), with or without the tests
+  const [acTests, setAcTests] = useState(true);
+  const acT = useMemo(() => (loading ? [] : signalsAcctTrades(planSources(data), acTests).filter((x) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000)), [data, loading, acTests, fromMs, toMs]);
   const sigOf = (l: ListName): Signal[] => (!rep ? [] : sec === "Total" ? rep.lists[l].signals : rep.lists[l].sec[sec].signals);
   const figOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].fig : rep.lists[l].sec[sec].fig);
   const mapFigOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].mapFig : rep.lists[l].sec[sec].mapFig);
@@ -197,6 +202,9 @@ export default function GoldenSignalsPage() {
 
     {/* 18 Dec (C1): the account planner for Golden Signals on its own page (Top / Core / Wide, whole record since 26 Oct) */}
     <PlanBox data={data} loading={loading} only="signals" />
+    <AcctLinesCard spec={SG_SPEC} trades={acT} four={data.four} period={PERIODS.find(([m]) => m === mode)?.[1] ?? ""} loading={loading}
+      planTxt={`Plan = a quarter of the page lots: the Wide list once a signal at its tier lot (Top ${SG_LOTS.top}, Core ${SG_LOTS.core}, Wide ${SG_LOTS.wide})${acTests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
+      extra={<>Tests: <button type="button" className={`gm-link${acTests ? " positive" : ""}`} aria-pressed={acTests} onClick={() => setAcTests(!acTests)}>{acTests ? "with the three tests" : "without the tests"}</button></>} />
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>

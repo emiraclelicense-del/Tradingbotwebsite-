@@ -12,13 +12,14 @@ import { LiveVersions, LiveVersionView, NineCard, nineFigs, type VData } from ".
 import { daysOfTrades, vStat, type VersionK } from "./versions";
 import { tradingDayOf } from "../trading-day";
 import StatTable from "./stat-table";
+import DayMinuteCard from "./day-minute-card";
 import { Card, Tile, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0 } from "./ui";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dname = (d: string) => `${Number(d.slice(8))} ${MON[Number(d.slice(5, 7)) - 1]}`;
 const when = (iso: string, utc: boolean) => { const t = Date.parse(iso); return Number.isFinite(t) ? `${dayP(t)} ${hmP(t)} PKT${utc ? ` (${hmU(t)} UTC)` : ""}` : "—"; };
 
-export default function Results({ f, p, from, to, label, utc, four, onDay, ver = "origin", vd }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean; four: GoldenData["four"]; onDay?: (d: string) => void; ver?: VersionK; vd?: VData | null }) {
+export default function Results({ f, p, from, to, label, utc, four, onDay, ver = "origin", vd, high = null }: { f: Filters; p: Prod | undefined; from: number; to: number; label: string; utc: boolean; four: GoldenData["four"]; onDay?: (d: string) => void; ver?: VersionK; vd?: VData | null; high?: number[] | null }) {
   const R = useMemo(() => (p ? resultsData(p, f, from, to, four) : null), [p, f, from, to, four]);
   // Golden Grid versions (Kaiser 20 Dec): Golden Origin's days at the lot used and at 1 lot, for "Versions side by side"
   const grid = f.product === "grid" && !!vd;
@@ -43,6 +44,8 @@ export default function Results({ f, p, from, to, label, utc, four, onDay, ver =
     <Card title="Balance, day by day" sub={<>{label} · the closed balance at the end of every trading day{eq ? ", and the equity at each day's lowest minute (open trades marked)" : ""}; losing days marked red</>}>
       <Lines pts={balPts} names={["balance", eq ? "lowest" : undefined]} label="Balance by trading day" />
     </Card>
+    {/* Kaiser 23 Dec: any trading day minute by minute (the chosen product at its own lots, after cost, Golden Map exit) */}
+    <DayMinuteCard f={f} p={p} four={four} utc={utc} high={high} period={{ from, to }} />
     <div className="gd-tiles gd-tiles-6">
       <Tile label="Average a day" value={<span className={tone(st.total / Math.max(1, st.days))}>{sg0(st.total / Math.max(1, st.days))}</span>} note={`${st.days} trading days · ${(st.n / Math.max(1, st.days)).toFixed(0)} trades a day`} />
       <Tile label="Trades" value={st.n.toLocaleString("en-US")} note={`${lots(st.lots)} lots · ${(st.lots / st.n).toFixed(2)} a trade`} />

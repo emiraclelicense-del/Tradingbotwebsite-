@@ -22,7 +22,7 @@ export default function GridAccount({ rows, lotOf, four, period, loading }: { ro
   const a = useMemo(() => (open && !loading ? gridAccount(rows, lotOf, four, { perLot, comp, cap }) : null), [open, loading, rows, lotOf, four, perLot, comp, cap]);
   const stopLine = a ? Math.max(GRID_ACCT.floor, (1 - GRID_ACCT.stopPct) * (a.acct + a.eq.cHi)) : 0;
   return <section className="table-card gm-acct">
-    <div className="table-title"><h2>Golden Grid demo account · $100,000 · weekly compounding</h2>
+    <div className="table-title"><h2>Golden Grid demo account · $100,000 · compounding (weekly)</h2>
       <button type="button" className="gm-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▴ Hide" : "▾ Show"}</button>
       <span className="tv-title-right">from the start of the period ({period}) · Golden Map exit · after the $17 cost a lot · equity = closed balance + open trades at the worst price inside each minute</span></div>
     {open && (!a ? <p className="gm-plan-note">{loading ? "Loading…" : "No trades in the period."}</p> : <>

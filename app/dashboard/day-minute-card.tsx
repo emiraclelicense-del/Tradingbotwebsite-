@@ -58,6 +58,9 @@ function DayView({ D, lines, hm, zone }: { D: DayMinute; lines: ReturnType<typeo
   // the lots chart: buy up, sell down, one scale
   const lm = Math.max(0.01, ...pts.map((x) => Math.max(x.buy, x.sell))), ym = LT + (LH - LT - LB) / 2, LY = (v: number) => ym - (v / lm) * ((LH - LT - LB) / 2);
   const lp = (k: "buy" | "sell", s: number) => `${pts.map((x, j) => `${j ? "L" : "M"}${X(x.t).toFixed(1)},${LY(s * x[k]).toFixed(1)}`).join("")}L${X(pts[n - 1].t).toFixed(1)},${ym}L${X(pts[0].t).toFixed(1)},${ym}Z`;
+  // the risk chart (23 Dec, base lot note item 6): 0 at the top, the highest risk of the day at the foot
+  const rm = Math.min(-1, ...pts.map((x) => x.risk)), RY = (v: number) => LT + (v / rm) * (LH - LT - LB);
+  const rp = `${pts.map((x, j) => `${j ? "L" : "M"}${X(x.t).toFixed(1)},${RY(Math.min(0, x.risk)).toFixed(1)}`).join("")}`, ra = `${rp}L${X(pts[n - 1].t).toFixed(1)},${LT}L${X(pts[0].t).toFixed(1)},${LT}Z`;
   const hp = hv == null ? null : pts[hv];
   const move = (e: React.PointerEvent<SVGSVGElement>) => { const b = e.currentTarget.getBoundingClientRect(), t = D.d0 + ((e.clientX - b.left - L) / (W - L - R)) * span; setHv(Math.max(0, Math.min(n - 1, Math.round((t - D.d0) / 60000)))); };
   const anchor = (t: number) => { const x = X(t); return x > W * 0.78 ? "end" : x < W * 0.22 ? "start" : "middle"; };
@@ -68,7 +71,7 @@ function DayView({ D, lines, hm, zone }: { D: DayMinute; lines: ReturnType<typeo
     {lab && <text x={X(l.t) + 3} y={l.k === "news" ? 20 : 10} fontSize={fs - 1} className={l.k === "news" ? "gd-dm-news-t" : "gd-axis"}>{LAB[l.k]}</text>}</g>);
   return <div className="gd-dm">
     <div ref={ref} className="gd-dm-chart">
-      <p className="gd-caption" style={{ visibility: hp ? "visible" : "hidden" }}>{hp ? <>{hm(hp.t)} {zone} · day <b className={tone(Math.round(hp.whole))}>{money(hp.whole)}</b> · closed <b className={tone(Math.round(hp.closed))}>{money(hp.closed)}</b> · open <b className={tone(Math.round(hp.whole - hp.closed))}>{money(hp.whole - hp.closed)}</b> · lots buy {lots(hp.buy)} · sell {lots(hp.sell)}</> : "·"}</p>
+      <p className="gd-caption" style={{ visibility: hp ? "visible" : "hidden" }}>{hp ? <>{hm(hp.t)} {zone} · day <b className={tone(Math.round(hp.whole))}>{money(hp.whole)}</b> · closed <b className={tone(Math.round(hp.closed))}>{money(hp.closed)}</b> · open <b className={tone(Math.round(hp.whole - hp.closed))}>{money(hp.whole - hp.closed)}</b> · lots buy {lots(hp.buy)} · sell {lots(hp.sell)} · risk at stops <b className={tone(Math.round(hp.risk))}>{money(hp.risk)}</b></> : "·"}</p>
       <svg width={W} height={H} className="gd-dayc" role="img" onPointerMove={move} onPointerLeave={() => setHv(null)}
         aria-label={`The day minute by minute: end ${money(end.whole)}, high ${money(D.hi.v)} at ${hm(D.hi.t)}, low ${money(D.lo.v)} at ${hm(D.lo.t)}, biggest drop ${money(D.drop.v)} from ${hm(D.drop.from)} to ${hm(D.drop.to)} ${zone}`}>
         <defs><clipPath id={`${cid}u`}><rect x={0} y={0} width={W} height={Math.max(0, y0)} /></clipPath><clipPath id={`${cid}d`}><rect x={0} y={y0} width={W} height={Math.max(0, H - y0)} /></clipPath></defs>
@@ -102,6 +105,18 @@ function DayView({ D, lines, hm, zone }: { D: DayMinute; lines: ReturnType<typeo
         {tks.map((t, j) => <text key={j} x={X(t)} y={LH - 6} fontSize={fs} className="gd-axis" textAnchor={j === 0 ? "start" : j === nT - 1 ? "end" : "middle"}>{hm(t)}</text>)}
         {hp && <line x1={X(hp.t)} x2={X(hp.t)} y1={LT} y2={LH - LB} className="gd-cross" />}
       </svg>
+      <p className="gd-dm-lh">Risk at stops, minute by minute: the money lost if every open trade hit its stop at that minute (emergency stop where a trade has one) · highest {money(D.risk.v)}{D.risk.v < 0 ? ` at ${hm(D.risk.t)} ${zone}` : ""}</p>
+      <svg width={W} height={LH} className="gd-dayc" role="img" aria-label={`Risk at stops: highest ${money(D.risk.v)} at ${hm(D.risk.t)} ${zone}`} onPointerMove={move} onPointerLeave={() => setHv(null)}>
+        {vl(LT, LH - LB, false)}
+        <path d={ra} className="gd-dm-dn" />
+        <path d={rp} fill="none" className="gd-pl-neg" strokeWidth={1.5} />
+        <line x1={L} x2={W - R} y1={LT} y2={LT} className="gd-zero-d" />
+        <text x={L - 6} y={LT + 8} textAnchor="end" fontSize={fs} className="gd-axis">0</text><text x={L - 6} y={LH - LB} textAnchor="end" fontSize={fs} className="gd-axis">{kfmt(rm)}</text>
+        {D.risk.v < 0 && <circle cx={X(D.risk.t)} cy={RY(D.risk.v)} r={3.5} className="gd-f-neg gd-ring2" />}
+        {tks.map((t, j) => <text key={j} x={X(t)} y={LH - 6} fontSize={fs} className="gd-axis" textAnchor={j === 0 ? "start" : j === nT - 1 ? "end" : "middle"}>{hm(t)}</text>)}
+        {hp && <><line x1={X(hp.t)} x2={X(hp.t)} y1={LT} y2={LH - LB} className="gd-cross" /><circle cx={X(hp.t)} cy={RY(Math.min(0, hp.risk))} r={3} className="gd-dotm" /></>}
+      </svg>
+      {D.noStop > 0 && <p className="gd-sub">{D.noStop} trade{D.noStop === 1 ? "" : "s"} without a stop not counted in the risk.</p>}
       {!D.priced && <p className="gd-sub">Some minutes have no 1-minute candle: the open trades are held at the last close there.</p>}
     </div>
     <aside className="gd-dm-figs">
@@ -111,6 +126,7 @@ function DayView({ D, lines, hm, zone }: { D: DayMinute; lines: ReturnType<typeo
         <div><dt>Lowest point</dt><dd className={tone(Math.round(D.lo.v))}>{money(D.lo.v)}</dd><small>{D.lo.v < 0 ? `${hm(D.lo.t)} ${zone}` : "never below zero"}</small></div>
         <div><dt>Biggest drop from a high</dt><dd className={tone(Math.round(D.drop.v))}>{money(D.drop.v)}</dd><small>{D.drop.v < 0 ? `${hm(D.drop.from)} → ${hm(D.drop.to)} ${zone} (from ${money(D.drop.hi)})` : "none"}</small></div>
         <div><dt>Below zero</dt><dd>{mins(D.below)}</dd><small>above zero {mins(D.above)}</small></div>
+        <div><dt>Highest risk at stops</dt><dd className={tone(Math.round(D.risk.v))}>{money(D.risk.v)}</dd><small>{D.risk.v < 0 ? `${hm(D.risk.t)} ${zone} · ${D.risk.n} open · −${Math.abs(D.risk.v / 1000).toFixed(2)}% of $100,000` : "—"}</small></div>
         <div><dt>Most lots open at once</dt><dd>{lots(D.most.lots)}</dd><small>{D.most.lots > 0 ? `${hm(D.most.t)} ${zone} · buy ${lots(D.most.buy)} · sell ${lots(D.most.sell)}` : "—"}</small></div>
       </dl>
       <h4>The five trades that lost most in the biggest drop</h4>

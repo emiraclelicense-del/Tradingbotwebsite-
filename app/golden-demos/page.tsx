@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
 import GridAccount from "./grid-account";
+import FixedAccountCard from "./fixed-account-card";
 import { gridEquity } from "./planner";
 import { supabase } from "../supabase";
 import { NYL_KS, GRID_BASE_LOT, ONE_LOT, SC_SCOPES, SWITCH_LIVE, GRID_SW, ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
@@ -600,6 +601,8 @@ export default function GoldenDemosPage() {
 
     {/* 17 Dec: the account planner, under the period buttons */}
     {!demo && <PlanBox g={g} data={data} loading={loading} />}
+    {/* 23 Dec (base lot note, item 5): the $100,000 account at fixed lots first, the compounding view under it */}
+    {!demo && <FixedAccountCard rows={g.shown} lotOf={g.lotOf} four={data.four} ddStat={g.ddStat} whole={geq} period={g.dayLabel} loading={loading} />}
     {!demo && <GridAccount rows={g.shown} lotOf={g.lotFull} four={data.four} period={g.dayLabel} loading={loading} />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost{wiBadge}</span>

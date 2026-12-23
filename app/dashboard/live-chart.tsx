@@ -134,7 +134,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     chart.priceScale("v").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
     const ds = chart.addHistogramSeries({ priceScaleId: "d", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false, color: "rgba(92,168,255,0.45)" });
     chart.priceScale("d").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 }, visible: false });
-    const es = chart.addLineSeries({ color: "#B5820F", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "M5 EMA 50", crosshairMarkerVisible: false });
+    const es = chart.addLineSeries({ color: "#2962FF", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "M5 EMA 50", crosshairMarkerVisible: false });
     const zs = chart.addLineSeries({ color: css("--gd-buy", "#5CA8FF"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     const rs = chart.addLineSeries({ color: css("--gd-gold", "#D4A72C"), lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     // the volume profile in TradingView's Up/Down colours (up candles cyan, down candles pink), drawn from the trading day's
@@ -225,7 +225,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       if (r.emg != null) add(r.emg, c, LC.LineStyle.SparseDotted, "emergency", sel === r.key);
       if (r.t1 != null && !r.hit) add(r.t1, c, LC.LineStyle.LargeDashed, "first target", sel === r.key); }
     if (L.open && dayOpen) add(dayOpen.o, "#8A9692", LC.LineStyle.Dotted, "day open 18:05 NY");
-    if (L.vp && VP) { add(VP.poc, "#FF9800", LC.LineStyle.Solid, "dPOC"); add(VP.vah, "#FF9800", LC.LineStyle.Solid, "dVAH"); add(VP.val, "#FF9800", LC.LineStyle.Solid, "dVAL"); }
+    if (L.vp && VP) { add(VP.poc, "#FF9800", LC.LineStyle.Solid, "dPOC", true, 2); add(VP.vah, "#FF9800", LC.LineStyle.Solid, "dVAH", true, 2); add(VP.val, "#FF9800", LC.LineStyle.Solid, "dVAL", true, 2); }
     if (L.vpPrev && VPp) { add(VPp.poc, "#D4A72C", LC.LineStyle.Dotted, "prev POC"); add(VPp.vah, "#8A9692", LC.LineStyle.Dotted, "prev VAH"); add(VPp.val, "#8A9692", LC.LineStyle.Dotted, "prev VAL"); }
     for (const p of hl) add(p, "#5CA8FF", LC.LineStyle.Solid, "line", true, 1);
   }, [rows, sel, L, dayOpen, VP, VPp, hl]);

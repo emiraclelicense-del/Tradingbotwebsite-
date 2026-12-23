@@ -30,18 +30,19 @@ export function ema5At(c1: C1[]): Map<number, number> {
   for (const c of c1) { const q = Math.floor(c.m / 5); if (last !== null && q !== last) prev = cur; last = q; cur = prev == null ? c.c : prev + k * (c.c - prev); out.set(c.m, cur); }
   return out;
 }
-export type Profile = { lo: number; step: number; v: Float64Array; mx: number; p: number; up: number; dn: number; poc: number; vah: number; val: number };
+// vu = the part of each row from up candles (close >= open), as TradingView's Up/Down profile colours it
+export type Profile = { lo: number; step: number; v: Float64Array; vu: Float64Array; mx: number; p: number; up: number; dn: number; poc: number; vah: number; val: number };
 // volume by price from the 1-minute candles in [a, z] (minutes): each candle's volume spread over its range, value area 70 %
 export function profile(c1: C1[], a: number, z: number): Profile | null {
   const L = c1.filter((c) => c.m >= a && c.m <= z);
   if (L.length < 5) return null;
   let lo = Infinity, hi = -Infinity; for (const c of L) { if (c.l < lo) lo = c.l; if (c.h > hi) hi = c.h; }
-  const step = Math.max(0.25, Math.round(((hi - lo) / 90) * 4) / 4), nb = Math.floor((hi - lo) / step) + 1, v = new Float64Array(nb);
-  for (const c of L) { const a0 = Math.floor((c.l - lo) / step), a1 = Math.floor((c.h - lo) / step), w = (c.v || 1) / (a1 - a0 + 1); for (let b = a0; b <= a1; b++) v[b] += w; }
+  const step = Math.max(0.25, Math.round(((hi - lo) / 90) * 4) / 4), nb = Math.floor((hi - lo) / step) + 1, v = new Float64Array(nb), vu = new Float64Array(nb);
+  for (const c of L) { const a0 = Math.floor((c.l - lo) / step), a1 = Math.floor((c.h - lo) / step), w = (c.v || 1) / (a1 - a0 + 1), up = c.c >= c.o; for (let b = a0; b <= a1; b++) { v[b] += w; if (up) vu[b] += w; } }
   let p = 0, tot = 0; for (let b = 0; b < nb; b++) { tot += v[b]; if (v[b] > v[p]) p = b; }
   let up = p, dn = p, acc = v[p];
   while (acc < tot * 0.7 && (up < nb - 1 || dn > 0)) { const A = up < nb - 1 ? v[up + 1] : -1, B = dn > 0 ? v[dn - 1] : -1; if (A >= B) { up++; acc += A; } else { dn--; acc += B; } }
-  return { lo, step, v, mx: v[p], p, up, dn, poc: lo + (p + 0.5) * step, vah: lo + (up + 1) * step, val: lo + dn * step };
+  return { lo, step, v, vu, mx: v[p], p, up, dn, poc: lo + (p + 0.5) * step, vah: lo + (up + 1) * step, val: lo + dn * step };
 }
 // the swing a ZigZag turn needs by default: about $2.50 on M1, $5.60 on M5, $20 on H1 (0.07 % of the price x the square root of
 // the minutes, as the replay)

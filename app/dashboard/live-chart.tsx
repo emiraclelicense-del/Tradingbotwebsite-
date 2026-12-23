@@ -117,7 +117,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   }, [L.duka, candles.length ? candles[0].m : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean }; st: { segs: Seg[]; on: boolean } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
@@ -137,13 +137,16 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     const es = chart.addLineSeries({ color: "#B5820F", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "M5 EMA 50", crosshairMarkerVisible: false });
     const zs = chart.addLineSeries({ color: css("--gd-buy", "#5CA8FF"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     const rs = chart.addLineSeries({ color: css("--gd-gold", "#D4A72C"), lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    // the volume profile: bars on the right edge, the value area brighter, the POC brightest
-    const vp = { P: null as Profile | null, on: false };
-    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number }; verticalPixelRatio: number }) => void) => void }) => {
+    // the volume profile in TradingView's Up/Down colours (up candles cyan, down candles pink), drawn from the trading day's
+    // start to the right as TradingView's session profile; the value area stronger, the rest faded
+    const vp = { P: null as Profile | null, on: false, t0: 0 as number };
+    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number }; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) => void }) => {
       const P = vp.P; if (!vp.on || !P) return;
-      tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, verticalPixelRatio: r }) => { const Wd = Z.width * 0.22;
+      tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, horizontalPixelRatio: hr, verticalPixelRatio: r }) => { const Wd = Z.width * 0.3;
+        const xs = chart.timeScale().timeToCoordinate(vp.t0 as LC.Time), x0 = xs == null ? 0 : Math.max(0, xs * hr);
         for (let b = 0; b < P.v.length; b++) { if (!P.v[b]) continue; const y1 = cs.priceToCoordinate(P.lo + (b + 1) * P.step), y0 = cs.priceToCoordinate(P.lo + b * P.step); if (y1 == null || y0 == null) continue;
-          const len = (P.v[b] / P.mx) * Wd, inV = b >= P.dn && b <= P.up; c.globalAlpha = b === P.p ? 0.6 : inV ? 0.3 : 0.14; c.fillStyle = inV ? "#D4A72C" : "#8A9692"; c.fillRect(Z.width - len, Math.min(y0, y1) * r, len, Math.max(1, Math.abs(y0 - y1) * r - 1)); }
+          const len = (P.v[b] / P.mx) * Wd, lu = (P.vu[b] / P.mx) * Wd, inV = b >= P.dn && b <= P.up, y = Math.min(y0, y1) * r, h = Math.max(1, Math.abs(y0 - y1) * r - 1);
+          c.globalAlpha = inV ? 0.75 : 0.3; c.fillStyle = "#26C6DA"; c.fillRect(x0, y, lu, h); c.fillStyle = "#F06292"; c.fillRect(x0 + lu, y, len - lu, h); }
         c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // the market condition strip at the foot of the pane, moved and zoomed with the candles (the colours follow the light / dark theme)
     const st = { segs: [] as Seg[], on: false };
@@ -198,7 +201,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     A.es.setData(L.ema ? B.map((b) => ({ time: T(b.m), value: E5.get(b.last) ?? b.c })) : []);
     A.as.setData(L.asia ? B.map((b) => { const hm = ((b.m + PKT) % 1440 + 1440) % 1440; return { time: T(b.m), value: hm >= 300 && hm < 540 ? 1 : 0 }; }) : []);
     A.zs.setData(ZZ.map(([i, v]) => ({ time: T(B[i].m), value: v })));
-    A.vp.P = VP; A.vp.on = L.vp;
+    A.vp.P = VP; A.vp.on = L.vp; A.vp.t0 = T(B.find((b) => b.m >= day0)?.m ?? day0);
     const dotAt = new Map(dots.map((d) => [Math.floor(d.e / 3600000), d.dot]));
     A.st.on = L.strip; A.st.segs = !L.strip ? [] : tf > 60 ? B.flatMap((b, i) => { const dot = dotAt.get(Math.floor(b.last / 60)); return dot ? [{ t0: T(b.m), t1: i + 1 < B.length ? T(B[i + 1].m) : null, tl: T(b.m), dot }] : []; })
       : dots.flatMap((d) => { const i0 = firstAt(B, d.e / 60000), i1 = firstAt(B, d.e / 60000 + 60);
@@ -207,7 +210,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     const newTf = lastTf.current !== tf; lastTf.current = tf;
     if (newTf && B.length < 160) { follow.current = true; ts.fitContent(); }
     else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange(keep); else if (follow.current) ts.scrollToRealTime();
-  }, [B, E5, L, duka, tf, ZZ, VP, dots]);
+  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0]);
 
   // the price lines: open trades, the day's open, the profiles, the lines placed by hand
   useEffect(() => {
@@ -222,7 +225,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       if (r.emg != null) add(r.emg, c, LC.LineStyle.SparseDotted, "emergency", sel === r.key);
       if (r.t1 != null && !r.hit) add(r.t1, c, LC.LineStyle.LargeDashed, "first target", sel === r.key); }
     if (L.open && dayOpen) add(dayOpen.o, "#8A9692", LC.LineStyle.Dotted, "day open 18:05 NY");
-    if (L.vp && VP) { add(VP.poc, "#D4A72C", LC.LineStyle.Solid, "POC"); add(VP.vah, "#8A9692", LC.LineStyle.Dashed, "VAH"); add(VP.val, "#8A9692", LC.LineStyle.Dashed, "VAL"); }
+    if (L.vp && VP) { add(VP.poc, "#FF9800", LC.LineStyle.Solid, "dPOC"); add(VP.vah, "#FF9800", LC.LineStyle.Solid, "dVAH"); add(VP.val, "#FF9800", LC.LineStyle.Solid, "dVAL"); }
     if (L.vpPrev && VPp) { add(VPp.poc, "#D4A72C", LC.LineStyle.Dotted, "prev POC"); add(VPp.vah, "#8A9692", LC.LineStyle.Dotted, "prev VAH"); add(VPp.val, "#8A9692", LC.LineStyle.Dotted, "prev VAL"); }
     for (const p of hl) add(p, "#5CA8FF", LC.LineStyle.Solid, "line", true, 1);
   }, [rows, sel, L, dayOpen, VP, VPp, hl]);

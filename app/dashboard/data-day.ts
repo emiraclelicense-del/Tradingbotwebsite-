@@ -1,4 +1,4 @@
-// Golden Dashboard, section L "Day view" (Kaiser 18 Dec design): one trading day alone (our "Golden Report"): the day's figures
+// Golden Dashboard, section L "Day view" (18 Dec design): one trading day alone (our "Golden Report"): the day's figures
 // (total, trades, lots, cost, the day's drawdown with the open trades), the trades taken and the rows skipped by rule, the four plays,
 // the exits compared, the dot through the day and the day's trades. The same code for the page and the connector ("day").
 import { tradingDayStart } from "../trading-day";

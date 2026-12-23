@@ -1,5 +1,5 @@
 "use client";
-// Kaiser 17 Dec: "Plan your account" on the Golden Grid page, under the period buttons. Three strategies (Golden Gate = this page's
+// 17 Dec: "Plan your account" on the Golden Grid page, under the period buttons. Three strategies (Golden Gate = this page's
 // Golden Grid trades at the lots used, Golden Signals = a list at 1 lot a signal, Golden Harvest = its own lot plan); the size m is
 // worked out on the worst figures of the whole record since 26 Oct, the period buttons only change the results shown.
 import { useMemo, useState } from "react";

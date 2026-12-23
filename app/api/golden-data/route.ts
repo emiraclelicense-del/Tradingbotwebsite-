@@ -1,4 +1,4 @@
-// GET /api/golden-data (Kaiser 17 Dec, speed): the script rows of the Golden Gate Updated page (Golden Bounce / Break / Rebound /
+// GET /api/golden-data (17 Dec, speed): the script rows of the Golden Gate Updated page (Golden Bounce / Break / Rebound /
 // Reclaim from tv_trades, with the same fixes, Part K readings, quiet days, H4 ADX and C1 bars) read ONCE on the server with
 // loadGolden and kept for a minute (served at once while a newer copy is read in the background). The page reads this one
 // compressed answer instead of about twenty database requests; it adds the demo account trades itself with the visitor's login

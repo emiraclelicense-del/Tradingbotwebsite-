@@ -1,4 +1,4 @@
-// Golden Dashboard, live chart (Kaiser 22 Dec, items 10 and 11): the candles of a timeframe, the M5 EMA 50 (the runner's line),
+// Golden Dashboard, live chart (22 Dec, items 10 and 11): the candles of a timeframe, the M5 EMA 50 (the runner's line),
 // the volume profile of the trading day so far (POC, value area 70 %, VAH, VAL) and the day before, and the ZigZag. The same sums
 // as the replay (app/replay/replay-app.js: profile, zzDraw), so the two charts agree.
 export type C1 = { m: number; o: number; h: number; l: number; c: number; v?: number };   // m = UTC minute

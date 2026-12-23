@@ -1,4 +1,4 @@
-// Golden Dashboard, Golden Grid versions, live (Kaiser 20 Dec pack, step 3): the page computes Golden Shield, Golden Power and Golden
+// Golden Dashboard, Golden Grid versions, live (20 Dec pack, step 3): the page computes Golden Shield, Golden Power and Golden
 // Balance itself from its own closed trades (the trades of Golden Origin), the daily candles (/api/day-ranges d1) and the 1-minute
 // prices (golden-data four). Rules (spec section B):
 //   R1 trend side   = daily Supertrend (7, 3) of the last closed trading day: ATR 7 (Wilder, first = average of 7 true ranges), hl2
@@ -6,7 +6,7 @@
 //   R2 trend switch = group: every against-trend trade; its Golden Origin result (lot used, after cost) over the previous 20 trading
 //                     days below 0 -> against-trend Bounces and Reclaims are skipped today.
 //   R3 S1           = group: Bounces and Reclaims on M1-M6 against the daily EMA 20 / 50 side; N = 5; skips the group.
-//                     For the first 20 live trading days (26 Oct - 20 Nov) R2 and R3 take their states from Kaiser's file.
+//                     For the first 20 live trading days (26 Oct - 20 Nov) R2 and R3 take their states from the team's file.
 //   R4 Fed day      = the whole FOMC trading day is out.
 //   R5 weekly cap   = at a day's close: the version's own week so far (lot used) -$100,000 or worse and ATR 14 at the previous close
 //                     30 or more -> the rest of the week is not traded.
@@ -24,7 +24,7 @@ import type { CT } from "./model";
 import type { SwDay, VDay, VersionK } from "./versions";
 
 export const LIVE_START = "2026-10-26";
-export const FILE_STATES_END = "2026-11-20";   // the first 20 live trading days: R2 / R3 states from Kaiser's file
+export const FILE_STATES_END = "2026-11-20";   // the first 20 live trading days: R2 / R3 states from the team's file
 const WEEK_CAP = -100000, CAP_ATR = 30, ASIDE_N = 20;
 const FED = new Set(FOMC_MS.map((f) => tradingDayOf(f)));
 
@@ -148,7 +148,7 @@ export function liveVersions(lotT: CT[], oneT: CT[], data: GoldenData, fileSw: S
       for (const x of byDay.get(d)!) {
         const vl = power ? x.pLot : x.lot, vo = power ? x.pOne : x.one;
         if (vl == null || vo == null) continue;   // still running under this version's exit
-        // a trade in both groups counts under S1 (as Kaiser's file)
+        // a trade in both groups counts under S1 (as the team's file)
         const why = FED.has(d) ? "fed" : s1C.get(d) && x.s1g ? "s1" : tsC.get(d) && x.ag && (x.t.play === 0 || x.t.play === 3) ? "ts" : null;
         if (why) { if (x.see) { v.sk![why]++; v.skv![why] += vl; v.skipped++; v.skippedV += vl; } continue; }
         dayPaper += vo; weekLot += vl;

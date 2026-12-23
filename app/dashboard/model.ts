@@ -1,4 +1,4 @@
-// Golden Dashboard (Kaiser 18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
+// Golden Dashboard (18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
 // Golden Harvest), each at its own lots and its own exit, from the same engine as its own page; the filters of Part 1 act on
 // every product the same way.
 import { COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
@@ -14,14 +14,14 @@ export const EXITS: [ExitK, string][] = [["map", "Golden Map"], ["run", "Run"], 
 export type Which = "rules" | "traded" | "paper";
 export const WHICH: [Which, string][] = [["rules", "Taken with the rules"], ["traded", "All as traded"], ["paper", "Paper (every row)"]];
 export type Part = "night" | "early" | "community" | "evening";
-// Kaiser's parts of the day (PKT hours, together the 24 hours)
+// the team's parts of the day (PKT hours, together the 24 hours)
 export const PARTS: [Part, string, number, number][] = [["night", "Night", 0, 5], ["early", "Early", 5, 9], ["community", "Community", 9, 18], ["evening", "Evening", 18, 24]];
 export const partOf = (ms: number): Part => { const h = new Date(ms + PKT).getUTCHours(); return h < 5 ? "night" : h < 9 ? "early" : h < 18 ? "community" : "evening"; };
 export const DOTS = ["Bull", "Bear", "Range", "Bull→Bear", "Bull→Range", "Bear→Bull", "Bear→Range", "Range→Bull", "Range→Bear"];
 export const SHORT = ["Bounce", "Break", "Rebound", "Reclaim"];
-// one colour per play everywhere (Kaiser 18 Dec, Part 4); sides
+// one colour per play everywhere (18 Dec, Part 4); sides
 export const PLAY_COL = ["#338ced", "#e76624", "#00a888", "#d28e05"];
-// the side colours (Kaiser 21 Dec, Today design): buy blue, sell orange (never green or red)
+// the side colours (21 Dec, Today design): buy blue, sell orange (never green or red)
 export const BUY_COL = "var(--gd-buy)", SELL_COL = "var(--gd-sell)";
 
 export type Filters = { product: Product; play: number; tf: string[]; side: "all" | "buy" | "sell"; session: "all" | Session | Part; dot: string; exit: ExitK; which: Which; oneLot: boolean; cost: boolean };
@@ -46,7 +46,7 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
     return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)" };
   }
-  // Golden Harvest: the Harvest page's own record (Kaiser 18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
+  // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
   // the trades it leaves out (not placed) - each trade's lot, Golden Map result and exit exactly as on the Harvest page
   const hg = hvGolden(data, HV_SW, "all", "", "", loading), rec = sizeTrades(hvRecord(hg, src, HV_SW), 1, HV_ACCT, "none", true).T;
@@ -115,7 +115,7 @@ export const todayStart = (now = Date.now()) => tradingDayStart(tradingDayOf(now
 // (a Golden Signals / Harvest row is in the product already, so every row of it counts; a Golden Grid row when taken with the rules)
 export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
-  // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (Kaiser 21 Dec)
+  // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (21 Dec)
   return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => 1 : p.lotOf, () => true, (r) => Math.floor(exitMs(p, r, f.exit) / 60000));
 };
 export const sumOf = (b: BookSum) => b.t;
@@ -146,4 +146,4 @@ export function statOf(ts: CT[], grand: number | null = null, cost = true): Stat
     losingDays: ds.filter((x) => x[1] < 0).length, weeks: byWeek.size, losingWeeks: [...byWeek.values()].filter((v) => v < 0).length,
     share: grand ? total / grand : null, lots: lotsN, fees: cost ? COST * lotsN : 0, t1Hit: t1n ? t1h / t1n : null, avgMin: ts.length ? mins / ts.length : 0, byDay, byWeek };
 }
-export const FEW = 30;   // Kaiser 18 Dec, Part 0.5: under 30 trades = "few trades"
+export const FEW = 30;   // 18 Dec, Part 0.5: under 30 trades = "few trades"

@@ -1,4 +1,4 @@
-/* Data Series page (Kaiser 21 Dec) */
+/* Data Series page (21 Dec) */
 .ds-row { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin: 14px 0; }
 .ds-row label { display: inline-flex; gap: 8px; align-items: center; font-size: 0.9rem; color: #c9d3cf; }
 .ds-row select, .ds-row input:not([type=file]):not([type=checkbox]), .ds-cols input:not([type=checkbox]) {

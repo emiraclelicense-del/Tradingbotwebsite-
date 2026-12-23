@@ -1,4 +1,4 @@
-// Kaiser 23 Dec note 6 (switch cards): every switch in the groups and order of the Golden Grid page's "Rules and switches" panel,
+// 23 Dec note 6 (switch cards): every switch in the groups and order of the Golden Grid page's "Rules and switches" panel,
 // with what kind it is (gate / lot / exit / data) and the line of the engine's switch table (FOUR_LINES) that says what it did.
 import { GRID_SW } from "../golden-demos/engine";
 import { ALL_FILTERS as SIG_SW } from "../golden-signals/report";
@@ -27,7 +27,7 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
 export const CARD_KEYS = CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => s.k));
 const SW_BY = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s] as const)));
 
-// Kaiser 23 Dec note 7 (switch clean-up, no trade changes): five pairs on one switch each. The engine keeps both parts (old rows keep
+// 23 Dec note 7 (switch clean-up, no trade changes): five pairs on one switch each. The engine keeps both parts (old rows keep
 // their skip reasons): On = every part on, Off = the main part(s) off (the condition part as it is, so Off gives the same trades as
 // before). Each keeps today's other settings as paper lines.
 export type Merge = { k: string; label: string; main: string[]; cond: string[]; li: number[]; paper: [string, Record<string, boolean>][] };

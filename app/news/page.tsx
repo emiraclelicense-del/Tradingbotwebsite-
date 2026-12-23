@@ -230,7 +230,7 @@ export default function NewsPage() {
       for (const r of rows) {
         if (have.has(r.id)) continue;
         const ms = Date.parse(r.at), day = nyDay(r.at);
-        // Kaiser 23 Dec: only a row of the live weekly calendar is matched under another minute; a row from a calendar file is
+        // 23 Dec: only a row of the live weekly calendar is matched under another minute; a row from a calendar file is
         // replaced only by the same time, currency and title (so a file with corrected times is not pulled back to the old minute)
         const twin = events.filter((e) => e.source === "feed" && e.country === r.country && e.title === r.title && nyDay(e.at) === day && !ids.has(e.id) && !taken.has(e.id))
           .sort((x, y) => Math.abs(Date.parse(x.at) - ms) - Math.abs(Date.parse(y.at) - ms))[0];

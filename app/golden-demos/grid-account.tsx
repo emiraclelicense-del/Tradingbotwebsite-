@@ -1,5 +1,5 @@
 "use client";
-// Kaiser 18 Dec reply, item 5: the Golden Grid demo account, $100,000, weekly compounding, on the Golden Grid page. Figures from the
+// 18 Dec reply, item 5: the Golden Grid demo account, $100,000, weekly compounding, on the Golden Grid page. Figures from the
 // start of the period shown (the page's time / chart / session / side filters and switches), Golden Map exit, after the $17 cost.
 import { useMemo, useState } from "react";
 import type { FourData } from "./four";
@@ -39,7 +39,7 @@ export default function GridAccount({ rows, lotOf, four, period, loading }: { ro
           <div><dt>Stop line now</dt><dd>{usd0(stopLine)} · {usd0(a.end - stopLine)} away</dd></div>
           <div><dt>Closest to the stop</dt><dd className={a.eq.stopNear.usd <= 0 ? "negative" : ""}>{a.eq.stopNear.usd <= 0 ? "REACHED" : `${usd0(a.eq.stopNear.usd)} above`} · {when(a.eq.stopNear.t)}</dd></div>
           <div><dt>Lowest equity</dt><dd>{usd0(a.acct + a.eq.lowest)} · {when(a.eq.lowestT)}</dd></div>
-        </dl><small className="gm-sub">At the stop: close the open trades, open no new ones, send an alert; only Kaiser restarts it. {a.eq.stopHit ? `Reached ${when(a.eq.stopHit)} (the figures here run on).` : "Not reached in this period."}</small></article>
+        </dl><small className="gm-sub">At the stop: close the open trades, open no new ones, send an alert; only the owner restarts it. {a.eq.stopHit ? `Reached ${when(a.eq.stopHit)} (the figures here run on).` : "Not reached in this period."}</small></article>
         <article><h3>Result</h3><dl>
           <div><dt>End balance</dt><dd className={cls(a.profit)}>{usd0(a.end)}</dd></div>
           <div><dt>Profit after cost</dt><dd className={cls(a.profit)}>{sg0(a.profit)} ({((a.profit / a.acct) * 100).toFixed(1)}%)</dd></div>

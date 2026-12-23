@@ -1,4 +1,4 @@
-// Golden Dashboard, section J "Risk" (Kaiser 18 Dec design): the risk tiles (deepest fall with open trades, below the best closed
+// Golden Dashboard, section J "Risk" (18 Dec design): the risk tiles (deepest fall with open trades, below the best closed
 // balance, closed drawdown, worst day, most lots open at once, open risk now at the stops, losing days and weeks); the live demo
 // account against the script (the gap split into slippage, missed trades, lot); the change-watch flags (among them "daily trend
 // turned": EMA 20 / EMA 50 of the daily closes); data health; the drawdowns and the time to the next high; the longest losing runs;
@@ -140,7 +140,7 @@ export function riskData(p: Prod, f: Filters, from: number, to: number, data: Pi
   const flags: { t: string; on: boolean; s: string }[] = [
     { t: "Daily trend turned", on: !!lastTurn && lastTurn.warm && trend.indexOf(lastTurn) >= trend.length - 5, s: last ? `EMA 20 ${last.e20.toFixed(2)} ${last.up ? "above" : "below"} EMA 50 ${last.e50.toFixed(2)} (${last.gap >= 0 ? "+" : ""}${last.gap.toFixed(2)})${lastTurn ? `; last turned ${lastTurn.up ? "up" : "down"} on ${lastTurn.d}${lastTurn.warm ? "" : ` (early: the daily candles start ${trend[0].d}, EMA 50 not warmed up then)`}` : ""}` : "no daily candles" },
     { t: "Losing days in a row", on: tailLoss >= 3, s: tailLoss ? `the last ${tailLoss} trading day${tailLoss > 1 ? "s" : ""} lost` : "the last trading day did not lose" },
-    // Kaiser 22 Dec evening, item 8: also a new low below the best closed balance (the "Below best balance" tile) in the last 5 days
+    // 22 Dec evening, item 8: also a new low below the best closed balance (the "Below best balance" tile) in the last 5 days
     (() => { const tdOf = (iso: string) => tradingDayOf(Date.parse(iso)), inLast = (iso: string) => recent.length > 0 && tdOf(iso) >= recent[0];
       const fall = !!eq && eq.peak.usd < 0 && inLast(eq.peak.t), below = !!eq && eq.below.usd < 0 && inLast(eq.below.t);
       return { t: "A new deepest fall", on: fall || below, s: eq ? [eq.peak.usd < 0 ? `the deepest fall ${sg0(eq.peak.usd)} was on ${tdOf(eq.peak.t)}` : "no fall", eq.below.usd < 0 ? `the lowest below the best balance ${sg0(eq.below.usd)} was on ${tdOf(eq.below.t)} ${eq.below.t.slice(11, 16)} UTC` : "never below the best balance"].join("; ") : "Golden Map exit only" }; })(),

@@ -1,4 +1,4 @@
-// Golden Dashboard, section D "Time" (Kaiser 18 Dec design): profit by hour of entry (PKT) for each play with the parts of the day,
+// Golden Dashboard, section D "Time" (18 Dec design): profit by hour of entry (PKT) for each play with the parts of the day,
 // by session and part of the day, by weekday, and the news cuts (High-news days, the minutes around a High release, the Fed day and
 // the day after). The same code for the page and the connector's golden_dashboard section "time".
 import { FOMC_MS, PKT, SESSION_LABELS, sessionOf, type Session } from "../golden-demos/engine";

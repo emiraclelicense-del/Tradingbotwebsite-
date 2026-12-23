@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-// Golden Dashboard (Kaiser 18 Dec design, "Golden Dashboard (today's Statistics page)"): the website's opening page. Every statistic
+// Golden Dashboard (18 Dec design, "Golden Dashboard (today's Statistics page)"): the website's opening page. Every statistic
 // of Golden Grid, Golden Signals and Golden Harvest, one product at a time at its own lots and exit, with the same trades and the
 // same numbers as their own pages. Built one section at a time in the order of the design: A Today first.
 import "./dashboard.css";
@@ -39,12 +39,12 @@ import { loadDemoRows, loadRowChanges, type RowChange } from "./data-risk";
 import type { EntryRow } from "../demo-accounts/demo";
 
 type Sec = { k: string; label: string; ready: boolean };
-// Kaiser 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
+// 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
 const SECTIONS: Sec[] = [["results", "Results"], ["timeframes", "Timeframes"], ["time", "Time"], ["conditions", "Conditions"], ["switches", "Switches"], ["exits", "Exits"], ["zones", "Zones"], ["replay", "Replay"], ["signals", "Signals"], ["risk", "Risk"], ["combinations", "Combinations"], ["day", "Day view"]]
   .map(([k, label]) => ({ k, label, ready: ["results", "timeframes", "time", "conditions", "switches", "exits", "zones", "replay", "signals", "risk", "combinations", "day"].includes(k) }));
-// the phone's bottom bar: five pages (Kaiser 18 Dec, Part 5)
+// the phone's bottom bar: five pages (18 Dec, Part 5)
 // user 21 Dec: these tabs are hidden, not removed (their code stays): Day view, Signals, Risk, Combinations. The 7 left match
-// Kaiser's Today design. To show one again, take it out of this list (for Day view also put back the onDay line on Results below).
+// the team's Today design. To show one again, take it out of this list (for Day view also put back the onDay line on Results below).
 const HIDDEN_TABS = ["day", "signals", "risk", "combinations"];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
@@ -52,7 +52,7 @@ const CANDLE_DAYS = 3;
 
 export default function GoldenDashboard() {
   // light / dark: the device's own setting first; the sun button switches the whole page and is remembered
-  // Kaiser 21 Dec: light by default (a new key, so everyone starts light), dark for Presentation
+  // 21 Dec: light by default (a new key, so everyone starts light), dark for Presentation
   // 22 Dec: Presentation starts dark but has its own sun button too (white view), remembered separately
   const [theme0, setTheme] = useState<"dark" | "light">("light");
   const [presTheme, setPresTheme] = useState<"dark" | "light">("dark");
@@ -69,9 +69,9 @@ export default function GoldenDashboard() {
   const togglePresent = () => { const on = !present; setPresent(on); try { if (on) document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* full screen not allowed: the view still changes */ } };
   useEffect(() => { const h = () => { if (!document.fullscreenElement) setPresent(false); }; document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
 
-  // Kaiser 21 Dec (item 7): back to the top, a small round button in the bottom-right corner once the page is scrolled down
+  // 21 Dec (item 7): back to the top, a small round button in the bottom-right corner once the page is scrolled down
   const [upBtn, setUpBtn] = useState(false);
-  // Kaiser 22 Dec (item 12): Samsung Internet shows its own back-to-top button, so on it the page's button stays hidden (one, not two)
+  // 22 Dec (item 12): Samsung Internet shows its own back-to-top button, so on it the page's button stays hidden (one, not two)
   useEffect(() => {
     if (/SamsungBrowser/i.test(navigator.userAgent)) return;
     const h = () => setUpBtn(window.scrollY > 900); h(); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h);
@@ -95,7 +95,7 @@ export default function GoldenDashboard() {
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
   const [candles, setCandles] = useState<Candle[]>([]);
   const [readAt, setReadAt] = useState(0);
-  // Kaiser 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
+  // 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
   // price; Today waits for it, so every figure of the page is at one price minute ("wait" -> "ok", or "fail": read again in 15 s)
   const [cState, setCState] = useState<"wait" | "ok" | "fail">("wait");
   const [pxMin, setPxMinS] = useState(0);   // the price minute of Today's figures (open time of the last 1-minute candle used)
@@ -138,7 +138,7 @@ export default function GoldenDashboard() {
   useEffect(() => { if (!riskOn || demo !== undefined) return; let alive = true; loadDemoRows(supabase).then((x) => { if (alive) setDemo(x ?? []); }); return () => { alive = false; }; }, [riskOn, demo]);
   const [changes, setChanges] = useState<{ n: number; last: RowChange[] } | null | undefined>(undefined);
   useEffect(() => { if (!riskOn || changes !== undefined) return; let alive = true; loadRowChanges(supabase).then((x) => { if (alive) setChanges(x); }); return () => { alive = false; }; }, [riskOn, changes]);
-  // Golden Grid versions (Kaiser 20 Dec pack): the version, Live (team zones) or Back-test (engine zones, Kaiser's files) and its year
+  // Golden Grid versions (20 Dec pack): the version, Live (team zones) or Back-test (engine zones, the team's files) and its year
   const [ver, setVer] = useState<VersionK>("origin");
   const [src, setSrc] = useState<DataSrc>("live");
   const [btYear, setBtYear] = useState("all");
@@ -174,7 +174,7 @@ export default function GoldenDashboard() {
   // (every trade from 26 Oct for the switches; the page's filters pick the trades counted)
   const gridP = prods.grid;
   const vlive = useMemo(() => {
-    // without the daily candles the trend side is unknown: Kaiser's file is shown until they are read
+    // without the daily candles the trend side is unknown: The team's file is shown until they are read
     if (loading || !gridP || f.product !== "grid" || !data.d1 || !Object.keys(data.d1).length) return null;
     const base = { ...DEFAULT_FILTERS, exit: f.exit, which: f.which, cost: f.cost }, s0 = tradingDayStart(LIVE_START);
     const seen = new Set(closedOf(gridP, { ...f, oneLot: false }, s0, Infinity, false).map((t) => t.r.key));
@@ -200,7 +200,7 @@ export default function GoldenDashboard() {
   const opt = <T,>(cur: T, v: T, label: string, on: (v: T) => void) => <button key={label} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => on(v)}>{label}</button>;
 
   return <main className={`gd ${theme === "light" ? "light-theme" : "dark-theme"} ${present ? "gd-present" : ""}`} data-gd={theme}>
-    {/* Kaiser 21 Dec: Plus Jakarta Sans 400-800 */}
+    {/* 21 Dec: Plus Jakarta Sans 400-800 */}
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" precedence="default" />
     {!present && <SiteNav />}
     <section className="gd-top">
@@ -262,7 +262,7 @@ export default function GoldenDashboard() {
             : s.k === "conditions" ? <Conditions f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} zones={zones} />
             : s.k === "time" ? <Time f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} high={high} />
             : s.k === "timeframes" ? <Timeframes f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />
-            : <p className="gd-empty gd-soon">This section comes next, in the order of Kaiser&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
+            : <p className="gd-empty gd-soon">This section comes next, in the order of the team&apos;s design (A Today first, then B Results, C Timeframes, D Time, E Conditions, F Switches, G Exits, H Zones, I Signals, J Risk, K Combinations, L Day view).</p>}
         </section>); })()}
       {!present && <details className="gd-glossary"><summary>How to read this page</summary><dl>
         <dt>Lot used</dt><dd>The lot each trade had on its product (Golden Grid: its own lot with the lot switches; Golden Signals: the tier lot; Golden Harvest: 0.05 x its factor, a signal at its signal lot). &quot;1 lot&quot; shows every trade at one lot.</dd>

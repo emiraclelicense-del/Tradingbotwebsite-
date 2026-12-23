@@ -1,18 +1,18 @@
 // GET /api/day-ranges: gold's trading-day range (high minus low, from the XAUUSD 1-minute candles of m1_candles) and the QUIET
-// DAY of Kaiser's "Selected exit" (15 Dec 2026): read at the restart from closed days only, a day is quiet when yesterday's
+// DAY of the team's "Selected exit" (15 Dec 2026): read at the restart from closed days only, a day is quiet when yesterday's
 // trading-day range is below 0.9 x the average range of the last 20 trading days (yesterday included). Nothing is stored;
 // the Vercel cache keeps the answer 10 minutes. Shape: { days: { "YYYY-MM-DD": { r, y, a, q } } } (r = the day's own range so far,
 // y = yesterday's range, a = the 20-day average, q = quiet; y / a / q null when fewer than 20 closed days come before it).
-// Kaiser 15 Dec Golden Flow V1: the DAILY TREND reading of a trading day, from the last completed daily candle (close at 17:00
+// 15 Dec Golden Flow V1: the DAILY TREND reading of a trading day, from the last completed daily candle (close at 17:00
 // New York): EMA 20 and EMA 50 of the daily closes; t = 1 bullish (EMA 20 above EMA 50), -1 bearish, 0 equal; e20 / e50 = the
-// values read. The EMAs run on from their values after the trading day of 31 Aug 2026 (Kaiser's 1-minute files from June 2024,
+// values read. The EMAs run on from their values after the trading day of 31 Aug 2026 (the team's 1-minute files from June 2024,
 // SMA start), each later trading day's close = its last 1-minute candle in m1_candles.
-// Kaiser DEMO V1 (16 Dec): h4 = ADX(14, Wilder) of the 4-hour bars on the UTC clock (00/04/08/12/16/20) built from the same 1-minute
+// DEMO V1 (16 Dec): h4 = ADX(14, Wilder) of the 4-hour bars on the UTC clock (00/04/08/12/16/20) built from the same 1-minute
 // candles, by bar start (unix seconds), closed bars only. A row reads the last closed bar (the 08:00 bar from 12:00).
-// Kaiser 17 Dec C1 TREND DAY: c1 = the closed H1 bars (UTC hours, from the same 1-minute candles; by bar start, unix seconds) whose
+// 17 Dec C1 TREND DAY: c1 = the closed H1 bars (UTC hours, from the same 1-minute candles; by bar start, unix seconds) whose
 // close is the lowest (-1) / highest (1) H1 close of its trading day so far, with at least 3 H1 candles of the day closed, and lies at
 // least 1 x ATR(14, Wilder; first ATR = average of 14 true ranges) of that bar beyond the trading day's open (open of the day's first
-// H1 candle) in that direction. Kaiser 17 Dec version 2: the day's open = the open of the 1-minute candle at 18:05 New York (the
+// H1 candle) in that direction. 17 Dec version 2: the day's open = the open of the 1-minute candle at 18:05 New York (the
 // first at or after it), the same open as switch 3. Only those bars are listed; a row reads the last closed H1 bar at its entry.
 import { createClient } from "@supabase/supabase-js";
 import { beforeDayOpen, tradingDayOf } from "../../trading-day";
@@ -48,7 +48,7 @@ export async function GET() {
         for (const c of (p.data ?? []) as { t: string; o: number; h: number; l: number; c: number; v: number | null }[]) {
           const d = tradingDayOf(Date.parse(c.t)), h = Number(c.h), l = Number(c.l);
           cl.set(d, Number(c.c));   // ordered by time: the last candle of the day stays
-          nc.set(d, (nc.get(d) ?? 0) + 1);   // Kaiser 23 Dec Move-day targets: 1-minute candles of the trading day (fewer than 300: not counted)
+          nc.set(d, (nc.get(d) ?? 0) + 1);   // 23 Dec Move-day targets: 1-minute candles of the trading day (fewer than 300: not counted)
           if (!op.has(d)) op.set(d, Number(c.o));
           if (!(hi.get(d)! >= h)) hi.set(d, h);
           if (!(lo.get(d)! <= l)) lo.set(d, l);
@@ -58,7 +58,7 @@ export async function GET() {
           if (!b1x) b1.set(s1, [Number(c.o), h, l, Number(c.c)]); else { if (h > b1x[1]) b1x[1] = h; if (l < b1x[2]) b1x[2] = l; b1x[3] = Number(c.c); }
           if (ts > lastT) lastT = ts;
           T.push(ts); O.push(Number(c.o)); H.push(h); L.push(l); C.push(Number(c.c));
-          // Kaiser 17 Dec "V1 Shanghai volume": sum of sign(close - open) x tick volume of the candles 01:00-01:14 UTC, by UTC date
+          // 17 Dec "V1 Shanghai volume": sum of sign(close - open) x tick volume of the candles 01:00-01:14 UTC, by UTC date
           const um = ts % 86400; if (um >= 3600 && um < 3600 + 15 * 60) { const k = new Date(ts * 1000).toISOString().slice(0, 10); shV.set(k, (shV.get(k) ?? 0) + Math.sign(Number(c.c) - Number(c.o)) * (Number(c.v) || 0)); }
           if (!open18.has(d) && !beforeDayOpen(ts * 1000)) open18.set(d, Number(c.o));   // the day's open: 18:05 New York
         }
@@ -123,10 +123,10 @@ export async function GET() {
         if (c <= lo && dOpen - c >= atr) c1[String(s0)] = -1;
         else if (c >= hi && c - dOpen >= atr) c1[String(s0)] = 1;
       } }
-    // Kaiser 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
+    // 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
     const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
     const sh: Record<string, number> = Object.fromEntries([...shV].map(([k, v]) => [k, Math.sign(v)]));
-    // Kaiser 20 Dec versions pack (R1 trend side, R5 ATR 14): the daily candles of the trading days (17:00 to 17:00 New York, Monday to
+    // 20 Dec versions pack (R1 trend side, R5 ATR 14): the daily candles of the trading days (17:00 to 17:00 New York, Monday to
     // Friday) from the same 1-minute candles: d1[day] = [open, high, low, close]; the day still running is the last
     const d1: Record<string, [number, number, number, number]> = {};
     for (const d of list) { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w >= 1 && w <= 5) d1[d] = [op.get(d)!, hi.get(d)!, lo.get(d)!, cl.get(d)!]; }

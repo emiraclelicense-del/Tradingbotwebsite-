@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section E "Market conditions" (Kaiser 18 Dec design). The nine dots as a 3 x 3 map (rows = where the market came
+// Golden Dashboard, section E "Market conditions" (18 Dec design). The nine dots as a 3 x 3 map (rows = where the market came
 // from, columns = where it is now; the diagonal = a steady market), coloured by the distance of the profit a trade from the average:
 // brighter green = further above, pale green = earns but below the average, striped grey = about $0 (-$100 to +$100), red = below
 // -$100; dashed + "few" under 30 trades. Then the stat block for every other cut. The same numbers in the connector ("conditions").
@@ -11,7 +11,7 @@ import { FEW, type Filters, type Prod } from "./model";
 import StatTable, { TradeList } from "./stat-table";
 import { Card, CsvButton, csvDownload, sg0, tone } from "./ui";
 
-// the box's look (Kaiser's colour rule); maxAbove = the box furthest above the average (for the brightness)
+// the box's look (the team's colour rule); maxAbove = the box furthest above the average (for the brightness)
 function look(b: DotBox, avg: number, maxAbove: number): { cls: string; style?: React.CSSProperties } {
   const few = b.n > 0 && b.n < FEW ? " gd-dfew" : "";
   if (!b.n) return { cls: "gd-dbox gd-dnone" };

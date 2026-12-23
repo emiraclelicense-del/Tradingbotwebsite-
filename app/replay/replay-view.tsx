@@ -1,7 +1,7 @@
 "use client";
-// Golden Replay (Kaiser 22 Dec, item 9; a tab of the Golden Dashboard, user 22 Dec): pick a trading day, play / pause / speed; each trade appears at its entry with its entry,
+// Golden Replay (22 Dec, item 9; a tab of the Golden Dashboard, user 22 Dec): pick a trading day, play / pause / speed; each trade appears at its entry with its entry,
 // stop and target lines and closes at its exit; the day's closed and open result and the "Whole day, minute by minute" line grow
-// with the replay; volume profile (POC / VAH / VAL, the day before dotted) and ZigZag. Kaiser's working page (Lightweight Charts
+// with the replay; volume profile (POC / VAH / VAL, the day before dotted) and ZigZag. The team's working page (Lightweight Charts
 // 4.2.3), run on the site's own data: /api/replay (days, a week's candles, a week's trades from the Golden Grid engine).
 import { useEffect, useRef, useState } from "react";
 import * as LC from "lightweight-charts";
@@ -11,7 +11,7 @@ import { startReplay } from "./replay-app";
 import "./replay.css";
 
 type Days = [string, number, number, number, number, number, number, number][];
-// Kaiser 22 Dec item 11: the Dukascopy ticks per minute of a week (tick_summary XAUUSD_DUKA, public read): [UTC minute, ticks]
+// 22 Dec item 11: the Dukascopy ticks per minute of a week (tick_summary XAUUSD_DUKA, public read): [UTC minute, ticks]
 async function ticksOf(w: string): Promise<[number, number][]> {
   const a = `${w}T00:00:00Z`, b = new Date(Date.parse(a) + 7 * 86400000).toISOString(), out: [number, number][] = [];
   for (let k = 0; k < 12; k++) {
@@ -24,7 +24,7 @@ async function ticksOf(w: string): Promise<[number, number][]> {
 }
 const getJson = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); };
 
-// Kaiser 22 Dec item 8: the replay with one switch turned the other way (the Golden Grid with / without it)
+// 22 Dec item 8: the replay with one switch turned the other way (the Golden Grid with / without it)
 const SW: [string, string][] = [["", "The Golden Grid as it is"],
   ["qa:0", "without Q1a"], ["qb:0", "without Q1b"], ["qc:0", "without Q1c"], ["qd:0", "without Q1d"], ["qe:0", "without Q1e"],
   ["sc:0", "without the second close"], ["scF:1", "with second close further against"], ["bt:0", "without the Bounce target at tide 4"],

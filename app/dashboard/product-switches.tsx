@@ -33,7 +33,7 @@ export default function ProductSwitches({ product, data, loading, gridSw = {} }:
   </>;
 }
 
-// Kaiser 22 Dec item 18 on the dashboard: Harvest since 26 Oct with each change of items 14-16 undone, one at a time
+// 22 Dec item 18 on the dashboard: Harvest since 26 Oct with each change of items 14-16 undone, one at a time
 function HarvestWithout({ data, loading }: { data: GoldenData; loading: boolean }) {
   const [wo, setWo] = useState<{ on: boolean; base: { profit: number; dd: number } | null; v: Record<string, { profit: number; dd: number } | null> }>({ on: false, base: null, v: {} });
   const src = useMemo(() => (loading ? null : planSources(data)), [data, loading]);

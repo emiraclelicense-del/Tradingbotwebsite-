@@ -14,12 +14,12 @@ import { addDay, tradingDayOf } from "../../trading-day";
 // that the MT5 EA ignores; they are stored with keys "FLUX|symbol|tf|OB id" (Flux OB History tab).
 // Bounce Back Schedule script (bouncebackSchedule.pine: + session schedule / news pauses / P4): "src":"bsched", ids "_bs"
 // -> keys "BSCHED|..." (own tab); its result 4 = closed at the session end 02:45 PKT (exit price in history field 21).
-// Bounce Gate script (bouncebackGate.pine, Kaiser's turn gates): "src":"bgate" + "combo" (e.g. "EX-GGv2.2"), ids "_xi" ...
+// Bounce Gate script (bouncebackGate.pine, the team's turn gates): "src":"bgate" + "combo" (e.g. "EX-GGv2.2"), ids "_xi" ...
 // -> keys "BGXI|..." (one tab per combination); same items as Bounce Schedule + field 25 = the gate log (gate_info).
 // Bounce Back OB script (bounceback.pine, its own strategy: OB Touch & Go traded only in the H1 ADX / trend pots P1-P3):
 // its ids end with "_adx" (Touch & Go: "_tg") and its history items carry the pot (0-3) in field 19 where Touch & Go
 // has the E1 fill time (unix s) -> stored with keys "BOUNCE|symbol|tf|OB id" (Bounce Back tab), never mixed.
-// Called by the pages (on load, then every 5 minutes), once a day by the Vercel cron, and (Kaiser 18 Dec) every minute by the
+// Called by the pages (on load, then every 5 minutes), once a day by the Vercel cron, and (18 Dec) every minute by the
 // TradingView XAUUSD 1-minute feed (/api/m1-feed), so new rows arrive with no page open. Safe to call any time.
 // Only rows that are new or changed are written (the answer's "trades" = how many).
 
@@ -27,7 +27,7 @@ import { addDay, tradingDayOf } from "../../trading-day";
 type Row = { key: string; symbol: string; tf: string; side: string; closed_at: string; result: string; best_run: number | null; runs: string | null; entry: string | null; stop_loss: string | null; take_profit: string | null; tp_hit: number | null; filled: number | null; max_move: number | null; max_against: number | null; trend?: string | null; market?: string | null; adx?: number | null; after_sl?: number | null; after_sl_result?: string | null; opened_at?: string | null; pot?: string | null; exit_price?: number | null; reason?: string | null; er20?: number | null; range_ratio?: number | null; gate_info?: string | null; virtual_info?: string | null; from_history: boolean };
 
 // The chart history (Pine) is the reference for time / result / runs / the ORIGINAL SL (a live close after TP1 carries the moved
-// stop, entry + 10 pips - Kaiser 7 Dec); a live close only adds the entry and SL,
+// stop, entry + 10 pips - 7 Dec); a live close only adds the entry and SL,
 // and fills the rest while the history for that trade has not arrived yet.
 function merge(base: Row | undefined, add: Row): Row {
   if (!base) return add;
@@ -86,7 +86,7 @@ function closeResult(msg: string) {
   return "fail";
 }
 
-// Kaiser 21 Dec (item 3, "past rows changed"): the Pine scripts send 31 days of history at every alert start, and a resend can come
+// 21 Dec (item 3, "past rows changed"): the Pine scripts send 31 days of history at every alert start, and a resend can come
 // out different (the H1 ADX warm-up depends on where the chart's history starts; on one resend 23 / 25 Nov had no 1-minute data, so
 // fills sat on the candle open). A Golden row of a trading day older than the last FREEZE_DAYS trading days is FROZEN: a value
 // already stored is never overwritten (an empty one may still be filled in), and every value a resend would have changed goes to

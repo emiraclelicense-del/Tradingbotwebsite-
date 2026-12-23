@@ -5,7 +5,7 @@ import { BACKUP_AFTER_MS, RETRY_MS, pairOf, wantsFigure } from "../../news/statu
 // written into the rows whose actual is still empty. A row is filled only when the match is sure:
 // - same currency (for EUR also the same country: "German ..." = Germany, no country word = the euro area), released
 //   within 10 minutes of each other;
-// - a title in the pair table (app/news/status.ts, Kaiser 18 Dec: "Revised UoM Consumer Sentiment" = FXStreet's "Michigan
+// - a title in the pair table (app/news/status.ts, 18 Dec: "Revised UoM Consumer Sentiment" = FXStreet's "Michigan
 //   Consumer Sentiment Index") takes the one release of the paired name (one value, else left empty);
 // - any other title: the previous figure and / or the forecast is the same number on both sides (to the row's own decimals;
 //   the revised previous counts too), so another scale (M / B) is never taken; a candidate with both ahead of one with one;
@@ -13,7 +13,7 @@ import { BACKUP_AFTER_MS, RETRY_MS, pairOf, wantsFigure } from "../../news/statu
 // - the closest name, with no other candidate as close, and no near-named candidate that agrees on a figure the chosen
 //   one does not (one agrees on the previous, another on the forecast: left empty).
 // Rate votes ("5-0-4") are put together from the three vote counts, in the order the row's previous / forecast give.
-// Backup (Kaiser 18 Dec): a row still empty 10 minutes after its release is looked up the same way in the FXEmpire calendar.
+// Backup (18 Dec): a row still empty 10 minutes after its release is looked up the same way in the FXEmpire calendar.
 // When: every minute for 30 minutes after each release (actualsTick: called by the M1 feed, which posts every minute, and by
 // the News page), and the last 3 weeks after each read of the weekly feed (fillActuals). Still empty after 30 minutes =
 // "pending" on the page and in the connector (app/news/status.ts).

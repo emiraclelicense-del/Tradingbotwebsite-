@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section D "Time" (Kaiser 18 Dec design): profit by hour of entry (PKT) for each play with the four parts of the
+// Golden Dashboard, section D "Time" (18 Dec design): profit by hour of entry (PKT) for each play with the four parts of the
 // day marked, by session and part of the day, by weekday (table only), and the news cuts. Trades by the trading day of their entry,
 // closed only; the same numbers in the connector (golden_dashboard section "time").
 import { useMemo, useState } from "react";
@@ -26,7 +26,7 @@ export default function Time({ f, p, from, to, label, utc, high }: { f: Filters;
     rows={[...gs.filter((g) => g.ts.length).map((g) => ({ k: g.k, label: g.label, ts: g.ts })), ...(total ? [{ k: "all", label: "All", ts: T.ts, total: true }] : [])]} />;
 
   return <div className="gd-sec">
-    <Card title="Profit by hour of entry (PKT)" sub={<>Every hour of the day by the entry time, for all plays or one play; the bands under the bars are Kaiser&apos;s parts of the day.{utc ? " UTC = PKT − 5 h." : ""}</>} right={<CsvButton onClick={csv} />}>
+    <Card title="Profit by hour of entry (PKT)" sub={<>Every hour of the day by the entry time, for all plays or one play; the bands under the bars are the team&apos;s parts of the day.{utc ? " UTC = PKT − 5 h." : ""}</>} right={<CsvButton onClick={csv} />}>
       <div className="gd-chips" role="group" aria-label="Play">{[-1, 0, 1, 2, 3].map((k) => <button key={k} type="button" className={play === k ? "on" : ""} aria-pressed={play === k} onClick={() => setPlay(k)}>{k >= 0 && <i className="gd-sq" style={{ background: PLAY_COL[k] }} />}{k < 0 ? "All plays" : SHORT[k]}</button>)}</div>
       <Bars items={items} height={190} label={`Profit by hour of entry, PKT, ${play < 0 ? "all plays" : SHORT[play]}`} />
       <div className="gd-parts" aria-hidden>{PARTS.map(([k, l, a, b], i) => <span key={k} style={{ flexGrow: b - a, background: PART_COL[i] }}>{l}</span>)}</div>

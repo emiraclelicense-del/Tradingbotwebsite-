@@ -1,4 +1,4 @@
-// The Golden Replay data (Kaiser 22 Dec, items 8 and 9), shared by GET /api/replay and the connector's replay tool: the data of the Golden Replay page, in the shapes of Kaiser's replay page.
+// The Golden Replay data (22 Dec, items 8 and 9), shared by GET /api/replay and the connector's replay tool: the data of the Golden Replay page, in the shapes of the team's replay page.
 //   ?part=days                 the trading days from 26 Oct: [day, start minute, end minute, taken, result (lot used, after cost),
 //                              wins, losses, skipped]; minutes = unix minutes, the day from 18:00 to 16:58 New York
 //   ?part=candles&week=Monday  the gold 1-minute candles of that trading week: [unix minute, open, high, low, close, tick volume]
@@ -21,7 +21,7 @@ const BOOL_SW = Object.entries(GRID_SW).filter(([, v]) => typeof v === "boolean"
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 export const mondayOf = (d: string) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
 const rN = (n: number) => (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? null : Math.round(v * n) / n);
-const r2 = rN(1000), c2 = rN(100), d1 = rN(10);   // prices / results 3 places; target and exit 2 places, ADX and tide run 1 place (as Kaiser's files)
+const r2 = rN(1000), c2 = rN(100), d1 = rN(10);   // prices / results 3 places; target and exit 2 places, ADX and tide run 1 place (as the team's files)
 const minOf = (iso?: string) => { const t = Date.parse(iso ?? ""); return Number.isFinite(t) ? Math.floor(t / 60000) : null; };
 
 export function parseSw(q: string | null): Record<string, boolean> {
@@ -63,7 +63,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
     if (!closed) continue;   // the replay plays closed trades (an open trade has no exit yet)
     const dir = r.side.toLowerCase() === "buy" ? 1 : -1, t1 = r.xp?.t1;
     // "Stop (M5 close)": Bounce / Break M1-M6 by their stop; Rebound / Reclaim M1-M6 only when the script traded the zone (a zone
-    // the script did not trade has no M5-close stop of its own), as in Kaiser's replay files
+    // the script did not trade has no M5-close stop of its own), as in the team's replay files
     const m5 = r.play >= 2 ? r.res !== "notraded" && r.exitSub.some((s) => /100p on M5 close/.test(s)) : /M5 close/.test(r.stop);
     const row = [r.tk ?? r.key, day, PLAYS[r.play].replace("Golden ", ""), tfLabel(r.tf), dir, Math.floor(t0 / 60000), r2(num(r.entry)), r2(r.es != null && num(r.entry) != null ? num(r.entry)! - dir * r.es : leadNum(r.stop)),
       c2(t1?.px ?? null), t1?.hit ? minOf(t1.t) : null, Math.floor(rowMapExitMs(r) / 60000), c2(r.mx?.px ?? null), r.mx?.used ?? "Run", r2(r.map), Math.round(lot * 100) / 100,
@@ -71,7 +71,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
       r.f4?.tide?.n ?? null, d1(r.f4?.tide?.run ?? null), m5 ? 1 : 0, r.mapHow ?? "", null as string | null];
     row[27] = [r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.rt?.on && r.rt.d ? "Reclaim target" : "", r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : ""].filter(Boolean).join(", ") || null;
     // a Break's first-target minute is not always known (reached, its time not sent; or a skipped zone): found on the 1-minute
-    // candles when the week is asked for, as in Kaiser's replay files
+    // candles when the week is asked for, as in the team's replay files
     if (r.play === 1 && t1 && t1.px != null && t1.hit !== false && row[9] == null) t1Open.add(String(row[0]));
     const w = mondayOf(day), list = byWeek.get(w) ?? []; list.push(row); byWeek.set(w, list);
   }

@@ -1,6 +1,6 @@
-// Golden Dashboard, Golden Grid versions (Kaiser 20 Dec pack, spec sections A and C): Golden Origin (the page as it runs today),
-// Golden Shield, Golden Power and Golden Balance. Step 1: the version row, the Back-test view from Kaiser's files and the
-// "Versions side by side" card. Golden Origin's live figures are the page's own; the other three live versions come from Kaiser's
+// Golden Dashboard, Golden Grid versions (20 Dec pack, spec sections A and C): Golden Origin (the page as it runs today),
+// Golden Shield, Golden Power and Golden Balance. Step 1: the version row, the Back-test view from the team's files and the
+// "Versions side by side" card. Golden Origin's live figures are the page's own; the other three live versions come from the team's
 // own calculation of the live days (versions_daily_live.csv) until the page computes their rules itself (step 3).
 import { tradingDayOf, tradingWeekOf } from "../trading-day";
 import type { CT } from "./model";

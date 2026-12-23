@@ -1,4 +1,4 @@
-// Kaiser 12 Dec Part K readings at the entry of a script row, from closed 1-minute candles (the same sums as the scratchpad
+// 12 Dec Part K readings at the entry of a script row, from closed 1-minute candles (the same sums as the scratchpad
 // kread.py that built kmove.json up to 11 Dec 22:00 UTC; later rows are read live on the website from m1_candles).
 // K1 a) M15 EMA50 vs EMA200 with the trade, b) H4 Supertrend (10 Wilder, 3) on 4-hour candles from 22:00 UTC with the trade,
 //    c) range position of the last 1,440 closed 1-minute candles. K2 EMA 50 cell (Bounce: M15; Rebound: M5 or M15): last 1-minute

@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section I "Golden Signals and Golden Harvest" (Kaiser 18 Dec design): Top, Core, Wide, the three tests and Golden
+// Golden Dashboard, section I "Golden Signals and Golden Harvest" (18 Dec design): Top, Core, Wide, the three tests and Golden
 // Harvest side by side at their own lots (Golden Map exit), then the cuts by part of the day, play and dot for one of them.
 // The same numbers in the connector (golden_dashboard section "signals").
 import { useMemo, useState } from "react";

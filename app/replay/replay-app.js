@@ -1,5 +1,5 @@
-// Golden Replay (Kaiser 22 Dec, item 9): Kaiser's working example (Lightweight Charts 4.2.3), run on the site's own data.
-// The code below is Kaiser's page script; only the data hooks (api.days / api.candles / api.trades), the root element and the
+// Golden Replay (22 Dec, item 9): The team's working example (Lightweight Charts 4.2.3), run on the site's own data.
+// The code below is the team's page script; only the data hooks (api.days / api.candles / api.trades), the root element and the
 // clean-up on leaving the page are changed. Minutes are unix minutes (UTC); PKT = UTC + 5 h.
 /* eslint-disable */
 // @ts-nocheck
@@ -15,7 +15,7 @@ const opt={vp:!!mem.vp,zz:!!mem.zz,dk:!!mem.dk,zzd:+mem.zzd||0};
 const save=()=>{try{localStorage.gr=JSON.stringify({day:S.day,tf:S.tf,spd,vp:opt.vp,zz:opt.zz,dk:opt.dk,zzd:opt.zzd})}catch{}};
 const S={day:DAYS.length?DAYS[DAYS.length-1][0]:'',tf:mem.tf||'own',play:'All',ch:'All',kind:'Taken',sel:null,clock:0,lo:0,hi:0,on:false,follow:true};
 let K=[],T=[],trades=[],shown=[],bars=[],lastB=null,ema=[],i0=0,E5=[];
-/* (Kaiser 22 Dec replay) the runner's line: EMA 50 of the M5 closes, whatever chart is shown (value at each minute, the open M5 bar counted as it stands) */
+/* (22 Dec replay) the runner's line: EMA 50 of the M5 closes, whatever chart is shown (value at each minute, the open M5 bar counted as it stands) */
 function m5ema(){const k=2/51;E5=new Array(K.length);let prev=null,cur=null,last=null;for(let i=0;i<K.length;i++){const q=Math.floor(K[i][0]/5);if(last!==null&&q!==last)prev=cur;last=q;cur=prev==null?K[i][4]:prev+k*(K[i][4]-prev);E5[i]=cur}}
 const cache={};
 // (site, user 22 Dec) the play and chart filters act on the whole replay: the list, the chart marks, the day's figures and the line
@@ -27,7 +27,7 @@ const rows=w=>cache['t'+w]??=api.trades(w).then(([h,...r])=>r.map(a=>Object.from
 const chart=LC.createChart($('chart'),{autoSize:true,layout:{fontFamily:'"Plus Jakarta Sans",system-ui,sans-serif',fontSize:12},rightPriceScale:{scaleMargins:{top:.12,bottom:.16}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7,minBarSpacing:1.5},crosshair:{mode:0},handleScroll:{vertTouchDrag:false}});
 const cs=chart.addCandlestickSeries({priceLineVisible:true,lastValueVisible:true,priceFormat:{type:'price',precision:2,minMove:.01}});
 const vs=chart.addHistogramSeries({priceScaleId:'v',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false});chart.priceScale('v').applyOptions({scaleMargins:{top:.88,bottom:0}});
-/* (site, Kaiser 22 Dec item 11) the Dukascopy ticks per minute as a second volume, above the feed's tick volume */
+/* (site, 22 Dec item 11) the Dukascopy ticks per minute as a second volume, above the feed's tick volume */
 const ds=chart.addHistogramSeries({priceScaleId:'d',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false,color:'rgba(92,168,255,.45)'});chart.priceScale('d').applyOptions({scaleMargins:{top:.76,bottom:.12}});
 const DK=new Map();const dkWeek=w=>cache['k'+w]??=(api.ticks?api.ticks(w):Promise.resolve([])).then(r=>{for(const[m,n]of r)DK.set(m,n);return r}).catch(e=>{delete cache['k'+w];throw e});
 function dkDraw(){if(!opt.dk||!DK.size){ds.setData([]);return}const n=tfMin();ds.setData(bars.map(b=>{let v=0;for(let m=b.t;m<b.t+n;m++)v+=DK.get(m)||0;return{time:(b.t+PKT)*60,value:v}}))}

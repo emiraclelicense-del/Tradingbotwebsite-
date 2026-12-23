@@ -2,7 +2,7 @@
 // Golden Harvest (the Harvest demo account): its own page with its own switches (user, 18 Dec). Harvest = every Golden Grid trade
 // at its base lot, a signal once at its signal lot (Top / Core / Wide), the test trades; Golden Map exit, after the $17 cost.
 // The switches here act on Harvest's Golden Grid trades only (the Golden Grid page and Golden Signals keep their own); the signal
-// and test trades follow the Golden Signals lists. Kaiser 17 Dec part 2: the $50,000 account at 1.25 x with its account stop.
+// and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account at 1.25 x with its account stop.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
@@ -29,7 +29,7 @@ export default function GoldenHarvestPage() {
   const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    // Kaiser 18 Dec: the TradingView rows checked every minute, read again when they changed (tvwatch.ts)
+    // 18 Dec: the TradingView rows checked every minute, read again when they changed (tvwatch.ts)
     let alive = true, readAt: string | undefined, stop = () => {};
     const load = (fresh: boolean) => loadGoldenFast(supabase, fresh).then((d) => { if (alive && (!fresh || !d.error)) { readAt = d.readAt; setData(d); } if (alive) setLoading(false); });
     load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
@@ -51,7 +51,7 @@ export default function GoldenHarvestPage() {
   const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
   const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
   const full = useMemo(() => hvStats(rec, data.four, tier), [rec, data.four, tier]);
-  // Kaiser 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
+  // 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
   const [wo, setWo] = useState<{ key: string; base: { profit: number; dd: number } | null; v: Record<string, { profit: number; dd: number; n: number } | null> }>({ key: "", base: null, v: {} });
   // kept until a switch changes (the page reads the newest rows every minute; that does not wipe the table, "Work out" again refreshes it)
   const woKey = JSON.stringify(sw);
@@ -79,7 +79,7 @@ export default function GoldenHarvestPage() {
     </fieldset>
     <details className="gm-switches" open={swOpen} onToggle={(e) => setSwOpen((e.target as HTMLDetailsElement).open)}><summary>Harvest switches · {onN} of {Object.keys(SW).length} on{isDef ? " (Harvest default)" : ""} · click to change</summary>
       <p className="gm-plan-what gm-hv-note">These act on Harvest&apos;s Golden Grid trades only (signals and tests follow the Golden Signals lists, switches off). The lot switches change the Golden Grid trades&apos; base lot 0.05. {!isDef && <button type="button" className="gm-link" onClick={() => setSw(SW)}>Back to the Harvest default</button>}</p>
-      {/* Kaiser 23 Dec note 6: the switches as cards with the Harvest account with each one on and off (the board's own switches) */}
+      {/* 23 Dec note 6: the switches as cards with the Harvest account with each one on and off (the board's own switches) */}
       <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
         onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
@@ -107,7 +107,7 @@ export default function GoldenHarvestPage() {
         {(st.cut > 0 || st.skipped > 0) && <><dt>3% cut</dt><dd>{st.cut} smaller · {st.skipped} not placed</dd></>}</dl></article>
     </section></div>}
 
-    {/* Kaiser 17 Dec part 2: the $50,000 account at 1.25 x the lot plan, with its account stop on the equity */}
+    {/* 17 Dec part 2: the $50,000 account at 1.25 x the lot plan, with its account stop on the equity */}
     {acc && <section className="table-card gm-acct">
       <div className="table-title"><h2>$50,000 account · 1.25 x the lot plan</h2><span className="tv-title-right">from the start of the period ({g.dayLabel}) · equity = closed balance + open trades at the worst price inside each minute</span></div>
       <div className="gm-plan-boxes gm-acct-body">
@@ -139,7 +139,7 @@ export default function GoldenHarvestPage() {
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
 
-    {full && <section className="table-card"><div className="table-title"><h2>With / without each change (Kaiser 22 Dec, items 14-16)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board{wo.key === woKey ? <> · <button type="button" onClick={runWo} disabled={!src}>Work out again</button></> : null}</span></div>
+    {full && <section className="table-card"><div className="table-title"><h2>With / without each change (22 Dec, items 14-16)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board{wo.key === woKey ? <> · <button type="button" onClick={runWo} disabled={!src}>Work out again</button></> : null}</span></div>
       {wo.key !== woKey ? <p className="gm-plan-note"><button type="button" className="primary" onClick={runWo} disabled={!src}>Work out</button> (about a second a line)</p>
         : <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Change</th><th>With (now)</th><th>Without</th><th>The change makes</th><th>Drawdown with / without</th></tr></thead>
           <tbody>{HV_CHANGES.map((c) => { const w = wo.v[c.k], B = wo.base ?? { profit: full.st.profit, dd: full.st.eq.peak.usd }; return <tr key={c.k}><td><b>{c.label}</b></td><td className={cls(B.profit)}>{usd0(B.profit)}</td>

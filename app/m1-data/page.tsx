@@ -24,11 +24,11 @@ const nyMin = (ms: number) => { const [h, m] = NY.format(ms).split(":").map(Numb
 const SYMBOL_NAMES: Record<string, string> = {
   XAUUSD: "Gold", XAGUSD: "Silver", EURUSD: "", DXY: "Dollar index", USOIL: "US oil", UKOIL: "UK oil", US30USD: "Dow", SPX500USD: "S&P 500",
   NAS100USD: "Nasdaq", VIX: "", US02Y: "2-year yield", US10Y: "10-year yield", US30Y: "30-year yield", BTCUSD: "Bitcoin",
-  // Kaiser 18 Dec: more markets
+  // 18 Dec: more markets
   USDJPY: "", USDCNH: "Chinese yuan", GBPUSD: "", GER40: "Germany 40 (DAX)", JPN225: "Japan 225 (Nikkei)", HK50: "Hong Kong 50 (Hang Seng)", CHINA50: "China 50",
 };
 const SYMBOLS = Object.keys(SYMBOL_NAMES);
-const SOURCE_NAMES: Record<string, string> = { tv: "TradingView", "oanda-export": "OANDA export", "kaiser-file": "Kaiser file", dukascopy: "Dukascopy", "csv-upload": "CSV upload", yahoo: "Yahoo Finance", "vix-rebuilt": "VIX rebuilt" };
+const SOURCE_NAMES: Record<string, string> = { tv: "TradingView", "oanda-export": "OANDA export", "kaiser-file": "Team file", dukascopy: "Dukascopy", "csv-upload": "CSV upload", yahoo: "Yahoo Finance", "vix-rebuilt": "VIX rebuilt" };
 const UPLOAD_BATCH = 500;
 
 // CSV import: this page's own CSV, a TradingView chart export (time = unix seconds or with its UTC offset), an MT5 export
@@ -123,7 +123,7 @@ export default function M1DataPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(0);
-  // Kaiser 18 Dec (E2): the candles in a higher timeframe (the 1-minute candles joined; see candles.ts). 21 Dec: picked first on the
+  // 18 Dec (E2): the candles in a higher timeframe (the 1-minute candles joined; see candles.ts). 21 Dec: picked first on the
   // page (M1 by default); a higher timeframe also shows the candles uploaded in that timeframe (htf_candles, e.g. EURUSD H1 2011-2020)
   const [tf, setTf] = useState<Tf>("M1");
   const [stored, setStored] = useState<Stored[]>([]);
@@ -139,7 +139,7 @@ export default function M1DataPage() {
   const [upToken, setUpToken] = useState("");
   const [upMsg, setUpMsg] = useState("");
   const [upBusy, setUpBusy] = useState(false);
-  // Kaiser 23 Dec: the export / delete block has its own symbol and timeframe; From / To = UTC days (both included), empty = from
+  // 23 Dec: the export / delete block has its own symbol and timeframe; From / To = UTC days (both included), empty = from
   // the first candle / to the last one
   const [delSym, setDelSym] = useState("XAUUSD");
   const [delTf, setDelTf] = useState<Tf>("M1");
@@ -295,7 +295,7 @@ export default function M1DataPage() {
     return g;
   }, [rows]);
 
-  // Kaiser 22 Dec (item 7): the days with minutes missing outside the daily break and holiday closes (from 1 Sep 2026, the same rule
+  // 22 Dec (item 7): the days with minutes missing outside the daily break and holiday closes (from 1 Sep 2026, the same rule
   // as Missing minutes above; worked out on the server, kept 10 minutes), newest first; a day opens on a click
   const [gapDays, setGapDays] = useState<{ day: string; mins: number; gaps: number; first: string }[] | null>(null);
   const [gapAll, setGapAll] = useState(false);

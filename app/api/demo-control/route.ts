@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 
-// Demo accounts (Kaiser 16 Dec, point 0 h + i). Table SQL: supabase-schema.sql (demo_control, demo_guard_events).
+// Demo accounts (16 Dec, point 0 h + i). Table SQL: supabase-schema.sql (demo_control, demo_guard_events).
 // GET  -> {"kill":false,"note":"","updated_at":"..."}: every Golden EA reads it every few seconds (GoldenGuard.mqh).
 // POST from an EA (header x-ea-token = EA_LOG_TOKEN): a guard fired {"account","login","kind","detail","ticket","t"}.
 // POST from the Demo Accounts page {"password","kill":true|false,"note"}: password = DEMO_CONTROL_PASSWORD on Vercel.

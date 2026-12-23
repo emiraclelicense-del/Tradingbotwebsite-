@@ -1,5 +1,5 @@
 "use client";
-// Kaiser 23 Dec note 6 (switch cards, display only): the switches of one product as cards, in the groups and order of the Golden
+// 23 Dec note 6 (switch cards, display only): the switches of one product as cards, in the groups and order of the Golden
 // Grid page: On / Off, what it did in the period, the five figures with it on and with it off, "Switch on makes" (On minus Off),
 // the paper lines, and the six years. Golden Grid, Golden Harvest (its own board) or Golden Signals (a what-if only: the lists
 // keep their fixed set). Two cards a row on a wide screen, one on a narrow phone.

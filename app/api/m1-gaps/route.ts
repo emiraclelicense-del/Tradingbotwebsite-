@@ -1,4 +1,4 @@
-// GET /api/m1-gaps?symbol=XAUUSD: Kaiser 22 Dec (item 7) - the days with 1-minute candles missing while the market was open, from
+// GET /api/m1-gaps?symbol=XAUUSD: 22 Dec (item 7) - the days with 1-minute candles missing while the market was open, from
 // 1 Sep 2026. The same rule as the M1 Data page's "Missing minutes": a gap of 1 minute to 3 hours between two stored candles (longer =
 // the market was closed: weekend, holiday close); the daily break (a gap that starts 16:55-17:05 New York and ends by 18:30 New
 // York) is not a gap. A gap counts on the Pakistan day of its first missing minute. Nothing is stored; the answer is kept 10 minutes.

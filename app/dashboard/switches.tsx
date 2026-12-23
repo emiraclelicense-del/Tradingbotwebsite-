@@ -1,8 +1,8 @@
 "use client";
-// Golden Dashboard, Switches tab (Kaiser 20 Dec pack, step 2): today's state of each switch, what each switch did over the live
+// Golden Dashboard, Switches tab (20 Dec pack, step 2): today's state of each switch, what each switch did over the live
 // weeks and the six back-test years (days closed, trades skipped, what the skipped trades would have made: "net saved"), and the
 // switch log (one row for every day a switch was closed). Live: the page's own switch states and versions (versions-live.ts; the
-// first 20 live days take the trend switch and S1 from Kaiser's file); back-test: Kaiser's files.
+// first 20 live days take the trend switch and S1 from the team's file); back-test: The team's files.
 import type { ReactNode } from "react";
 import { Card, tone } from "./ui";
 import { vName, type DataSrc, type SwDay, type VDay, type VersionK } from "./versions";

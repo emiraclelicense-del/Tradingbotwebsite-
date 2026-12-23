@@ -1,4 +1,4 @@
-// Kaiser 15 Dec 2026: every day statistic uses the TRADING DAY - from the restart (05:00 PKT Monday, 04:15 PKT Tuesday to
+// 15 Dec 2026: every day statistic uses the TRADING DAY - from the restart (05:00 PKT Monday, 04:15 PKT Tuesday to
 // Friday) to the daily flat at 02:45 PKT the next morning. That is the New York day ending 17:00 New York (22:00 UTC in winter,
 // 21:00 UTC in the US summer), named by the New York date it ends on: Friday-night trades (after midnight PKT) stay on Friday.
 // A trading week runs from Sunday 17:00 New York and is named by its Monday.
@@ -17,7 +17,7 @@ const nyOff = (ms: number) => {
 };
 // minute of the New York day (0-1439) of a moment
 export const nyMinuteOfDay = (ms: number) => { const m = Math.floor(ms / 60000) + nyOff(ms); return ((m % 1440) + 1440) % 1440; };
-// Kaiser 17 Dec (switch 3 / C1, version 2): the day's open is the 1-minute candle at 18:05 New York; 17:00-18:04 New York is
+// 17 Dec (switch 3 / C1, version 2): the day's open is the 1-minute candle at 18:05 New York; 17:00-18:04 New York is
 // before the open (the first candles after the daily break come late in the feed, from another source)
 export const DAY_OPEN_NY = 18 * 60 + 5;
 export const beforeDayOpen = (ms: number) => { const m = nyMinuteOfDay(ms); return m >= 17 * 60 && m < DAY_OPEN_NY; };

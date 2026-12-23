@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, Results "The day minute by minute, for any day" (Kaiser 23 Dec): pick a trading day (calendar or the arrows)
+// Golden Dashboard, Results "The day minute by minute, for any day" (23 Dec): pick a trading day (calendar or the arrows)
 // and see the chosen product's day at its own lots, after cost, Golden Map exit: the whole day (closed + open marked at the
 // 1-minute close) and the closed profit, the lots open (buy / sell) with every entry and exit, the session lines and the
 // High-impact USD releases; the day's figures beside the chart and the five trades that lost most during the biggest drop.

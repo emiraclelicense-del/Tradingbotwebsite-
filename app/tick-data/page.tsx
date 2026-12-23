@@ -6,7 +6,7 @@ import { supabase } from "../supabase";
 import "../data-series/data-series.css";
 import { TICK_COLS } from "./cols";
 
-// Tick Data (Kaiser 22 Dec): one row per minute (UTC) that sums up the ticks of that minute, for every symbol, in its own table
+// Tick Data (22 Dec): one row per minute (UTC) that sums up the ticks of that minute, for every symbol, in its own table
 // (tick_summary), apart from the M1 / H1 / D1 candles. The symbol is named at import (e.g. XAUUSD_DUKA = gold from Dukascopy), so it
 // never mixes with the candles of the other brokers. Import (a minute already stored is replaced, never doubled), export as CSV,
 // delete a symbol or a date range of it, and what is stored (first and last minute, rows, source). The connector reads the same

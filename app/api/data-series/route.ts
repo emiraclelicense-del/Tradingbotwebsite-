@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 
-// Data Series page (Kaiser 21 Dec) -> data_series: ONE table for every series that is not a price candle, 6 columns
+// Data Series page (21 Dec) -> data_series: ONE table for every series that is not a price candle, 6 columns
 // (series_id, as_of, available_from_utc, value, unit, source). The page converts each file in the browser (app/data-series/convert.ts)
 // and posts {"token":"...","rows":[...]}; rows are upserted by (series_id, as_of), so a file uploaded twice is stored once and a
 // corrected value replaces the old one. {"token":"...","delete":"SERIES_ID"} (or a list) removes whole series, or with "from" / "to" (as_of) a part of them. The token is the Upload key of the
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   if (!tokenOk(body.token, token)) return Response.json({ error: "bad upload key" }, { status: 401 });
   const db = createClient(url, key, { auth: { persistSession: false } });
 
-  // {"delete":"SERIES_ID"} or {"delete":["A","B",...]}: every row of those series; Kaiser 23 Dec: with "from" / "to" (as_of days,
+  // {"delete":"SERIES_ID"} or {"delete":["A","B",...]}: every row of those series; 23 Dec: with "from" / "to" (as_of days,
   // both included; either may be left out) only that part of the series. {"count":...} with the same fields only counts the rows.
   if (body.delete !== undefined || body.count !== undefined) {
     const counting = body.delete === undefined, v = counting ? body.count : body.delete;

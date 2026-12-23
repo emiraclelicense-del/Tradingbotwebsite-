@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 
-// TradingView "Golden Zones Log" script (Kaiser 17 Dec, item 1 "Missed zones") -> zone_log: every LuxAlgo internal order block the
+// TradingView "Golden Zones Log" script (17 Dec, item 1 "Missed zones") -> zone_log: every LuxAlgo internal order block the
 // Golden scripts see, traded or not. Log only: the four Golden scripts, the bridge and the EAs are not involved.
 // The alert webhook posts {"src":"zlog","token":"...","symbol":"XAUUSD","tf":"5","z":"<item>;<item>..."} with
 // item = <zone id s>,<dir 1/-1>,<top>,<bottom>,<zone SL>,<marked s>,<first touch s>,<left the live list s>,<mitigated s>

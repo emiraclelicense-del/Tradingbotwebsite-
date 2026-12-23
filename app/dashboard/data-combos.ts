@@ -1,4 +1,4 @@
-// Golden Dashboard, section K "Top combinations" (Kaiser 18 Dec design): groups of 2 and of 3 of four things (play, chart, dot, part of
+// Golden Dashboard, section K "Top combinations" (18 Dec design): groups of 2 and of 3 of four things (play, chart, dot, part of
 // the day), only groups with at least 100 trades on at least 10 days; the luck test by day at ONE lot (each day: the group's trades
 // against the average of the other trades of the same trading day; the score = the average day difference / its standard error, so
 // each day counts once), the bar sqrt(2 ln N) for N groups scored; the two lists by the score (a group inside a listed group folded

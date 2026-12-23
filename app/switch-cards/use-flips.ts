@@ -1,5 +1,5 @@
 "use client";
-// Kaiser 23 Dec note 6: the switch flips of one product from the worker (flips.worker.ts). The figures of the last visit are shown
+// 23 Dec note 6: the switch flips of one product from the worker (flips.worker.ts). The figures of the last visit are shown
 // at once (kept in this browser) until the new ones come. Newer rows are sent when the worker has finished (at most every 2
 // minutes), so a round is never cut off by the next minute's rows; the figures stay on the cards while they are worked out again.
 import { useEffect, useRef, useState } from "react";

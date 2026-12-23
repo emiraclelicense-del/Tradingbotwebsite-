@@ -1,4 +1,4 @@
-// Kaiser 18 Dec (E2): the 1-minute candles joined into a higher timeframe, for the M1 Data page and the connector's m1_candles.
+// 18 Dec (E2): the 1-minute candles joined into a higher timeframe, for the M1 Data page and the connector's m1_candles.
 // M5 / M15 / M30 / H1 on the UTC clock; H4 counted from the trading day start (17:00 New York) in 4-hour steps; D1 = the trading
 // day (17:00 New York to 17:00 New York). A candle = first open, highest high, lowest low, last close, volume summed; t = the
 // candle's open time (UTC); n = the 1-minute candles inside it (a candle still forming or with gaps has fewer).

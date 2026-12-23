@@ -1,7 +1,7 @@
 "use client";
-// Golden Dashboard, Golden Grid versions (Kaiser 20 Dec pack): the version row with the Live / Back-test toggle, the total card with
+// Golden Dashboard, Golden Grid versions (20 Dec pack): the version row with the Live / Back-test toggle, the total card with
 // its nine figures, "Versions side by side", the balance and the weeks per version, and the Back-test view (year by year, the
-// $100,000 account card) from Kaiser's files (/api/golden-versions).
+// $100,000 account card) from the team's files (/api/golden-versions).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { MultiLines } from "./charts";
 import { Card, sg0, tone, usd0 } from "./ui";
@@ -15,7 +15,7 @@ const k1 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(v / 1000).toLocaleS
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 export const LIVE_FILE_END = "2026-12-18";
 
-// Kaiser's files, read once per visit
+// the team's files, read once per visit
 let filesP: Promise<VersionsFile | null> | null = null;
 export function useVersionsFile() {
   const [f, setF] = useState<VersionsFile | null | undefined>(undefined);
@@ -29,7 +29,7 @@ export function useVersionsData(file: VersionsFile | null | undefined) {
   return useMemo(() => (file ? { live: dailyOf(file.liveDaily), bt: dailyOf(file.btDaily), btSum: summaryOf(file.btSummary), acct: accountOf(file.account),
     swLive: switchesOf(file.liveSwitches), swBt: switchesOf(file.btSwitches) } : null), [file]);
 }
-// liveOpen: trades still running under a version's own exit; liveFile: Kaiser's own live days (kept for the checks)
+// liveOpen: trades still running under a version's own exit; liveFile: The team's own live days (kept for the checks)
 export type VData = NonNullable<ReturnType<typeof useVersionsData>> & { liveOpen?: number; liveFile?: Record<VersionK, VDay[]>; swNow?: SwDay | null };
 
 // ---- the version row (under the product buttons, Golden Grid only) ----
@@ -105,18 +105,18 @@ function WeeksByVersion({ stats }: { stats: [VersionK, VStat][] }) {
 }
 
 // ---- Live: the versions beside the page (Golden Origin = the page's own trades; the others worked out by the page from the same
-// trades, versions-live.ts; Kaiser's file only while the page is still reading) ----
+// trades, versions-live.ts; the team's file only while the page is still reading) ----
 export function LiveVersions({ vd, origin, originFall, from, to, label }: { vd: VData; origin: { lot: VDay[]; one: VDay[] }; originFall: number | null; from: string; to: string; label: string }) {
   const inP = (d: VDay) => d.day >= from && d.day <= to;
   const fileDays = (k: VersionK) => vd.live[k].filter(inP), own = !!vd.liveFile;
   const oLot = vStat(origin.lot, false), oOne = vStat(origin.one, true);
   const rows: SideRow[] = [{ k: "origin", lot: oLot, one: oOne, fallOpen: originFall, src: "this page" },
-    ...(["shield", "power", "balance"] as VersionK[]).map((k) => ({ k, lot: vStat(fileDays(k), false), one: vStat(fileDays(k), true), src: own ? "this page" : "Kaiser's file" }))];
+    ...(["shield", "power", "balance"] as VersionK[]).map((k) => ({ k, lot: vStat(fileDays(k), false), one: vStat(fileDays(k), true), src: own ? "this page" : "The team's file" }))];
   const pastFile = !own && to > LIVE_FILE_END;
   return <>
     <SideBySide rows={rows} sub={<>same zones · same period · {label}</>}
-      note={<>Golden Origin is this page&apos;s own record. {own ? <>Golden Shield, Power and Balance are worked out by the page from the same trades with the rules of Kaiser&apos;s 20 Dec pack (the trend switch and S1 of the first 20 live days, 26 Oct – 20 Nov, from Kaiser&apos;s file).{vd.liveOpen ? ` ${vd.liveOpen} trade${vd.liveOpen === 1 ? " is" : "s are"} still running under Golden Power's own exits and count when closed.` : ""}</>
-        : <>Golden Shield, Power and Balance are Kaiser&apos;s calculation of the live days (to {dname(LIVE_FILE_END)}){pastFile ? ", so their days after that are not in yet" : ""}, while the page reads its own.</>} Golden Balance is Golden Power with the stand-aside rule (paper only): the two are the same line until that rule first acts. <b>Fall</b> = the deepest fall of the running total: <b>closes</b> from one day&apos;s close to the next, <b>open</b> with the open trades marked every minute (the page&apos;s own figure).</>} />
+      note={<>Golden Origin is this page&apos;s own record. {own ? <>Golden Shield, Power and Balance are worked out by the page from the same trades with the rules of the team&apos;s 20 Dec pack (the trend switch and S1 of the first 20 live days, 26 Oct – 20 Nov, from the team&apos;s file).{vd.liveOpen ? ` ${vd.liveOpen} trade${vd.liveOpen === 1 ? " is" : "s are"} still running under Golden Power's own exits and count when closed.` : ""}</>
+        : <>Golden Shield, Power and Balance are the team&apos;s calculation of the live days (to {dname(LIVE_FILE_END)}){pastFile ? ", so their days after that are not in yet" : ""}, while the page reads its own.</>} Golden Balance is Golden Power with the stand-aside rule (paper only): the two are the same line until that rule first acts. <b>Fall</b> = the deepest fall of the running total: <b>closes</b> from one day&apos;s close to the next, <b>open</b> with the open trades marked every minute (the page&apos;s own figure).</>} />
     <BalanceByVersion stats={rows.map((r) => [r.k, r.lot])} title="Balance, day by day" sub="running total per version · lot used" />
     <WeeksByVersion stats={rows.map((r) => [r.k, r.lot])} />
   </>;
@@ -125,14 +125,14 @@ export function LiveVersions({ vd, origin, originFall, from, to, label }: { vd: 
 export function LiveVersionView({ vd, ver, origin, originFall, from, to, label }: { vd: VData; ver: VersionK; origin: { lot: VDay[]; one: VDay[] }; originFall: number | null; from: string; to: string; label: string }) {
   const ds = vd.live[ver].filter((d) => d.day >= from && d.day <= to), s = vStat(ds, false), s1 = vStat(ds, true);
   return <div className="gd-sec">
-    <p className="gd-banner"><b>{vName(ver)} · live.</b> {vd.liveFile ? <>Worked out by the page from Golden Origin&apos;s own trades with this version&apos;s rules (Kaiser&apos;s 20 Dec pack).</>
-      : <>Kaiser&apos;s calculation of the live days, 26 Oct – {dname(LIVE_FILE_END)}, while the page reads its own.{to > LIVE_FILE_END ? " Days after 18 Dec are not in yet." : ""}</>}</p>
+    <p className="gd-banner"><b>{vName(ver)} · live.</b> {vd.liveFile ? <>Worked out by the page from Golden Origin&apos;s own trades with this version&apos;s rules (the team&apos;s 20 Dec pack).</>
+      : <>The team&apos;s calculation of the live days, 26 Oct – {dname(LIVE_FILE_END)}, while the page reads its own.{to > LIVE_FILE_END ? " Days after 18 Dec are not in yet." : ""}</>}</p>
     <NineCard title={<>Total result · {vName(ver)} · {label}</>} total={ds.length ? s.total : null} small={<>after $17 a lot · lot used · 1 lot {sg0(s1.total)}</>} figs={nineFigs(s, "—", "not worked out for this version yet")} />
     <LiveVersions vd={vd} origin={origin} originFall={originFall} from={from} to={to} label={label} />
   </div>;
 }
 
-// ---- Back-test (engine zones 2021-2026, Kaiser's files) ----
+// ---- Back-test (engine zones 2021-2026, the team's files) ----
 export function BacktestView({ vd, ver, year }: { vd: VData; ver: VersionK; year: string }) {
   const inY = (d: VDay) => year === "all" || d.day.startsWith(year);
   const stats = VERSIONS.map((v) => { const ds = vd.bt[v.k].filter(inY); return [v.k, vStat(ds, false), vStat(ds, true)] as const; });
@@ -142,15 +142,15 @@ export function BacktestView({ vd, ver, year }: { vd: VData; ver: VersionK; year
   const periods = sums("origin").map((x) => x.period).filter((p) => !p.includes("+"));
   const plabel = (p: string) => (/^\d{4}$/.test(p) ? p : /last 8/i.test(p) ? "Last 8 weeks (engine zones)" : /six years/i.test(p) ? "All six years" : /^Jan-/.test(p) ? `Jan – ${p.slice(4)} 2026` : p);
   return <div className="gd-sec">
-    <p className="gd-banner"><b>Back-test.</b> The same rules on zones marked by Kaiser&apos;s engine, {dnameY(stats[0][1].first)} – {dnameY(stats[0][1].last)}. It shows how each version would have handled the past years; the page&apos;s own record is the Live view.</p>
+    <p className="gd-banner"><b>Back-test.</b> The same rules on zones marked by the team&apos;s engine, {dnameY(stats[0][1].first)} – {dnameY(stats[0][1].last)}. It shows how each version would have handled the past years; the page&apos;s own record is the Live view.</p>
     <NineCard title={<>Total result · {vName(ver)} · back-test {year === "all" ? "all years" : year}</>} total={s.days ? s.total : null} small={<>after $17 a lot · lot used · 1 lot {sg0(s1.total)}</>} figs={nineFigs(s, "—", "not in the back-test files")} />
     <SideBySide rows={stats.map(([k, a, b]) => ({ k, lot: a, one: b }))} sub={<>{label} · after cost</>} />
-    {periods.length > 0 && <Card title="Year by year" sub="$ thousands · lot used · Kaiser's summary file">
+    {periods.length > 0 && <Card title="Year by year" sub="$ thousands · lot used · the team's summary file">
       <div className="gd-vtable"><table><thead><tr><th>Period</th>{VERSIONS.map((v) => <th key={v.k}>{v.name}</th>)}</tr></thead>
         <tbody>{periods.map((p) => <tr key={p} className={/six years/i.test(p) ? "gd-vtot" : ""}><td data-l="Period">{plabel(p)}</td>{VERSIONS.map((v) => { const x = sums(v.k).find((y) => y.period === p); return <td key={v.k} data-l={v.name} className={x ? tone(x.lot) : ""}>{x ? k0(x.lot) : "—"}</td>; })}</tr>)}</tbody></table></div>
     </Card>}
     <BalanceByVersion stats={stats.map(([k, a]) => [k, a])} title={`Balance, ${year === "all" ? `${s.first.slice(0, 4)} – ${s.last.slice(0, 4)}` : year}`} sub="running total per version · lot used" yearAxis={year === "all"} />
-    {VERSIONS.some((v) => vd.acct[v.k].length) && <Card title="A $100,000 account" sub="0.05 lot per $100,000, growing weekly · Kaiser's file">
+    {VERSIONS.some((v) => vd.acct[v.k].length) && <Card title="A $100,000 account" sub="0.05 lot per $100,000, growing weekly · the team's file">
       <div className="gd-acct">{VERSIONS.map((v) => <article key={v.k}><h4><i className="gd-vdot" style={{ background: v.col }} />{v.name}</h4>
         {vd.acct[v.k].map((a) => <div key={a.start} className="gd-acct-run"><p className="gd-acct-from">From {dnameY(a.start)}<b>${Math.round(a.end / 1000).toLocaleString("en-US")}k</b></p>
           <dl><div><dt>Lowest</dt><dd>${Math.round(a.lowest / 1000)}k</dd></div><div><dt>Fall</dt><dd className="gd-neg">{a.fallPct}%</dd></div><div><dt>Worst week</dt><dd className="gd-neg">{a.worstWeekPct}%</dd></div></dl></div>)}

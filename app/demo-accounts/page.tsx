@@ -6,7 +6,7 @@ import { supabase } from "../supabase";
 import { computeGolden, loadGoldenFast } from "../golden-demos/engine";
 import { ACCOUNTS, CAP_USD, COST, PLAY_N, byPeriod, lotsOf, parseDemo, scriptMap, slipOf, statOf, tfMin, timeOf, type AccStat, type DemoTrade, type GuardEvent } from "./demo";
 
-// Kaiser 16 Dec "DEMO ACCOUNTS": 7 MT5 demo accounts that execute the Golden Gate / Golden Signals trades.
+// 16 Dec "DEMO ACCOUNTS": 7 MT5 demo accounts that execute the Golden Gate / Golden Signals trades.
 // This page: the ONE kill switch for all 7 accounts (point 0 h), every guard that fired (point 0 i), the accounts' settings and
 // point 5: each account by trading day and by week, the script's result for the same trades beside the demo's, account 5 beside 1-4.
 
@@ -41,7 +41,7 @@ export default function DemoAccountsPage() {
   const [tick, setTick] = useState(0);
   const [account, setAccount] = useState("All");
   const [by, setBy] = useState<"day" | "week">("day");
-  const [today, setToday] = useState(false);   // Kaiser 16 Dec addendum: Reclaims of accounts 4-7 in the script comparison at the zone-size lot (false) or the lot it would use today
+  const [today, setToday] = useState(false);   // 16 Dec addendum: Reclaims of accounts 4-7 in the script comparison at the zone-size lot (false) or the lot it would use today
 
   useEffect(() => { const id = setInterval(() => setTick((n) => n + 1), 15000); return () => clearInterval(id); }, []);
   useEffect(() => {
@@ -109,7 +109,7 @@ export default function DemoAccountsPage() {
   return <main className="dark-theme">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">MT5 · DEMO ONLY</p><h1>Demo <span>Accounts</span></h1>
-      <p className="subhead">Seven MT5 demo accounts that execute the Golden Gate and Golden Signals trades, so real fills can be compared with the pages. The script and the pages do not change. Every account runs the account protection inside each EA before any trade: no order without a stop loss, stop-loss check every 2 seconds and after every restart or reconnect, a stop loss is never removed or moved further away, risk cap 1,500 USD a trade (the lot is lowered), daily loss stop and equity stop, most lots open at once, no price or connection = no new trade, and the one kill switch below. Every guard that fires is listed here and sent to Kaiser as an MT5 push message. Times UTC; a trading day starts at 22:00 UTC.</p></div></section>
+      <p className="subhead">Seven MT5 demo accounts that execute the Golden Gate and Golden Signals trades, so real fills can be compared with the pages. The script and the pages do not change. Every account runs the account protection inside each EA before any trade: no order without a stop loss, stop-loss check every 2 seconds and after every restart or reconnect, a stop loss is never removed or moved further away, risk cap 1,500 USD a trade (the lot is lowered), daily loss stop and equity stop, most lots open at once, no price or connection = no new trade, and the one kill switch below. Every guard that fires is listed here and sent as an MT5 push message. Times UTC; a trading day starts at 22:00 UTC.</p></div></section>
 
     {error && <p className="notice">{error}</p>}
 

@@ -24,7 +24,7 @@ const LINKS = [
 export default function SiteNav() {
   const pathname = usePathname();
   return <nav className="site-nav" aria-label="Main menu">
-    {/* Alexior brand (Kaiser 20 Dec pack): the X mark at the start of the page menu */}
+    {/* Alexior brand (20 Dec pack): the X mark at the start of the page menu */}
     <span className="site-nav-mark" aria-hidden><img src="/brand/alexior_x_gold.png" alt="" width={44} height={24} /></span>
     {LINKS.map(({ href, label }) => {
       const active = href === "/" ? pathname === "/" : pathname.startsWith(href);

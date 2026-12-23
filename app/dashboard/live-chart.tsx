@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, Today: the live chart with live trade monitoring (Kaiser 22 Dec, items 10 and 11). Lightweight Charts, moved
+// Golden Dashboard, Today: the live chart with live trade monitoring (22 Dec, items 10 and 11). Lightweight Charts, moved
 // and scaled like TradingView (drag, pinch / wheel, drag the price or time scale, double-click the price scale for the automatic
 // fit, "Back to now"); M1 / M5 / M15 / H1; tick volume and the Dukascopy ticks as a second volume; the M5 EMA 50; the trading
 // day's open (18:05 New York); the Asian morning (05:00-09:00 PKT) shaded; each open trade's entry, stop, emergency stop and first

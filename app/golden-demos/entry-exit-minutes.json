@@ -1,5 +1,5 @@
 {
-"note": "Kaiser 17 Dec (data fixes item 6): rows whose script time is the chart candle (a candle boundary) and whose price is not inside that minute: the real minute from the 1-minute candles (the first minute of that chart candle that reaches the price; exit not before the entry). [entry, exit] in unix seconds UTC, 0 = keep the script time. Rows not found on the candles keep the script time.",
+"note": "17 Dec (data fixes item 6): rows whose script time is the chart candle (a candle boundary) and whose price is not inside that minute: the real minute from the 1-minute candles (the first minute of that chart candle that reaches the price; exit not before the entry). [entry, exit] in unix seconds UTC, 0 = keep the script time. Rows not found on the candles keep the script time.",
 "bounce": {
   "BGXI|XAUUSD|10|17926806000002026-10-27T15:00:00+00:00": [1793113560, 0],
   "BGXI|XAUUSD|10|17926908000002026-10-27T14:20:00+00:00": [1793111340, 0],

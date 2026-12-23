@@ -1,4 +1,4 @@
-// GET /api/replay (Kaiser 22 Dec, items 8 and 9): the data of the Golden Replay page, in the shapes of Kaiser's replay page.
+// GET /api/replay (22 Dec, items 8 and 9): the data of the Golden Replay page, in the shapes of the team's replay page.
 //   ?part=days                 the trading days from 26 Oct: [day, start minute, end minute, taken, result (lot used, after cost),
 //                              wins, losses, skipped]; minutes = unix minutes, the day from 18:00 to 16:58 New York
 //   ?part=candles&week=Monday  the gold 1-minute candles of that trading week: [unix minute, open, high, low, close, tick volume]

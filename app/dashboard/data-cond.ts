@@ -1,4 +1,4 @@
-// Golden Dashboard, section E "Market conditions" (Kaiser 18 Dec design): the nine dots as a 3 x 3 map, the market's size before
+// Golden Dashboard, section E "Market conditions" (18 Dec design): the nine dots as a 3 x 3 map, the market's size before
 // the day, tide, H1 ADX band, the day's run, H1 structure and the hours since its turn, aligned charts, zone size, the zone's touch
 // count (zones log) and the H1 ATR band. The same code for the page and the connector's golden_dashboard section "conditions".
 import { alignedAt, atrAt } from "../golden-demos/four";

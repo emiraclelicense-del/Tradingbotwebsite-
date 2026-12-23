@@ -1,4 +1,4 @@
-/* Golden Replay (Kaiser 22 Dec, item 9): Kaiser's page styles, scoped to .gr-root */
+/* Golden Replay (22 Dec, item 9): The team's page styles, scoped to .gr-root */
 .gr-root{color-scheme:light dark;--bg:light-dark(#EEF3F2,#07090A);--card:light-dark(#fff,#111517);--in:light-dark(#F7FAF9,#171C1F);--line:light-dark(#DCE4E2,#2A3136);--ink:light-dark(#111816,#F2F4F5);--soft:light-dark(#5E6B67,#B3BDC2);--up:light-dark(#1E8E5A,#4CCB8B);--dn:light-dark(#C2362F,#FF6B6B);--buy:light-dark(#1F5FBF,#5CA8FF);--sell:light-dark(#E0702B,#FF9A5C);--gold:#D4A72C;--ongold:#1B1405}
 .gr-root[data-theme=light]{color-scheme:light}
 body[data-theme=light] .gr-root:not([data-theme]){color-scheme:light}
@@ -108,7 +108,7 @@ body[data-theme=dark] .gr-root:not([data-theme]){color-scheme:dark}
 .gr-root #chart{height:min(58vh,640px)}
 }
 
-/* the switch chooser above the replay (Kaiser 22 Dec item 8) */
+/* the switch chooser above the replay (22 Dec item 8) */
 .gr-sw{max-width:1400px;margin:10px auto 0;padding:0 14px;font-size:13px;color:var(--muted,#8a9692)}
 .gr-sw select{margin-left:6px;max-width:100%;min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--gd-border,#8a969255);background:var(--gd-card,transparent);color:var(--gd-text,inherit);font:inherit;font-size:14px}
 .gr-msg{max-width:1400px;margin:12px auto;padding:0 14px;color:var(--muted,#8a9692)}

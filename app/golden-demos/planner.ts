@@ -1,11 +1,11 @@
-// Kaiser 17 Dec: the account planner ("Plan your account") for Golden Gate (Golden Grid), Golden Signals and Golden Harvest.
+// 17 Dec: the account planner ("Plan your account") for Golden Gate (Golden Grid), Golden Signals and Golden Harvest.
 // Each strategy gives a list of closed trades (entry / exit minute, entry price, side, its own lot, the Golden Map result of one
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
-// the settings (Kaiser: "settings, so they can be changed later")
+// the settings ("settings, so they can be changed later")
 export const PLAN = {
   from: "2026-10-26",          // the whole record the size is worked out on
   minAccount: 10000,           // account at least
@@ -66,9 +66,9 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
 // closed = the closed balance's fall from its high; below = the deepest equity under the highest closed balance so far; peak =
 // equity's fall from its own high (open profit counted at the high). hi = the high it fell from (for the % of the balance then).
 export type EqDD = { usd: number; t: string; from: string; hi: number };
-// acct (optional): the account stop check (Kaiser 17 Dec part 2): near10 = the closest the equity (worst price inside the minute)
+// acct (optional): the account stop check (17 Dec part 2): near10 = the closest the equity (worst price inside the minute)
 // came to 90 % of the highest closed balance (below 0 = touched); lowest = the lowest equity (account + its fall)
-// stop (optional, Kaiser 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
+// stop (optional, 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
 // and (1 - pct) x the highest closed balance; hit = the first minute it is reached (the figures here do not stop there)
 export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number }) {
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
@@ -141,10 +141,10 @@ export const ddOf = (st: ReturnType<typeof planStats>, b: Basis) => st.eq[b];
 
 // Golden Harvest's own lot plan (the Harvest demo): every Golden Grid trade at the base lot 0.05 (a Reclaim x its zone-size lot,
 // min(3, 5.42 / stop distance)); a trade that is also a signal once at its signal lot (Top 0.5 / Core 0.2 / Wide 0.1) and a test
-// trade at 0.1 (x the zone-size lot); signal and test trades that are not Golden Grid trades are added; no trade twice. Kaiser 22 Dec
+// trade at 0.1 (x the zone-size lot); signal and test trades that are not Golden Grid trades are added; no trade twice. 22 Dec
 // item 16: Core 0.2 only 05:00-08:59 PKT, else (and Wide) the base 0.05 x1.3 aligned
 export const HV_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
-// Kaiser 22 Dec item 16: a signal's Harvest lot - Top keeps its lot; Core (not Top) 0.2 only when entered 05:00-08:59 PKT (00:00-03:59
+// 22 Dec item 16: a signal's Harvest lot - Top keeps its lot; Core (not Top) 0.2 only when entered 05:00-08:59 PKT (00:00-03:59
 // UTC), else the base 0.05 (x1.3 when aligned); Wide (not Core) the base 0.05 (x1.3 when aligned); rounded down to 0.01
 export function hvSigLot(r: Row, tier: "Top" | "Core" | "Wide") {
   if (tier === "Top") return HV_LOTS.top;
@@ -152,10 +152,10 @@ export function hvSigLot(r: Row, tier: "Top" | "Core" | "Wide") {
   if (tier === "Core" && um >= 0 && um < 240) return HV_LOTS.core;
   return Math.floor(HV_LOTS.gate * (r.f4?.aligned ? 1.3 : 1) * 100 + 1e-9) / 100;
 }
-// Kaiser 22 Dec item 15: a test trade's Harvest lot - the Reclaim M5-M6 list 0.2, the other tests 0.1 x the zone-size lot
+// 22 Dec item 15: a test trade's Harvest lot - the Reclaim M5-M6 list 0.2, the other tests 0.1 x the zone-size lot
 export const hvTestLot = (test: string | undefined, zl: number) => (test === "Reclaim M5-M6" ? 0.2 : HV_LOTS.test * zl);
 // gateMul = the Golden Grid trade's lot factor (default: the Reclaim zone-size lot); the Harvest page passes its lot switches
-// old (Kaiser 22 Dec item 18, the with / without figures): oldSig = the signal lots before item 16 (Core 0.2, Wide 0.1); oldTest = the
+// old (22 Dec item 18, the with / without figures): oldSig = the signal lots before item 16 (Core 0.2, Wide 0.1); oldTest = the
 // Reclaim M5-M6 list at the old test lot (0.1 x the zone-size lot) instead of 0.2 (item 15)
 export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" | "Wide"; v1: number | null }[], tests: { r: Row; v1: number | null; test?: string }[], gateMul?: (r: Row) => number, old: { oldSig?: boolean; oldTest?: boolean } = {}) {
   const zl = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1), m = new Map<string, PTrade>();
@@ -165,14 +165,14 @@ export function harvestTrades(gate: Row[], sigs: { r: Row; tier: "Top" | "Core" 
   return [...m.values()];
 }
 
-// Kaiser 18 Dec (D4): the equity drawdowns of the Golden Grid results themselves - the trades taken with the rules that have a
+// 18 Dec (D4): the equity drawdowns of the Golden Grid results themselves - the trades taken with the rules that have a
 // Golden Map result, at the lot used (lot_final), after the $17 cost; open trades marked each minute (close and worst price
 // inside the minute), the part out at the first target as in the planner
 export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined) {
   const T: PTrade[] = [];
   for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) T.push(t); }
   const S = sizeTrades(T, 1, 0, "none").T, out = equityOf(S, four);
-  // Kaiser 18 Dec reply, item 2a: most lots open at once counts the trades still open too (from their entry to now, at their full
+  // 18 Dec reply, item 2a: most lots open at once counts the trades still open too (from their entry to now, at their full
   // lot used, as the Open now card); the closed trades as in the equity (their part out at the first target leaves at that minute)
   const ev = new Map<number, number>(), at = (m: number, d: number) => ev.set(m, (ev.get(m) ?? 0) + d);
   for (const t of S) if (t.x > t.s0) { at(t.s0, t.lotS); if (t.p) { at(t.p.m, -t.p.f * t.lotS); at(t.x, -(1 - t.p.f) * t.lotS); } else at(t.x, -t.lotS); }
@@ -183,12 +183,12 @@ export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData 
   return out;
 }
 
-// Kaiser 18 Dec reply, item 5: the Golden Grid demo account, $100,000, WEEKLY COMPOUNDING. At every trading-week start (Sunday 17:00
+// 18 Dec reply, item 5: the Golden Grid demo account, $100,000, WEEKLY COMPOUNDING. At every trading-week start (Sunday 17:00
 // New York) the multiplier = (lot per $100,000 / the Golden Grid average lot) x closed balance / 100,000 (balance = the account +
 // every trade closed before the week start), kept for the week (compounding off: the balance stays the account); each trade's lot =
 // its Golden Grid lot used x the multiplier, rounded down to 0.01, at least 0.01, at most the lot cap (0 = no cap). Account stop on
 // equity (worst price inside the minute): the $85,000 floor and 15 % below the highest closed balance; reached = close the open
-// trades, no new ones, alert, only Kaiser restarts (here: the first minute it would be reached; the figures do not stop there).
+// trades, no new ones, alert, only the owner restarts (here: the first minute it would be reached; the figures do not stop there).
 export const GRID_ACCT = { acct: 100000, perLot: 0.2, avgLot: 1.58, floor: 85000, stopPct: 0.15, cap: 0 };
 export function gridAccount(rows: Row[], lot: (r: Row) => number, four: FourData | null | undefined, o: { perLot?: number; comp?: boolean; cap?: number } = {}) {
   const A = GRID_ACCT.acct, K = (o.perLot ?? GRID_ACCT.perLot) / GRID_ACCT.avgLot, comp = o.comp !== false, cap = o.cap ?? GRID_ACCT.cap;

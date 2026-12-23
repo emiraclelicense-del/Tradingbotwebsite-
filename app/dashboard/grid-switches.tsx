@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, Switches tab: the switch cards of the product chosen (Kaiser 23 Dec note 6; before: the 22 Dec item 6 table),
+// Golden Dashboard, Switches tab: the switch cards of the product chosen (23 Dec note 6; before: the 22 Dec item 6 table),
 // and the switch log (when each switch was turned on or off on the website). The six-year back-test files hold the versions'
 // switches only, so these switches have no six-year figure.
 import { useState } from "react";
@@ -19,10 +19,10 @@ const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18]), EXIT = new Set([12,
 const kindOf = (k: number) => (TAKE.has(k) ? "taken" : LOT.has(k) ? "lot changed" : EXIT.has(k) ? "changed" : "skipped");
 type Agg = { n: number; usd: number; won: number; lost: number };
 
-// Kaiser 23 Dec note 6: the paper lines (other settings) of a switch, as on the Golden Grid page
+// 23 Dec note 6: the paper lines (other settings) of a switch, as on the Golden Grid page
 const PAPER_OF: Record<string, number[]> = { sc: [32, 33, 34], bt: [28, 29], rt: [36, 37], nyl: [39, 40, 41] };
 
-// Kaiser 23 Dec note 6: the switch cards of the product chosen (Golden Grid: what-ifs act on every Golden Grid figure of this
+// 23 Dec note 6: the switch cards of the product chosen (Golden Grid: what-ifs act on every Golden Grid figure of this
 // dashboard; Golden Harvest / Golden Signals: on these cards only)
 export default function GridSwitches({ g, product, data, loading, fromMs, toMs, from, to, label, sw = {}, onSw, onReset }: { g: G; product: Product; data: GoldenData; loading: boolean; fromMs: number; toMs: number; from: string; to: string; label: string; sw?: Record<string, boolean>; onSw: (k: string, v: boolean) => void; onReset: () => void }) {
   const [hsw, setHsw] = useState<Record<string, boolean>>({}), [ssw, setSsw] = useState<Record<string, boolean>>({});

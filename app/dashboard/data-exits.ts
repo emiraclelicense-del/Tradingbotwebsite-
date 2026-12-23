@@ -1,4 +1,4 @@
-// Golden Dashboard, section G "Exits" (Kaiser 18 Dec design): how often the Golden Map chose each exit (by play) and the result of
+// Golden Dashboard, section G "Exits" (18 Dec design): how often the Golden Map chose each exit (by play) and the result of
 // each choice; every exit compared; the first target (hit %, minutes to reach it); and the best and worst move while the trade was
 // open (1-minute candles) with the open profit given back before the exit. The same code for the page and the connector ("exits").
 import { minutePx, type FourData } from "../golden-demos/four";

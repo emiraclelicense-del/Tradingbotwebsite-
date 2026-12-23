@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section H "Zones" (Kaiser 18 Dec design): the zones log for the period (zones marked from its first trading day
+// Golden Dashboard, section H "Zones" (18 Dec design): the zones log for the period (zones marked from its first trading day
 // to its last), read from the server; the same numbers in the connector (golden_dashboard section "zones").
 import { useEffect, useMemo, useState } from "react";
 import { Bars } from "./charts";

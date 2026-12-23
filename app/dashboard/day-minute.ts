@@ -1,4 +1,4 @@
-// Golden Dashboard, Results "The day minute by minute" (Kaiser 23 Dec): one trading day (17:00 to 17:00 New York) of the chosen
+// Golden Dashboard, Results "The day minute by minute" (23 Dec): one trading day (17:00 to 17:00 New York) of the chosen
 // product at its own lots, after cost, Golden Map exit: every minute the closed profit, plus the open profit of the trades still
 // running marked at the 1-minute close (as the equity of the Results tab: the cost of a trade counts from its entry, a part out at
 // the first target is closed profit from that minute); the lots open (buy / sell), each entry and exit, and the day's figures.

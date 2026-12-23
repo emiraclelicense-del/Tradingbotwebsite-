@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section C "Timeframes" (Kaiser 18 Dec design): the play x chart heat map (total in $ thousands, or per trade,
+// Golden Dashboard, section C "Timeframes" (18 Dec design): the play x chart heat map (total in $ thousands, or per trade,
 // win rate, profit factor), the plain rankings of the play + chart pairs, and the stat block of every chart for each play.
 // Trades by the trading day of their entry, as Results; the same numbers in the connector (golden_dashboard section "timeframes").
 import { useMemo, useState } from "react";

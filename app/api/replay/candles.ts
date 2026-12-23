@@ -1,4 +1,4 @@
-// The gold 1-minute candles of one trading week for the Golden Replay (Kaiser 22 Dec, item 9): Monday's trading day start
+// The gold 1-minute candles of one trading week for the Golden Replay (22 Dec, item 9): Monday's trading day start
 // (Sunday 17:00 New York) to Friday's end, as [unix minute, open, high, low, close, tick volume]. A past week is kept 6 hours
 // (a refill shows within that time), the running week 1 minute.
 import { createClient } from "@supabase/supabase-js";

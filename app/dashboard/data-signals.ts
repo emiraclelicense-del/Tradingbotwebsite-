@@ -1,4 +1,4 @@
-// Golden Dashboard, section I "Golden Signals and Golden Harvest" (Kaiser 18 Dec design): the stat block for Top, Core, Wide, the
+// Golden Dashboard, section I "Golden Signals and Golden Harvest" (18 Dec design): the stat block for Top, Core, Wide, the
 // three tests and Golden Harvest, each at its own lots; and by part of the day (Early and Community above all), by play and by dot.
 // The same code for the page and the connector's golden_dashboard section "signals".
 import type { GoldenData } from "../golden-demos/engine";
@@ -11,7 +11,7 @@ import type { Group } from "./data-time";
 export function testsProd(data: GoldenData, grid: G): Prod {
   const src = planSources(data), tier = new Map<string, string>(), mapNet = new Map<string, number>(), rows = [];
   for (const { r, v1, test } of src.tests) { const k = r.tk ?? r.key; if (tier.has(k)) continue; tier.set(k, test); if (v1 != null) mapNet.set(k, v1); rows.push(r); }
-  // Kaiser 22 Dec item 15: Reclaim M5-M6 at the Core tier lot, the other tests at the test lot
+  // 22 Dec item 15: Reclaim M5-M6 at the Core tier lot, the other tests at the test lot
   const lotByTest = new Map(TESTS.map((T) => [T.name as string, testLot(T)]));
   return { rows, lotOf: (r) => lotByTest.get(tier.get(r.tk ?? r.key) ?? "") ?? 0.5, tier, g: grid, mapNet, note: `the tests: Reclaim M5-M6 at the Core tier lot (${TIER_LOTS_DEFAULT.core}), the others at 0.5` };
 }

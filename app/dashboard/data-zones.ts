@@ -1,4 +1,4 @@
-// Golden Dashboard, section H "Zones" (Kaiser 18 Dec design), from the zones log: zones marked per chart and per day, reached %, and
+// Golden Dashboard, section H "Zones" (18 Dec design), from the zones log: zones marked per chart and per day, reached %, and
 // traded / skipped / missed / never reached / no script data by play and by chart (the connector's zones tool, the same function);
 // the skipped and missed zones: the best move in the 4 hours after and how many would have reached the first target.
 import { COST, reasonOf, type Row } from "../golden-demos/engine";
@@ -17,7 +17,7 @@ export function zonesData(zones: ZoneRow[], rows: Row[], four: FourData | undefi
   // the skipped and missed zones of each play: best move in the 4 hours after, and against the first target (a row's own target;
   // a zone without a row has no target to compare: counted apart)
   const byKey = new Map(rows.map((r) => [r.tk ?? r.key, r]));
-  // Kaiser 22 Dec evening, item 7: "would reach the first target" only when the target came before the stop (the row's stop on touch;
+  // 22 Dec evening, item 7: "would reach the first target" only when the target came before the stop (the row's stop on touch;
   // an M5-close-stop row: the $20 emergency stop on touch or an M5 close $10 against), within the 4 hours; beside it the Golden Map
   // result of those rows (one lot, after the $17 cost; map = rows with a Golden Map value)
   const px = minutePx(four), num = (s: string | null | undefined) => { const n = Number(String(s ?? "").split(",")[0].replace(/[^\d.-]/g, "")); return String(s ?? "").trim() && Number.isFinite(n) ? n : null; };

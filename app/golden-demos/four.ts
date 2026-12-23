@@ -1,14 +1,14 @@
-// Kaiser 17 Dec "four new switches" (page and connector first): the candle readings, worked out once on the server from the
+// 17 Dec "four new switches" (page and connector first): the candle readings, worked out once on the server from the
 // XAUUSD 1-minute candles (m1_candles, /api/day-ranges) and read by the page at each row's entry minute. Every reading uses the
 // last CLOSED candle of its timeframe at the entry minute (a candle of the minute that is still open never counts).
 //  - Switch 2 (aligned): charts M1 M2 M3 M4 M5 M6 M10 M15 M30 H1 built from M1 on the UTC clock; EMA 50 of the closes (first
 //    close as its start, from 1 Sep 2026); per entry minute: how many of the 10 charts closed above / below their EMA 50.
 //    up / dn = one character a minute from `base` (0-9, A = 10, ? = no reading), m5 = M5 close against its EMA 50 (+, -, 0, ?).
-//  - Switch 3 (pause after a big move has stalled), Kaiser 17 Dec version 2: the day's open = the OPEN of the 1-minute candle at
+//  - Switch 3 (pause after a big move has stalled), 17 Dec version 2: the day's open = the OPEN of the 1-minute candle at
 //    18:05 New York (23:05 UTC in winter, 22:05 UTC in summer; the first candle at or after it); the day's high / low from that
 //    candle on; the trading day = to 17:00 New York (tradingDayOf); before 18:05 New York there is no day move; hi / lo = every M1 candle that made a new day's high / low: [candle start (unix s), price]; atr = ATR(14, Wilder:
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
-//  - Switch 6 (tide), Kaiser 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
+//  - Switch 6 (tide), 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
 //    minute like m5 (+, -, 0, ?); the day's run uses the same day open, high / low and H1 ATR as switch 3.
 export type FourData = { hb0?: number; hb?: string; pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
 import { beforeDayOpen, tradingDayOf } from "../trading-day";
@@ -71,7 +71,7 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       if (h[i] > hi) { hi = h[i]; x.hi.push([t[i], hi]); }
       if (l[i] < lo) { lo = l[i]; x.lo.push([t[i], lo]); }
     } }
-  // Kaiser 17 Dec (Golden Guard on every trade): the 1-minute candles from 25 Oct, compact: one item per minute from pb (unix
+  // 17 Dec (Golden Guard on every trade): the 1-minute candles from 25 Oct, compact: one item per minute from pb (unix
   // minute), "" = no candle, else high, low, close in cents minus the previous close (cents), separated by ";"
   const pb = Math.floor(PX_FROM / 60), px: string[] = [];
   { let prev = 0, m = pb;
@@ -81,7 +81,7 @@ export function buildFour(t: number[], o: number[], h: number[], l: number[], c:
       const H = Math.round(h[i] * 100), L = Math.round(l[i] * 100), C = Math.round(c[i] * 100);
       px.push(`${H - prev},${L - prev},${C - prev}`); prev = C; m = tm + 1;
     } }
-  // Kaiser 18 Dec v2 (the dot of every H1 candle): the closed H1 candles (UTC hours) from 1 Oct, one item per hour from hb0 (unix
+  // 18 Dec v2 (the dot of every H1 candle): the closed H1 candles (UTC hours) from 1 Oct, one item per hour from hb0 (unix
   // hour), "" = no candle, else high, low, close in cents minus the previous close (cents), separated by ";"
   const hb0 = Math.floor(HB_FROM / 3600), hb: string[] = [];
   { let prev = 0, k = hb0, bs = -1, bh = 0, bl = 0, bc = 0;
@@ -104,7 +104,7 @@ export function hourBars(f: FourData | null | undefined) {
   f.hb.split(";").forEach((s, i) => { if (!s) return; const [a, b, d] = s.split(",").map(Number); const h = (a + prev) / 100, l = (b + prev) / 100; prev += d; out.push({ t: (f.hb0! + i) * 60, h, l, c: prev / 100 }); });
   hbCache.set(f, out); return out;
 }
-// from 21 Oct: the 24-hour position (Kaiser 18 Dec v4) reads the 1,440 1-minute candles before an entry, back over the weekend
+// from 21 Oct: the 24-hour position (18 Dec v4) reads the 1,440 1-minute candles before an entry, back over the weekend
 const PX_FROM = Date.parse("2026-10-21T00:00:00Z") / 1000;
 // the decoded 1-minute candles (high, low, close by minute from pb; NaN = no candle), worked out once per FourData
 const pxCache = new WeakMap<FourData, { pb: number; h: Float64Array; l: Float64Array; c: Float64Array }>();
@@ -117,7 +117,7 @@ export function minutePx(f: FourData | null | undefined) {
   const out = { pb: f.pb, h, l, c }; pxCache.set(f, out); return out;
 }
 
-// Kaiser 22 Dec evening, item 7: the first minute from the entry minute s0 (to minute end) at which price reached the first target t1
+// 22 Dec evening, item 7: the first minute from the entry minute s0 (to minute end) at which price reached the first target t1
 // BEFORE the stop: the stop on touch (stop = the stop price), and with m5 (the M5-close stop) also an M5 close $10 or more against;
 // a minute that touches both = the stop first; the entry minute on its close. null = the stop came first or no target in time
 export function t1BeforeStop(px: NonNullable<ReturnType<typeof minutePx>>, s0: number, end: number, dir: number, entry: number, t1: number, stop: number | null, m5: boolean): number | null {
@@ -169,7 +169,7 @@ export function stallAt(f: FourData | undefined, entryMs: number, side: string):
 }
 // switch 6 (tide): the four signs at the entry (true = on the trade's side, false = not, null = no reading) and the day's run in
 // H1 ATRs (the larger of high - open and open - low, + = up, - = down; null before 18:05 New York or with no reading)
-// m15c = the raw sign of the last closed M15 candle against its EMA 50 ("+", "-", "0" = on it; null = no reading): Kaiser 23 Dec
+// m15c = the raw sign of the last closed M15 candle against its EMA 50 ("+", "-", "0" = on it; null = no reading): 23 Dec
 // Signals M15 filter (a close exactly on the EMA 50 does not hold a signal back)
 export function tideAt(f: FourData | undefined, entryMs: number, side: string): { h1: boolean | null; m15: boolean | null; m15c: string | null; run: number | null; dayRun: boolean | null } {
   const none = { h1: null, m15: null, m15c: null, run: null, dayRun: null };

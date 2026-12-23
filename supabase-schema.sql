@@ -180,7 +180,7 @@ create policy "Anyone can view news" on public.news_events for select using (tru
 alter table public.news_events add column if not exists source text not null default 'feed';   -- feed = the calendar, manual = added on the page
 alter table public.news_events add column if not exists actual text not null default '';
 alter table public.news_events add column if not exists note text not null default '';
--- Kaiser 18 Dec: where the actual figure came from: fxstreet / fxempire (filled by /api/news-sync), manual (the admin), import (a CSV file)
+-- 18 Dec: where the actual figure came from: fxstreet / fxempire (filled by /api/news-sync), manual (the admin), import (a CSV file)
 alter table public.news_events add column if not exists actual_source text not null default '';
 grant select, insert, update, delete on public.news_events to authenticated;
 drop policy if exists "Signed-in users can add news" on public.news_events;
@@ -204,7 +204,7 @@ grant select, insert, update on public.k_readings to service_role;
 drop policy if exists "Anyone can view k readings" on public.k_readings;
 create policy "Anyone can view k readings" on public.k_readings for select using (true);
 
--- ===== Demo accounts (Kaiser 16 Dec, point 0): ONE kill switch for all 7 MT5 demo accounts + the guard events the EAs send.
+-- ===== Demo accounts (16 Dec, point 0): ONE kill switch for all 7 MT5 demo accounts + the guard events the EAs send.
 -- Written only by /api/demo-control (service role). Run this block in the Supabase SQL Editor; safe to run again =====
 create table if not exists public.demo_control (
   id int primary key default 1 check (id = 1),   -- one row
@@ -270,7 +270,7 @@ delete from public.m1_candles m where m.source = 'csv-upload' and m.t < '2021-01
   and exists (select 1 from public.htf_candles h where h.symbol = m.symbol and h.t = m.t);
 
 -- ============================================================================================================================
--- tv_trade_changes (Kaiser 21 Dec, item 3): the change log of the frozen Golden rows. A Golden row (BGXI / GBRK / GRB / GRC) of a
+-- tv_trade_changes (21 Dec, item 3): the change log of the frozen Golden rows. A Golden row (BGXI / GBRK / GRB / GRC) of a
 -- trading day older than the last 3 trading days keeps every value it has; when a Pine resend of the history would change a value,
 -- the sync writes the change here instead (once per key / column / new value) and leaves the row as it was.
 -- ============================================================================================================================
@@ -291,7 +291,7 @@ grant usage, select on sequence public.tv_trade_changes_id_seq to service_role;
 drop policy if exists "Anyone can view the frozen row changes" on public.tv_trade_changes;
 create policy "Anyone can view the frozen row changes" on public.tv_trade_changes for select using (true);
 
--- Data series (Kaiser 21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT positions,
+-- Data series (21 Dec): ONE table for every series that is not a price candle (yields such as DFII10, COT positions,
 -- China gold reserves, ...): series_id, as_of (the date the number is about), available_from_utc (when the world could first
 -- see it), value, unit, source. One row = one number; missing days are not written. Written by /api/data-series (service role,
 -- the Data Series page upload), read by the page and the connector (data_series tool) with the publishable key.
@@ -317,7 +317,7 @@ create or replace view public.data_series_list with (security_invoker = true) as
   from public.data_series group by series_id;
 grant select on public.data_series_list to anon, authenticated, service_role;
 
--- Tick data (Kaiser 22 Dec): one row per minute (UTC) that sums up the ticks of that minute, for every symbol (XAUUSD_DUKA =
+-- Tick data (22 Dec): one row per minute (UTC) that sums up the ticks of that minute, for every symbol (XAUUSD_DUKA =
 -- gold from Dukascopy first), apart from the candle tables. open..close = bid; mid_* = (bid + ask) / 2 (the main price); ticks,
 -- up / down / unchanged = ticks with the mid higher / lower / the same as the tick before; spread = ask - bid; vol_sum = the tick
 -- file's Volume summed; max_gap_s = the longest pause between two ticks. Written by /api/tick-data (service role, the Tick Data

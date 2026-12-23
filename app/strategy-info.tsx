@@ -66,7 +66,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
     tab: "Golden Gate",
     href: "/gate-history",
     traded: "Traded by three demo EAs (alert ids _xi), one per exit profile - THE GOLDEN TARGETS: D1 Golden Strike EA (magic 9981), D2 Golden Split EA (9982), D3 Golden Run EA (9983). 1.00 lot at E1, the other levels 0.01 markers.",
-    summary: "Bounce Schedule with the EXTENDED schedule and Kaiser's turn gate: it flips the H1 trend early or skips a zone when the trend is turning.",
+    summary: "Bounce Schedule with the EXTENDED schedule and the team's turn gate: it flips the H1 trend early or skips a zone when the trend is turning.",
     rules: [
       "Pots as Bounce Schedule (P1 with ADX 26-40, P2 against ADX 21-25, P3 against ADX above 40, P4 with ADX 20-25 Asia), but with the trend the gate uses. EXTENDED schedule: P1, P2 and P3 in every session (pause 02:45-04:15 PKT, news pauses, first touch only).",
       "gap14 / gap50 = |H1 EMA 50 - EMA 200| / H1 ATR 14 / 50 (Wilder). Structure = M30 / H1 close through the last 3/3 swing. fast = M15 and H1 EMA 5/13 on the same side. Zone break = an M30-H4 zone touched at E1 and then hit at its SL in the last 8 hours.",
@@ -78,7 +78,7 @@ export const STRATEGIES: Record<StrategyKey, StrategyInfo> = {
       "Golden Split: at TP1 50% of everything filled (E1-E4) is closed and the SL of the rest moves to E1 + 10 pips; the other 50% at TP2 (M10 and higher too: TP2, never TP3 / TP4, no trailing) or at entry + 10 pips if price comes back first.",
       "Golden Run: at TP1 50% of everything filled (E1-E4) is closed and the SL of the rest moves to E1 + 10 pips; the other 50% has no TP: it closes at the first M5 candle that CLOSES on the wrong side of the M5 EMA50 (BUY below, SELL above; only after TP1, wicks don't count), at entry + 10 pips, or at the daily flat. Logged: what that half would have made at TP2.",
       "Golden Bounce (the Golden Run account, EA v1.20): every trade also logs the virtual Golden Strike and Golden Split results on the same fills and lots, zone depth d = |E1 - SL|, session, the largest move for and against from E1 up to the daily close, and a repeat flag (same side, E1 within $0.50 and 30 minutes of an earlier trade).",
-      "Section 2b (Kaiser 7 Dec): on M1-M6 Golden Bounce and Golden Reclaim trade the M5-close stop - 100 pips beyond the entry level (Bounce: E1), counted only when an M5 candle closes beyond it, with a 200-pip emergency stop always on the broker; half out at 70 pips, then the runner with its stop at the fill. M10-H1 and Golden Rebound keep the zone stop; Golden Break stays version 1. Every trade logs the 100-pip stop virtually (on an M5 close and on touch) and, on 2b trades, the zone-stop result.",
+      "Section 2b (7 Dec): on M1-M6 Golden Bounce and Golden Reclaim trade the M5-close stop - 100 pips beyond the entry level (Bounce: E1), counted only when an M5 candle closes beyond it, with a 200-pip emergency stop always on the broker; half out at 70 pips, then the runner with its stop at the fill. M10-H1 and Golden Rebound keep the zone stop; Golden Break stays version 1. Every trade logs the 100-pip stop virtually (on an M5 close and on touch) and, on 2b trades, the zone-stop result.",
       "Logged per demo trade (Excel sheet Golden Targets): exit profile, TP1 time / price, exit time / price / reason (TP1 / TP2 / RUNNER EMA / SL / ENTRY STOP / DAILY FLAT), P/L first and second half.",
     ],
   },

@@ -1,10 +1,10 @@
-// Kaiser 16 Dec "DEMO ACCOUNTS" point 5: the figures of the 7 MT5 demo accounts, from the EA's demo record (trade_entries.demo_info,
+// 16 Dec "DEMO ACCOUNTS" point 5: the figures of the 7 MT5 demo accounts, from the EA's demo record (trade_entries.demo_info,
 // sent by the Golden EAs: OB_TV_GoldenBounce_EA v1.43 / OB_TV_GoldenRR_EA v1.92) and the guard events (demo_guard_events).
 // demo_info = account|play|chart|tier|lots|signal unix|entry unix|entry price (average)|first fill|planned price|stop|exit unix|exit price|
 //             net USD (broker costs in)|spread at entry|login|lot used|open 1/0|Golden Map exit|switch tag|zone-size lot tag (EA v1.95)
 // Trading day = from 22:00 UTC (the accounts' daily stop day); week = Monday's trading day.
 
-// Kaiser DEMO V1 (16 Dec): risk cap 1,500 USD a trade on every account; daily / equity stops in USD (equity: below the highest closed balance)
+// DEMO V1 (16 Dec): risk cap 1,500 USD a trade on every account; daily / equity stops in USD (equity: below the highest closed balance)
 export const CAP_USD = 1500;
 export const ACCOUNTS: { n: number; name: string; balance: number; takes: string; lots: string; daily: number; equity: number }[] = [
   { n: 1, name: "Golden Bounce", balance: 50000, takes: "only the Bounce trades of the Golden Gate", lots: "base 0.2 x lot used (1 / 1.5 / 2)", daily: 3000, equity: 10000 },
@@ -22,7 +22,7 @@ export type DemoTrade = {
   key: string; acct: number; account: string; play: string; tf: string; side: string; zone: string; tier: string; lots: number;
   sig: number | null; entry: number | null; entryPx: number | null; fill1: number | null; planned: number | null; stop: number | null;
   exit: number | null; exitPx: number | null; net: number | null; spread: number | null; login: string; lotUsed: number | null; open: boolean; mapHow: string; swTag: string;
-  zl: { dist: number; lot: number; today: number; tag: string } | null;   // Kaiser 16 Dec addendum: stop distance, zone-size lot, the lot it would use today   // mapHow: the Golden Map exit the EA chose (EA v1.44 / v1.93)
+  zl: { dist: number; lot: number; today: number; tag: string } | null;   // 16 Dec addendum: stop distance, zone-size lot, the lot it would use today   // mapHow: the Golden Map exit the EA chose (EA v1.44 / v1.93)
 };
 export type EntryRow = { ea_key: string; side: string; demo_info: string | null };
 

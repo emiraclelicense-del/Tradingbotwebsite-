@@ -12,14 +12,14 @@ import { STORED_TFS, type Tf } from "../../m1-data/candles";
 // every minute (the candle that just closed) and, when the alert starts, the older candles of the chart (one hour per minute).
 // TradingView webhooks cannot send headers, so the token is in the body: it must equal the Vercel env M1_FEED_TOKEN
 // (or EA_LOG_TOKEN when M1_FEED_TOKEN is not set). Rows are upserted by (symbol, t), so a candle sent twice is stored once.
-// Back-fill (15 Dec 2026): "source" = "oanda-export" (TradingView OANDA chart exports) or "kaiser-file" (Kaiser's 1-minute file)
+// Back-fill (15 Dec 2026): "source" = "oanda-export" (TradingView OANDA chart exports) or "kaiser-file" (the team's 1-minute file)
 // marks older candles loaded by hand; those never overwrite a candle already stored (the live feed stays as it came).
 // "dukascopy" = Dukascopy 1-minute history (backfill_duka.py), "csv-upload" = a CSV file uploaded on the M1 Data page.
 // "yahoo" = Yahoo Finance 1-minute history (backfill_yahoo.py, 16 Dec: the cash VIX, same prices as TradingView's VIX).
 // "vix-rebuilt" = cash VIX minutes rebuilt where no real 1-minute history is free (1 Sep - about 17 Nov): the minute moves of
 // the Dukascopy VIX CFD (VIXCFD), set to the level of the real cash VIX 5-minute (from 19 Oct) or 1-hour bars (backfill_yahoo.py).
 // 21 Dec: "tf" = the timeframe of an uploaded file (M1 default; M5, M15, M30, H1, H4 or D1 go to htf_candles, never m1_candles).
-// News (Kaiser 18 Dec): each live gold candle also starts, after the answer is sent, the minute check of the News actuals
+// News (18 Dec): each live gold candle also starts, after the answer is sent, the minute check of the News actuals
 // (the releases of the last 30 minutes still empty; nothing is read when there are none). It never changes the answer.
 
 export const runtime = "nodejs";
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
   // M1 Data page: take back a wrong CSV upload ({"delete":"csv-upload"}): only candles of that source are removed, never the feed
   // or delete a time range of every source ({"delete":{"from":ISO,"to":ISO,"source"?:name}}; from inclusive, to exclusive): the way to
   // replace wrong candles, since an upload keeps the minutes already stored
-  // Kaiser 23 Dec: from / to may be left out (no from = from the first candle, no to = to the last one); {"count":{...}} with the
+  // 23 Dec: from / to may be left out (no from = from the first candle, no to = to the last one); {"count":{...}} with the
   // same fields only counts the candles (the page shows the number and asks before it deletes)
   const sel = (body.delete && typeof body.delete === "object" ? body.delete : body.count && typeof body.count === "object" ? body.count : null) as Record<string, unknown> | null;
   if (sel) {
@@ -141,14 +141,14 @@ export async function POST(request: Request) {
   if (rows.length > 500) return Response.json({ error: "too many candles in one call" }, { status: 400 });
 
   const db = createClient(url, key, { auth: { persistSession: false } });
-  // the live feed refreshes a candle; a back-fill script only adds the minutes not stored yet; Kaiser 23 Dec: a CSV file uploaded on
+  // the live feed refreshes a candle; a back-fill script only adds the minutes not stored yet; 23 Dec: a CSV file uploaded on
   // the M1 Data page replaces the candle of the same symbol, timeframe and open time (never a second one)
   const keep = source !== "tv" && source !== "csv-upload";
   const { error } = htf
     ? await db.from("htf_candles").upsert(rows, { onConflict: "symbol,tf,t", ignoreDuplicates: keep })
     : await db.from("m1_candles").upsert(rows, { onConflict: "symbol,t", ignoreDuplicates: keep });
   if (error) {
-    // 22 Dec (Kaiser: 305 minutes lost 21-22 Dec while the database hung): a live candle the database refuses is kept in a file
+    // 22 Dec (305 minutes lost 21-22 Dec while the database hung): a live candle the database refuses is kept in a file
     // on the server and stored by a later call, so a database outage no longer loses minutes
     if (!htf && source === "tv" && await spoolAdd(symbol, rows)) return Response.json({ ok: true, stored: 0, spooled: rows.length });
     return Response.json({ error: error.message }, { status: 500 });
@@ -161,7 +161,7 @@ export async function POST(request: Request) {
   return Response.json({ ok: true, stored: rows.length });
 }
 
-// Kaiser 23 Dec: Export CSV of a selection (symbol, timeframe M1 or a stored one, from .. up to, not including, to; UTC; both may be
+// 23 Dec: Export CSV of a selection (symbol, timeframe M1 or a stored one, from .. up to, not including, to; UTC; both may be
 // left out), read 1000 at a time in time order: time_utc, open, high, low, close, volume, source (the columns the upload reads)
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;

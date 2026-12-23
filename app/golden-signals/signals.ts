@@ -1,4 +1,4 @@
-// Golden Signals (Kaiser's developer note v9 of 12 Dec 2026): a record beside the Golden Gate demo script - nothing in the
+// Golden Signals (the team's developer note v9 of 12 Dec 2026): a record beside the Golden Gate demo script - nothing in the
 // script's own trading changes. Built from the same rows as the Golden Gate Updated page (app/golden-demos/engine.ts).
 //
 // - Only Bounce (moving-day Bounces included) and Rebound trades the script really took with every rule and the five switches
@@ -11,7 +11,7 @@
 // - Confirmed (each list on its own): a signal with a double (Top: on M20+ with a double) while no signal with the same label
 //   is still open (open = entry minute until the exit minute; closed in the same minute or earlier no longer blocks).
 // - Wide tier lot: Top 2, Core 1, Wide only 0.5 (settings).
-// Kaiser 15 Dec (time sections, PKT = UTC + 5): Early 00:00-03:59 UTC (05:00-08:59 PKT, the team), Community 04:00-12:59 UTC
+// 15 Dec (time sections, PKT = UTC + 5): Early 00:00-03:59 UTC (05:00-08:59 PKT, the team), Community 04:00-12:59 UTC
 // (09:00-17:59 PKT), Night 19:00-21:59 UTC (00:00-02:59 PKT, data only). Early + Community = the signal hours above, unchanged.
 // The Night is built on its own (its own blocks, doubles and confirmed labels inside 19:00-21:59 UTC) and also takes the trades
 // the bot's late-hours pause left out (from 21:00 UTC = 02:00 PKT) with their paper result (own exit, 1 lot), marked "bot paused".
@@ -32,10 +32,10 @@ export type Trade = {
   exitIso: string; exitMin: number;   // Infinity while open
   exitGuess: boolean;                 // closed but the script sent no exit time: the daily close (16:45 New York) is used, the latest it can be
   entry: string; pl: number | null;  // one lot, before cost (Run: the play's own exit)
-  mapPl: number | null; mapHow: string;   // Kaiser 16 Dec: the Golden Map exit of the same trade (one lot, before cost) and which exit it is
+  mapPl: number | null; mapHow: string;   // 16 Dec: the Golden Map exit of the same trade (one lot, before cost) and which exit it is
   block: number; hours: boolean;     // in the signal hours
   section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
-  m15x: boolean;                     // Kaiser 23 Dec Signals M15 filter: the last closed M15 candle at the entry minute closed against the trade's side of its EMA 50
+  m15x: boolean;                     // 23 Dec Signals M15 filter: the last closed M15 candle at the entry minute closed against the trade's side of its EMA 50
 };
 export type Signal = Trade & {
   net: number | null;                // one lot after cost
@@ -46,7 +46,7 @@ export type Signal = Trade & {
 };
 
 const cutMin = (iso: string) => Math.floor(Date.parse(iso) / 60000);
-// Kaiser 23 Dec "Signals M15 filter": the last M15 candle closed at or before the entry minute (quarter hours, built from the same
+// 23 Dec "Signals M15 filter": the last M15 candle closed at or before the entry minute (quarter hours, built from the same
 // 1-minute prices as the page) against its EMA 50: a buy below it, a sell above it; a close exactly on the EMA 50 does not count
 const m15Against = (r: Row) => { const c = r.f4?.tide?.m15c ?? null; return r.side.toLowerCase() === "sell" ? c === "+" : c === "-"; };
 // wide = on for the Wide-tier signals (not Top, not Core); rny / bm5 = the Reclaim New York and Break M5 tests (paper while off)
@@ -121,7 +121,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
 export const listOf = (signals: Signal[], name: ListName) => signals.filter((s) =>
   name === "Top" ? s.top : name === "Core" ? s.core : name === "Wide" ? s.wide : name === "Confirmed Top" ? s.confirmed.Top : name === "Confirmed Core" ? s.confirmed.Core : s.confirmed.Wide);
 
-// Kaiser 15 Dec: the trading day (to 17:00 New York = 22:00 UTC in winter, 21:00 UTC in summer; named by the date it ends on),
+// 15 Dec: the trading day (to 17:00 New York = 22:00 UTC in winter, 21:00 UTC in summer; named by the date it ends on),
 // a week from Sunday 17:00 New York (named by its Monday)
 export const dayOf = (min: number) => tradingDayOf(min * 60000);
 export const weekOf = (min: number) => tradingWeekOf(tradingDayOf(min * 60000));
@@ -163,12 +163,12 @@ export function figures(xs: { min: number; play: string }[], val: (i: number) =>
     perWeek: period.weeks ? n / period.weeks : 0, perDay: period.tradingDays ? n / period.tradingDays : 0, byPlay };
 }
 
-// Kaiser 15 Dec: three TAGGED TESTS of the Reclaim and the Break, apart from the signals (not in the Community view). Trades the
+// 15 Dec: three TAGGED TESTS of the Reclaim and the Break, apart from the signals (not in the Community view). Trades the
 // script takes with every current rule on (rl.inR: news rule, New York first-hour and late-hours pauses included). Blocks over the
 // whole day from the test's own charts (same play and side, 5 minutes or less after the block's last trade); the test lists the
 // block's first trade (same minute: the higher chart first) when it falls inside the test's hours (PKT = UTC + 5). Entry, stop and
 // exit: the play's own. Results at 1 lot and at the test lot 0.5, after $17 a lot.
-// Kaiser 22 Dec item 15: "Reclaim M5-M6" is now its own list beside Top (demo only, not in the Community view): Reclaim M5 / M6
+// 22 Dec item 15: "Reclaim M5-M6" is now its own list beside Top (demo only, not in the Community view): Reclaim M5 / M6
 // entered 00:00-12:59 UTC (05:00-17:59 PKT), one per side per 15 minutes (M5 and M6 in the same minute: M5), the Golden Map exit,
 // lot = the Core tier lot on Golden Signals (0.2 on Golden Harvest), tagged "with the tide and quiet" at tide 3-4 with H1 ADX
 // under 20. Item 17: paper lists (data only, not traded, not on Harvest): R1 / R1-18 (Reclaim M1-M6, tide 3-4, H1 ADX under 20 /

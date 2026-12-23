@@ -14,7 +14,7 @@ export const recalcNote = (src: string, gap?: number) => `Recalculated on 1-minu
 export const recalcSource = (src: string, gap?: number) => `recalculated, ${src === "O" ? "OANDA 1-min" : src === "G" ? "other feed 1-min" : "OANDA + other feed 1-min"}${gap != null ? `, touch = closest minute (${gap}p)` : ""}`;
 
 const num = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : null);
-// charts M1..M6 (Kaiser 2b: the Golden Bounce virtual results use the 100-pip M5-close stop there)
+// charts M1..M6 (2b: the Golden Bounce virtual results use the 100-pip M5-close stop there)
 export const low6 = (tf: string) => /^[1-6]$/.test(tf);
 // Data check 7 Dec: M5 charts had NO 1-minute candles from TradingView before the week of 16 Nov
 export const NO_1MIN_BEFORE: Record<string, number> = { "5": Date.parse("2026-11-15T23:00:00Z") };
@@ -30,7 +30,7 @@ export function bounceRecalc(key: string, tf: string, touchIso: string, virtualI
   return no1min(tf, touchIso, vres) || vres === "" || (vres === "CLOSED 02:45" && strike === 0) || bounceOld(tf, touchIso, vres, strike) ? rc : null;
 }
 
-// Kaiser 9 Dec: a M1-M6 row with a script result of its own but no Golden Guard (older script version, not re-sent): the
+// 9 Dec: a M1-M6 row with a script result of its own but no Golden Guard (older script version, not re-sent): the
 // recalculated Guard (and the run's exit time if missing) is added; the script's own Run / Strike / Split stay.
 export function bounceGuard(key: string, tf: string, virtualInfo: string | null): { v: string; src: string; gap?: number } | null {
   if (!low6(tf)) return null;

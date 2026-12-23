@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section J "Risk" (Kaiser 18 Dec design): the risk tiles, the live demo account against the script, the change-watch
+// Golden Dashboard, section J "Risk" (18 Dec design): the risk tiles, the live demo account against the script, the change-watch
 // flags with the daily trend watch, data health, the drawdowns, the longest losing runs and the 10 worst days and weeks with what lost.
 // The same numbers in the connector (golden_dashboard section "risk").
 import { useMemo } from "react";

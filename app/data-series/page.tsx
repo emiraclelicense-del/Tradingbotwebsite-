@@ -6,7 +6,7 @@ import { supabase } from "../supabase";
 import "./data-series.css";
 import { convert, detect, KINDS, otherDefaults, parseCSV, RULES, toCSV, type Kind, type OtherOpts, type Rule, type SeriesRow } from "./convert";
 
-// Data Series (Kaiser 21 Dec): every series that is not a price candle (yields, COT, reserves, ...) in ONE table with 6 columns:
+// Data Series (21 Dec): every series that is not a price candle (yields, COT, reserves, ...) in ONE table with 6 columns:
 // series_id, as_of, available_from_utc, value, unit, source. Upload a file of any source: it is converted here in the browser
 // (its own converter per source, or "Other" with the columns picked by hand), checked, shown, then stored (/api/data-series).
 // The stored series are listed below; the connector reads the same table (data_series tool).
@@ -23,7 +23,7 @@ export default function DataSeriesPage() {
   const [token, setToken] = useState(""), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   const [list, setList] = useState<Listed[]>([]), [listErr, setListErr] = useState(""), [tick, setTick] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set()), [listMsg, setListMsg] = useState("");
-  // Kaiser 23 Dec: the delete may take a part of a series (as_of from / to, both included; empty = from the first / to the last row)
+  // 23 Dec: the delete may take a part of a series (as_of from / to, both included; empty = from the first / to the last row)
   const [delFrom, setDelFrom] = useState(""), [delTo, setDelTo] = useState(""), [prefix, setPrefix] = useState("");
   const [selN, setSelN] = useState<number | null>(null);   // the rows of the selected series in those as_of days (public read, no key)
   const selKey = [...sel].sort().join(",");

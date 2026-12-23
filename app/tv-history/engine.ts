@@ -1,7 +1,7 @@
 // Touch & Go / Bounce / Golden Gate history: the data and the numbers of the page, shared by the page and the website connector (/api/mcp)
 import { bounceRecalc, bounceGuard, olderVersion } from "../golden-demos/recalc-data";
 export type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
-// the reopen swap test (Kaiser 8 Dec) starts with the 9 Dec window: an older "REOPEN SKIP" tag came from a recalculation, not the test
+// the reopen swap test (8 Dec) starts with the 9 Dec window: an older "REOPEN SKIP" tag came from a recalculation, not the test
 export const RS_FROM = "2026-12-08T23:00";
 export type TvTrade = { guardSrc?: string; oldVer?: boolean; key: string; symbol: string; tf: string; side: "buy" | "sell"; closedAt: string; result: Result; bestRun: number | null; runs: string; limits: string[]; stopLoss: string; takeProfit: string; tpHit: number | null; filled: number | null; maxMove: number | null; maxAgainst: number | null; trend: string | null; market: string | null; adx: number | null; afterSl: number | null; afterSlResult: string | null; openedAt: string | null; pot: string | null; exitPrice: number | null; reason: string | null; er20: number | null; rangeRatio: number | null; gateInfo: string | null; virtualInfo: string | null; recalc?: string; recalcGap?: number };
 
@@ -12,7 +12,7 @@ export const RESULT_TONE: Record<Result, string> = { target: "gain", be: "open",
 // 0 base, 1 gap14, 2 gap50, 3 struct M30, 4 struct H1, 5 M30 EMA9/21, 6 fast M15, 7 fast H1, 8 fast, 9 zone-SL dir, 10 its age (min),
 // 11 its zone, 12-19 gate flags, 20-25 trend used by G1..GGv2.2, 26 session unlock, 27 would trade (14 x Y/N),
 // 28 zone break, 29 rule fired, 30 trend used, 31 pot, 32 decision, 33 combo, 34+ reason (may contain commas)
-// Golden_Bounce v1.37 adds "~H4 trend~Rule 3 count~Rule 1 hit" after the reason (Kaiser 9 Dec), v1.38 "~Rule 4 would take~day's open"
+// Golden_Bounce v1.37 adds "~H4 trend~Rule 3 count~Rule 1 hit" after the reason (9 Dec), v1.38 "~Rule 4 would take~day's open"
 export const gateOf = (gi: string | null) => {
   if (!gi) return null;
   const [g0, ...ex] = gi.split("~"), f = g0.split(","), n = (i: number) => (f[i] === undefined || f[i] === "" ? "" : Number.isFinite(Number(f[i])) ? Number(f[i]) : f[i]);
@@ -54,7 +54,7 @@ export const LOT_PLAN: Record<string, number[]> = {
 };
 // every chart uses one of the 3 plans: below M15 (M5, M10, M12) -> M10 lots, M15 -> M15 lots, M20 and above (M30, H1) -> M20 lots
 export const planOf = (tf: string) => (LOT_PLAN[tf] ? tf : tfMinutes(tf) < 15 ? "10" : "20");
-// Gate v2.2 (keys "BG..."): 100% of the lot at E1 on every chart, the other levels 0.01 markers (Kaiser, 4 Dec)
+// Gate v2.2 (keys "BG..."): 100% of the lot at E1 on every chart, the other levels 0.01 markers (4 Dec)
 // Golden Gate demo accounts: 1.00 lot at E1, the other levels 0.01 markers
 export const GATE_LOTS = [1, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01];
 export const lotsOf = (t: { tf: string; key: string }) => (t.key.startsWith("BG") ? GATE_LOTS : LOT_PLAN[planOf(t.tf)]);

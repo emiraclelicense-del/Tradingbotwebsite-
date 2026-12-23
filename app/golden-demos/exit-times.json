@@ -504,7 +504,7 @@
 "GRC|XAUUSD|6|1793270520000": 1793281380,
 "GRC|XAUUSD|6|1793278440000": 1793296500
 },
-"tp1_note": "Kaiser 16 Dec exit point: TP1 time (first target reached) recalculated on 1-minute candles for rows that reached TP1 without the script's own TP1 time (recalculated rows and rows sent before the scripts carried it); the scripts' rule: the entry minute counts only on its close, later minutes on high / low. Checked on the rows with the script's own TP1 time: the same minute on 3,911 of 3,922.",
+"tp1_note": "16 Dec exit point: TP1 time (first target reached) recalculated on 1-minute candles for rows that reached TP1 without the script's own TP1 time (recalculated rows and rows sent before the scripts carried it); the scripts' rule: the entry minute counts only on its close, later minutes on high / low. Checked on the rows with the script's own TP1 time: the same minute on 3,911 of 3,922.",
 "tp1": {
 "bounce": {
 "BGXI|XAUUSD|10|1792761600000": 1793026320,
@@ -3285,7 +3285,7 @@
 "GBRK|XAUUSD|60|1796799600000": 1796844900
 }
 },
-"run_note": "Kaiser 16 Dec exit point: the Golden Bounce runner's own exit (Run) recalculated on 1-minute candles where it closed on an M5 close beyond the EMA50 apart from the Split's second half (the script's exit time is when all parts closed); only where that M5 close gives the runner's result. Checked on the M1-M6 rows where the Guard's exit time is the runner's: the same minute on 618 of 619.",
+"run_note": "16 Dec exit point: the Golden Bounce runner's own exit (Run) recalculated on 1-minute candles where it closed on an M5 close beyond the EMA50 apart from the Split's second half (the script's exit time is when all parts closed); only where that M5 close gives the runner's result. Checked on the M1-M6 rows where the Guard's exit time is the runner's: the same minute on 618 of 619.",
 "run": {
 "bounce": {
 "BGXI|XAUUSD|10|1793143800000": 1793148300,

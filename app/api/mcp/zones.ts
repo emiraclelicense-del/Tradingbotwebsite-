@@ -1,4 +1,4 @@
-// Kaiser 17 Dec, item 1 "Missed zones": every zone the Golden scripts saw (zone_log, sent by the TradingView "Golden Zones Log"
+// 17 Dec, item 1 "Missed zones": every zone the Golden scripts saw (zone_log, sent by the TradingView "Golden Zones Log"
 // script), joined with the Golden rows of the four plays: TRADED / SKIPPED / MISSED / NEVER REACHED / ACTIVE, the entry and stop
 // the play would use, the closest approach to that entry and the best move in the 4 hours after (1-minute candles of the site).
 import { minutePx, type FourData } from "../../golden-demos/four";

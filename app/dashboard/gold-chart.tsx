@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section A: the price of gold today with our trades (Kaiser 18 Dec design). Timeframes M1 .. H4; the EMA 50 of
+// Golden Dashboard, section A: the price of gold today with our trades (18 Dec design). Timeframes M1 .. H4; the EMA 50 of
 // the 5-minute chart on every timeframe (the line the runner follows); colour = the play, shape = the state (triangle = open,
 // pointing down for a sell / up for a buy; dot = closed, white ring won, red ring lost); trades of the same candle at about the
 // same price bundled into one marker with a number; the dot hour by hour in a strip under the candles; tap a trade for its entry,
@@ -9,7 +9,7 @@ import { PKT } from "../golden-demos/engine";
 import { PLAY_COL, SHORT } from "./model";
 import { useWidth } from "./ui";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
-// the chart marks (Kaiser 21 Dec, Today design): an entry in the side colour (buy blue ▲, sell orange ▼), never green or red;
+// the chart marks (21 Dec, Today design): an entry in the side colour (buy blue ▲, sell orange ▼), never green or red;
 // a closed trade ● at its exit in the result colour (profit green, stopped out red, zero grey) with a white ring; the half closed
 // at the first target a half-filled green circle; the open trades' entry, stop and first target lines dashed
 const MARK_BUY = "var(--gd-buy)", MARK_SELL = "var(--gd-sell)", X_POS = "var(--gd-pos)", X_NEG = "var(--gd-neg)", X_ZERO = "#8A9692";
@@ -54,7 +54,7 @@ export default function GoldChart({ candles, marks, dots, px, startMs }: { candl
   const [hov, setHov] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   const [cur, setCur] = useState<number | null>(null);
   const drag = useRef<{ x: number; off: number; moved: boolean } | null>(null);
-  // Kaiser 21 Dec (item 8): two-finger zoom (candles in view), the price axis stretched by dragging it, full screen
+  // 21 Dec (item 8): two-finger zoom (candles in view), the price axis stretched by dragging it, full screen
   const [zoomN, setZoomN] = useState<number | null>(null);   // candles in view (null = as drawn for the width)
   const [ys, setYs] = useState(1);                            // price range x ys (under 1 = stretched, over 1 = squeezed)
   const [fs, setFs] = useState(false);

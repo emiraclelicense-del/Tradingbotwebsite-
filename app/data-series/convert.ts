@@ -1,4 +1,4 @@
-// Data series (Kaiser 21 Dec): every series that is not a price candle (yields, COT, reserves, ...) goes into ONE table with the
+// Data series (21 Dec): every series that is not a price candle (yields, COT, reserves, ...) goes into ONE table with the
 // same 6 columns: series_id, as_of, available_from_utc, value, unit, source. One row = one number. as_of = the date the number is
 // about; available_from_utc = when the world could first see it (so the back-tests never see the future). Missing days are not
 // written. Each source has its own small converter below; the table and the connector are the same for all.
@@ -60,7 +60,7 @@ const cotRelease = (d: string): string | null => {
   if (d < addDays(COT_RELEASES[0], -7) || d >= COT_RELEASES[COT_RELEASES.length - 1]) return null;
   return COT_RELEASES.find((x) => x > d) ?? null;
 };
-// Kaiser 23 Dec (new CFTC rule): from 16 Dec 2026 the COT is out twice a week at 15:30 New York: the Monday report on the Wednesday,
+// 23 Dec (new CFTC rule): from 16 Dec 2026 the COT is out twice a week at 15:30 New York: the Monday report on the Wednesday,
 // the Wednesday report on the Friday. After the listed schedule days: a Monday / Wednesday as_of is out 2 days later; any other day
 // on the next Wednesday or Friday at least 2 days after it.
 export const COT_TWICE_FROM = "2026-12-14";
@@ -122,7 +122,7 @@ function cotName(c: string): { id: string; unit: string } | null {
 }
 function cot(t: string[][]): Converted {
   const [head, ...body0] = t, di = dateCol(head), mi = head.findIndex((x) => /market_and_exchange|market_name|^market$|contract_market_name|commodity_name/i.test(x));
-  // Kaiser 23 Dec: a publish-time column in the file (e.g. available_from_utc) wins over the release rule, row by row
+  // 23 Dec: a publish-time column in the file (e.g. available_from_utc) wins over the release rule, row by row
   const pi = pubColOf(head, di); let fromCol = 0;
   const body = mi >= 0 ? body0.filter((r) => /gold/i.test(r[mi] ?? "") && !/micro|mini|e-mini|options/i.test(r[mi] ?? "")) : body0;
   // each series from one column only (the first one that maps to it); the rest are listed
@@ -182,7 +182,7 @@ function six(t: string[][]): Converted {
 
 // other: any columns. The page picks the date column, the rule for available_from_utc (or a column with the published time),
 // and for each number column whether it is kept and its series_id, unit and source.
-// Kaiser 23 Dec: a column of the file with the publish time of each row (one date and time per row, UTC unless it has its own zone)
+// 23 Dec: a column of the file with the publish time of each row (one date and time per row, UTC unless it has its own zone)
 export const pubColOf = (head: string[], di: number) => head.findIndex((x, j) => j !== di && /publish|release|announce|available|avail_from|out_at/i.test(x));
 export const pubTime = (raw: string | undefined): string | null => { const x = (raw ?? "").trim(); if (!x) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return `${x}T00:00Z`; const t = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(x) ? x.replace(" ", "T") : `${x.replace(" ", "T")}Z`); if (Number.isFinite(t)) return iso(t); const y = ymd(x); return y ? `${y}T00:00Z` : null; };

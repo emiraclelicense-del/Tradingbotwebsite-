@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section G "Exits" (Kaiser 18 Dec design): the Golden Map's choices by play and their result, every exit compared,
+// Golden Dashboard, section G "Exits" (18 Dec design): the Golden Map's choices by play and their result, every exit compared,
 // the first target and the moves while open. The same numbers in the connector (golden_dashboard section "exits").
 import { useMemo } from "react";
 import { exitsData, type Agg } from "./data-exits";

@@ -17,14 +17,14 @@ export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, liv
     out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd, d0, map: f.exit === "map" }; }
   return out;
 }
-// one open trade split in two (Kaiser 21 Dec, Live strip): the part already closed (at the first target: Golden Map exit Run /
+// one open trade split in two (21 Dec, Live strip): the part already closed (at the first target: Golden Map exit Run /
 // Split half, Guard 30 %) after its own share of the $17 cost, and the part still running after the cost of its own lot only
 // (c = the cost a lot in the figures: $17, or 0 when the cost is off); part + open = the trade now, as before
 export function rowParts(b: OpenBook["rows"][number], adj: number) {
   const c = COST - adj, gone = b.lot - b.openLot;
   return { part: b.banked - c * gone, open: b.pl == null ? null : b.pl + adj * b.lot + c * gone };
 }
-// the tile values of one product today (Kaiser 21 Dec, Live strip): every part that closes moves into Closed today the moment it
+// the tile values of one product today (21 Dec, Live strip): every part that closes moves into Closed today the moment it
 // closes, after its own share of the cost; Open now = only the part still running; the stops / the first targets = that part too
 // (a part closed before the start of the trading day is in no figure of today)
 export function todayTiles(D: Day) {
@@ -37,7 +37,7 @@ export function todayTiles(D: Day) {
     stops: bk.riskMin.t + back + shift, rowStops: bk.risk.t + back + shift, tgt: bk.tgt.t + back + shift };
 }
 
-// today minute by minute (Kaiser 21 Dec): open = the part still running at the 1-minute close, after the cost of its own lots (a trade
+// today minute by minute (21 Dec): open = the part still running at the 1-minute close, after the cost of its own lots (a trade
 // leaves at its exit minute, Golden Map exit: as in Closed today; a part closed at the first target leaves at that minute); whole =
 // closed today (the trades closed in full by that minute and the parts closed by then) + open, so the day's peak and low show
 export type DayPt = { t: number; open: number; whole: number; buy: number; sell: number; buyN: number; sellN: number };
@@ -57,7 +57,7 @@ export function dayLine(D: Day): DayPt[] {
   });
 }
 
-// Today's results (Kaiser 21 Dec, Today page): the trades ENTERED today (taken with the rules): closed and open, won / lost / win
+// Today's results (21 Dec, Today page): the trades ENTERED today (taken with the rules): closed and open, won / lost / win
 // rate / biggest loss of the closed ones; the day's low and high of the whole-day line (with the minutes below zero); by play
 // (trades entered, result of the closed ones); the rows of today NOT taken (skipped) at 1 lot after cost: would have won /
 // would have lost (Golden Map exit, or the exit chosen), still running on paper, the skips saved and the most-used skip reasons
@@ -129,7 +129,7 @@ function leadsOf(ts: CT[]) {
   const grp = (key: (t: CT) => string) => { const m = new Map<string, CT[]>(); for (const t of ts) { const k = key(t); const a = m.get(k); if (a) a.push(t); else m.set(k, [t]); }
     return [...m.entries()].filter(([, x]) => x.length >= FEW).map(([k, x]) => ({ k, n: x.length, days: new Set(x.map((t) => t.day)).size, total: sum(x), per: sum(x) / x.length })); };
   const pairs = grp((t) => `${SHORT[t.play]} ${tfName(t.tf)}`).sort((a, b) => b.total - a.total);
-  // Kaiser 22 Dec evening, item 10: a condition counts only when it was seen on 10 trading days or more (and the card says on how many days)
+  // 22 Dec evening, item 10: a condition counts only when it was seen on 10 trading days or more (and the card says on how many days)
   const dots = grp((t) => t.r.h1s?.dot || "").filter((x) => DOTS.includes(x.k) && x.days >= DOT_DAYS).sort((a, b) => b.per - a.per);
   const parts = grp((t) => partOf(t.t0)).sort((a, b) => b.per - a.per);
   const hours = grp((t) => hmP(t.t0).slice(0, 2)).sort((a, b) => b.total - a.total);
@@ -144,7 +144,7 @@ function leadsOf(ts: CT[]) {
   return out;
 }
 
-// ---- section C: timeframes (Kaiser 18 Dec design) ----
+// ---- section C: timeframes (18 Dec design) ----
 // every chart M1 ... H4 for each play (trades by the trading day of their entry, as Results), the play x chart heat map and the
 // plain rankings of the play + chart pairs (by total: every pair with trades; by per trade: 30 trades or more, Part 0.5)
 export type TfCell = { play: number; tf: string; ts: CT[]; n: number; total: number; perTrade: number; winRate: number; pf: number | null; lots: number; days: number; perLot: number; perDay: number };
@@ -153,7 +153,7 @@ export function timeframesData(p: Prod, f: Filters, from: number, to: number) {
   const cell = (play: number, tf: string, xs: CT[]): TfCell => {
     const n = xs.length, total = xs.reduce((a, t) => a + t.v, 0), won = xs.filter((t) => t.won), lost = xs.filter((t) => !t.won);
     const w$ = won.reduce((a, t) => a + t.v, 0), l$ = -lost.reduce((a, t) => a + t.v, 0);
-    // Kaiser 22 Dec evening, item 9: profit a lot (total / the lots traded) and profit a day (total / the trading days with a trade)
+    // 22 Dec evening, item 9: profit a lot (total / the lots traded) and profit a day (total / the trading days with a trade)
     const lots = xs.reduce((a, t) => a + t.lot, 0), days = new Set(xs.map((t) => t.day)).size;
     return { play, tf, ts: xs, n, total, perTrade: n ? total / n : 0, winRate: n ? won.length / n : 0, pf: l$ > 0 ? w$ / l$ : n && w$ > 0 ? null : 0, lots, days, perLot: lots ? total / lots : 0, perDay: days ? total / days : 0 };
   };

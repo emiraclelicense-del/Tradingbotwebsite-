@@ -10,7 +10,7 @@ import type { DayMode, LiveTrade, Result, Session, TvTrade } from "./engine";
 
 export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "flux" | "bounce" | "bsched" | "bgate" }) {
   // bsched = the Bounce Back Schedule script (keys "BSCHED|...": Bounce Back + session schedule / news pauses / P4)
-  // bgate = the Bounce Gate script (Kaiser's Golden Gate v2.2, EXTENDED schedule: keys "BGXI|..."), same layout as Bounce Schedule + the gate log
+  // bgate = the Bounce Gate script (the team's Golden Gate v2.2, EXTENDED schedule: keys "BGXI|..."), same layout as Bounce Schedule + the gate log
   const gate = source === "bgate";
   const flux = source === "flux", sched = source === "bsched" || gate, bounce = source === "bounce" || sched, noLive = flux, lux = source === "lux";
   // MT5 EA trades shown next to each TradingView trade: Touch & Go = the live accounts, Bounce Back / Schedule = their demo EA
@@ -146,7 +146,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
   const pageRows = shown.slice(Math.min(page, pages - 1) * PAGE, Math.min(page, pages - 1) * PAGE + PAGE);
   const { count, wins, winMoves, moneyOf, totalPl, liveOf, liveShown, liveTotal, avgRun } = useMemo(() => tvStats(shown, live), [shown, live]);
 
-  // Kaiser's gate log columns (Excel, Gate tab)
+  // the team's gate log columns (Excel, Gate tab)
   const GATE_COLS: [string, number][] = [["candle time UTC", 19], ["touch time UTC", 19], ["e (H1 trend)", 7], ["gap14", 7], ["gap50", 7], ["struct M30", 7], ["struct H1", 7], ["fast M15", 7], ["fast H1", 7], ["fast", 6], ["M30 EMA9/21", 8], ["zone break", 7], ["rule fired", 12], ["trend used", 8], ["gate pot", 7], ["decision", 8], ["gate reason", 50], ["virtual result", 15], ["virtual P/L Golden Strike (USD)", 14], ["virtual P/L Golden Split (USD)", 14], ["virtual P/L Golden Run (USD)", 14], ["virtual P/L Golden Guard (USD, M1-M6)", 14], ["Golden Guard exit time UTC", 19], ["virtual result source", 34],
     ["exit time UTC (virtual, last part closed)", 19], ["H4 trend at entry", 8], ["H1 against H4 (closed H1 candles in a row)", 11], ["Rule 1 skip (Monday start, H4 against)", 11], ["Rule 3 would skip", 10], ["Rule 4 would take (RANGING skips)", 11], ["Day's open (Rule 4)", 10]];
   // candle time | touch time (real first touch of E1 / E1 fill) | gate log | virtual result at 1 lot (Strike / Split / Run)
@@ -157,12 +157,12 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
     const candle = /^\d{9,11}$/.test(v[0] ?? "") ? iso(Number(v[0]) * 1000) : tfMs > 0 && tfMs <= 3600000 ? iso(Math.floor(touchMs / tfMs) * tfMs) : "";
     const vn = (x?: string) => (x != null && x !== "" && Number.isFinite(Number(x)) ? Number(x) : "");
     const virt = [v[1] ?? "", vn(v[2]), vn(v[3]), vn(v[4]), vn(v[6]), /^\d{9,11}$/.test(v[7] ?? "") ? iso(Number(v[7]) * 1000) : "", v[1] ? bounceSource(t) : ""];
-    // Kaiser 9 Dec: exit time, H4 trend at entry, Rule 1 / Rule 3 (rows from Golden_Bounce v1.37 on)
+    // 9 Dec: exit time, H4 trend at entry, Rule 1 / Rule 3 (rows from Golden_Bounce v1.37 on)
     const sd = t.side === "buy" ? 1 : -1, h4 = g && g.h4 !== "" ? Number(g.h4) : null, r3 = g && g.r3 !== "" ? Number(g.r3) : null;
     const rules = [/^\d{9,11}$/.test(v[5] ?? "") ? iso(Number(v[5]) * 1000) : "", h4 === 1 ? "up" : h4 === -1 ? "down" : "", r3 ?? "",
       (t.reason ?? "").includes("MONDAY START") || g?.r1 === "1" ? "yes" : g?.r1 === "0" ? "no" : "",
       h4 == null || r3 == null || !g ? "" : g.trendUsed === sd && h4 === -sd && r3 >= 48 ? "yes" : "no",
-      // Kaiser 9 Dec Rule 4: only zones skipped as RANGING (H1 ADX below 20) get yes / no; "taken" = traded by Rule 4 (v1.38 on)
+      // 9 Dec Rule 4: only zones skipped as RANGING (H1 ADX below 20) get yes / no; "taken" = traded by Rule 4 (v1.38 on)
       t.reason === R4_TAKEN ? "taken" : /^SKIP RANGING/.test(t.reason ?? "") && g ? (g.r4 === "1" ? "yes" : g.r4 === "0" ? "no" : "") : "", g?.dop ? Number(g.dop) : ""];
     return g ? [candle, iso(touchMs), g.e, g.gap14, g.gap50, g.structM30, g.structH1, g.fastM15, g.fastH1, g.fast, g.m30Sig, g.zoneBreak, g.rule, g.trendUsed, g.pot, g.decision, g.reason, ...virt, ...rules]
       : [candle, iso(touchMs), ...Array(15).fill(""), ...virt, ...rules];
@@ -223,7 +223,7 @@ export default function TvHistoryView({ source = "lux" }: { source?: "lux" | "fl
       for (const ci of [20]) { const pl = row.getCell(ci); if (typeof pl.value === "number") pl.font = { color: { argb: pl.value >= 0 ? "FF1B7F4B" : "FFC0392B" } }; }
       row.getCell(8).font = { color: { argb: t.result === "fail" ? "FFC0392B" : t.result === "worked" ? "FFB9770E" : "FF1B7F4B" } };
     }
-    // Golden Gate: one row per demo-account trade with its exit profile (THE GOLDEN TARGETS, Kaiser 4 Dec)
+    // Golden Gate: one row per demo-account trade with its exit profile (THE GOLDEN TARGETS, 4 Dec)
     if (gate) {
       const gs = wb.addWorksheet("Golden Targets", { views: [{ state: "frozen", ySplit: 1 }] });
       gs.columns = [["Account", 18], ["Exit profile", 13], ["Chart", 7], ["Side", 6], ["Zone ID (same in every tab)", 30], ["Opened - E1 filled (PKT)", 18], ["E1", 10], ["SL", 10], ["Take profit", 30],

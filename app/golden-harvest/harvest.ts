@@ -1,14 +1,14 @@
 // Golden Harvest (the Harvest demo account): the one place its figures are worked out, for the /golden-harvest page and the
 // connector's golden_harvest tool (the same code, the same numbers). Harvest = every Golden Grid trade at its base lot, a signal
 // once at its signal lot (Top / Core / Wide), the test trades; Golden Map exit, after the $17 cost. Its own switches act on its
-// Golden Grid trades only; the signal and test trades follow the Golden Signals lists. Kaiser 17 Dec part 2: the $50,000 account.
+// Golden Grid trades only; the signal and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account.
 import { computeGolden, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
 import { harvestTrades, planStats, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
 
-// Harvest's switches and their defaults (Kaiser 18 Dec v4 item 9 - the four new switches on; Kaiser 17 Dec part 2: the x1.3 lot on
-// aligned trades; Kaiser 22 Dec item 14: Tide 4 release, 5a, 5b, 3, 4, 6a and 1 on, 6b and the 24-hour lot stay off, and the new
+// Harvest's switches and their defaults (18 Dec v4 item 9 - the four new switches on; 17 Dec part 2: the x1.3 lot on
+// aligned trades; 22 Dec item 14: Tide 4 release, 5a, 5b, 3, 4, 6a and 1 on, 6b and the 24-hour lot stay off, and the new
 // Golden Grid switches act here as on the Golden Grid: the quiet-day lines, second close and Bounce target on, W and NA 11 off)
 export const HV_SW = {
   v1: true, sw: true, s1: true, nyr: true,
@@ -17,10 +17,10 @@ export const HV_SW = {
   s2: true, s6b: false, zl: true, b24: false,
   a1s: true,
   qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, bt: true, rt: true, wsw: true, na11: false,
-  // Kaiser 22 Dec (decided) New York lock: on, as on the Golden Grid (its day line = the Golden Grid figure of the same trades)
+  // 22 Dec (decided) New York lock: on, as on the Golden Grid (its day line = the Golden Grid figure of the same trades)
   nyl: true,
 };
-// Kaiser 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
+// 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
 export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean>;
@@ -33,7 +33,7 @@ export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
   ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["rt", "Reclaim target at tide 4"]]],
 ];
-export const HV_ACCT = 50000, HV_X = 1.25, HV_FLOOR = 45000, HV_FROM = "2026-10-26";   // Kaiser 17 Dec part 2
+export const HV_ACCT = 50000, HV_X = 1.25, HV_FLOOR = 45000, HV_FROM = "2026-10-26";   // 17 Dec part 2
 export const HV_PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal", "Test"] as const;
 
 // the Golden Grid engine with Harvest's switches (its trades; the lots come from Harvest's plan, not the Golden Grid lots)
@@ -48,7 +48,7 @@ export const hvMul = (sw: HvSw) => (r: Row) => (r.play === 3 ? (sw.zl && r.zl ? 
 // the whole record since 26 Oct
 export const hvRecord = (g: HvG, src: HvSrc, sw: HvSw, old: { oldSig?: boolean; oldTest?: boolean } = {}): PTrade[] =>
   harvestTrades(g.recRows().filter((r) => r.rl?.inR), src.wide, src.tests, hvMul(sw), old).filter((t) => t.s0 >= Math.floor(tradingDayStart(HV_FROM) / 60000));
-// Kaiser 22 Dec item 18: Harvest with / without each change of items 14-16 (one change undone at a time, the rest as chosen)
+// 22 Dec item 18: Harvest with / without each change of items 14-16 (one change undone at a time, the rest as chosen)
 export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: { oldSig?: boolean; oldTest?: boolean } }[] = [
   { k: "t4r", label: "Tide 4 release (item 14)", sw: { t4r: false } }, { k: "s5a", label: "5a Fed day New York (item 14)", sw: { s5a: false } },
   { k: "s5b", label: "5b Day after Fed (item 14)", sw: { s5b: false } }, { k: "s3", label: "3 Pause after a stalled move (item 14)", sw: { s3: false } },

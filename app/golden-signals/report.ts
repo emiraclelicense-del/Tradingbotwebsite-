@@ -1,30 +1,30 @@
 // Golden Signals report: the lists, the confirmed groups, the Wide tier lot and Golden Gate itself, with the figures of
-// Kaiser's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
+// the team's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { buildSignals, buildTests, concurrency, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
 
-// Kaiser's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
+// the team's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
 export const CHECK_TO = Date.parse("2026-12-11T22:00:00Z");
 
 export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false, loading: false,
-  // Kaiser 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
+  // 17 Dec: the four switches reach Golden Signals only in step 2 (21 Dec, after the 18 Dec test) - off here until then
   s1: false, s2: false, s3: false, s4: false, s5a: false, s5b: false, s6a: false, s6b: false,
-  // Kaiser 18 Dec v4 item 9: the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target),
+  // 18 Dec v4 item 9: the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound 3-zone target),
   // the Give-back lock and the Bounce 24-hour lot do not act on the signals (they are on by default in the engine, so off here)
   dtp: false, bba: false, nyr: false, a1s: false, gbl: false, b24: false, t4r: false, v1s: false, n1: false, q1: false,
-  // Kaiser 22 Dec evening, item 3: the wider second close (item 1) reaches the signals only on paper for now (the old scope stays)
+  // 22 Dec evening, item 3: the wider second close (item 1) reaches the signals only on paper for now (the old scope stays)
   scT: "t4" as const, rt: false,
-  // Kaiser 22 Dec evening, item 4: a trade W skips is not taken anywhere (Golden Grid, Golden Harvest and the signals)
+  // 22 Dec evening, item 4: a trade W skips is not taken anywhere (Golden Grid, Golden Harvest and the signals)
   wsw: true };
-// the same with items 2, 4, 5 and 6 of Kaiser's 18 Dec v4 note on (Golden Harvest's Golden Grid trades; the signals' paper lines)
+// the same with items 2, 4, 5 and 6 of the team's 18 Dec v4 note on (Golden Harvest's Golden Grid trades; the signals' paper lines)
 const NEW_FILTERS = { ...ALL_FILTERS, dtp: true, bba: true, nyr: true, a1s: true };
 
-// Golden Harvest lots (demo account 7, Kaiser DEMO V1): every Golden Gate trade 0.05; signals Top 0.5, Core 0.2, Wide 0.1; each test 0.1
+// Golden Harvest lots (demo account 7, DEMO V1): every Golden Gate trade 0.05; signals Top 0.5, Core 0.2, Wide 0.1; each test 0.1
 export const HARVEST_LOTS = { gate: 0.05, top: 0.5, core: 0.2, wide: 0.1, test: 0.1 };
-// Kaiser 22 Dec item 15: the Reclaim M5-M6 list at 0.2 on Golden Harvest; the other tests 0.1 x the zone-size lot
+// 22 Dec item 15: the Reclaim M5-M6 list at 0.2 on Golden Harvest; the other tests 0.1 x the zone-size lot
 const hvTestLot = (name: TestName, zl: number) => (name === "Reclaim M5-M6" ? 0.2 : HARVEST_LOTS.test * zl);
 
 // every row of the four plays (no page filter), from the Golden Gate Updated engine
@@ -33,10 +33,10 @@ export function goldenRows(data: GoldenData, filters: GoldenFilters = ALL_FILTER
   return [0, 1, 2, 3].flatMap((i) => g.rowsBy(i, () => true));
 }
 
-// fig = Run (the play's own exit), mapFig = the Golden Map exit of the same signals (Kaiser 16 Dec), one lot after cost
+// fig = Run (the play's own exit), mapFig = the Golden Map exit of the same signals (16 Dec), one lot after cost
 type ListPart = { signals: Signal[]; fig: ReturnType<typeof figures>; mapFig: ReturnType<typeof figures> };
 
-// m15 = Kaiser 23 Dec "Signals M15 filter": on (default) for the Wide-tier signals; the Reclaim New York and Break M5 tests on paper
+// m15 = 23 Dec "Signals M15 filter": on (default) for the Wide-tier signals; the Reclaim New York and Break M5 tests on paper
 // unless ticked. A held-back signal is only left out; Golden Harvest keeps every signal (unchanged)
 export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT, m15: M15Set = M15_DEFAULT) {
   const rows = goldenRows(data);
@@ -54,7 +54,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);
     const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period), mapFig: figures(ys, (i) => ys[i].mapNet, period) }]; })) as Record<Section, ListPart>;
     return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), mapFig: figures(xs, (i) => xs[i].mapNet, period), sec }]; })) as Record<ListName, ListPart & { sec: Record<Section, ListPart> }>;
-  // the Community view (Kaiser 15 Dec): Core signals 09:00-17:59 PKT, labelled at the signal: Top · Confirmed (a live double),
+  // the Community view (15 Dec): Core signals 09:00-17:59 PKT, labelled at the signal: Top · Confirmed (a live double),
   // Top (M20+), Core; one lot and the tier lot (Top lots.top, Core lots.core); no daily cap
   const community = lists.Core.sec.Community.signals.map((s) => { const label = s.double ? "Top · Confirmed" : s.tf >= 20 ? "Top" : "Core", lot = label === "Core" ? lots.core : lots.top;
     return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot, mapLotNet: s.mapNet == null ? null : s.mapNet * lot }; });
@@ -69,17 +69,17 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const ggLot = figures(gg, (i) => (gg[i].pl == null ? null : (gg[i].pl! - COST) * gg[i].lot), period);
   const ggMapOne = figures(gg, (i) => (gg[i].map == null ? null : gg[i].map! - COST), period);
   const ggMapLot = figures(gg, (i) => (gg[i].map == null ? null : (gg[i].map! - COST) * gg[i].lot), period);
-  // Kaiser 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
+  // 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
   const built = buildTests(rows, lots);
   const testOf = (T: (typeof TESTS)[number]) => { const all = built[T.name].filter(inP), mk = M15_TESTS[T.name], xs = mk && m15[mk] ? all.filter((x) => !x.m15x) : all;
-    // Kaiser 23 Dec: the M15 filter on the Reclaim New York / Break M5 test (paper unless ticked): with and without, at the test lot
+    // 23 Dec: the M15 filter on the Reclaim New York / Break M5 test (paper unless ticked): with and without, at the test lot
     const m15T = mk ? { on: m15[mk], held: all.filter((x) => x.m15x), withF: (() => { const ys = all.filter((x) => !x.m15x); return figures(ys, (i) => ys[i].mapLotNet, period); })(), without: figures(all, (i) => all[i].mapLotNet, period) } : null;
     return { name: T.name, all, m15: m15T, hours: T.hours, what: T.what, lot: xs[0]?.lot ?? (T.lot === "core" ? lots.core : 0.5), paper: !!T.paper, signals: xs, oneLot: figures(xs, (i) => xs[i].net, period), testLot: figures(xs, (i) => xs[i].lotNet, period),
       mapOneLot: figures(xs, (i) => xs[i].mapNet, period), mapTestLot: figures(xs, (i) => xs[i].mapLotNet, period),
-      // Kaiser 22 Dec item 15: the "with the tide and quiet" tagged part
+      // 22 Dec item 15: the "with the tide and quiet" tagged part
       tagged: (() => { const ys = xs.filter((x) => x.tag); return ys.length ? { n: ys.length, mapOneLot: figures(ys, (i) => ys[i].mapNet, period), mapTestLot: figures(ys, (i) => ys[i].mapLotNet, period) } : null; })() }; };
   const tests = TESTS.filter((T) => !T.paper).map(testOf);
-  // Kaiser 22 Dec item 17: the paper lists (data only) and the Wide-only signals (Wide, not Core) with the Guard exit
+  // 22 Dec item 17: the paper lists (data only) and the Wide-only signals (Wide, not Core) with the Guard exit
   const paper = TESTS.filter((T) => T.paper).map(testOf);
   const gdOf = new Map(rows.map((r) => [`${r.tk ?? r.key}|${r.rl ? Math.floor(Date.parse(r.rl.t0) / 60000) : ""}`, r.rl?.gd ?? null]));
   const wOnly = wide.filter((s) => s.tier === "Wide").map((s) => { const gd = gdOf.get(`${s.key}|${s.min}`) ?? null; return { ...s, gdNet: gd == null ? null : gd - COST, gdLotNet: gd == null ? null : (gd - COST) * s.tierLot }; });
@@ -100,7 +100,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   for (const t of tests) for (const s of t.all) hv.set(s.key, { min: s.min, play: s.play, one: s.net, map: s.mapNet, lot: hvTestLot(s.test, zlOf.get(s.key) ?? 1) });
   const hx = [...hv.values()].filter((x) => x.min * 60000 >= fromMs && x.min * 60000 < toMs);
   const harvestBefore = { run: figures(hx, (i) => (hx[i].one == null ? null : hx[i].one! * hx[i].lot), period), map: figures(hx, (i) => (hx[i].map == null ? null : hx[i].map! * hx[i].lot), period) };
-  // Kaiser 18 Dec v4 item 9: the rows with the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound
+  // 18 Dec v4 item 9: the rows with the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound
   // 3-zone target) on; the signals keep the present rules
   const rowsNew = goldenRows(data, NEW_FILTERS);
   const sigNewAll = buildSignals(rowsNew.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter(inP), sigNew = sigNewAll.filter(keepW);
@@ -121,17 +121,17 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // on paper: the new switches on every Harvest trade, signals and tests included
   const builtN = buildTests(rowsNew, lots), testsNew = TESTS.filter((T) => !T.paper).map((T) => ({ signals: builtN[T.name].filter(inP) })) as unknown as typeof tests;
   const harvestPaper = hvOf(rowsNew, listOf(sigNewAll, "Wide"), testsNew);
-  // Kaiser 22 Dec evening, item 3: on the signals, items 1 (the wider second close, Kaiser's scope) and 2 (the Reclaim target at
+  // 22 Dec evening, item 3: on the signals, items 1 (the wider second close, the team's scope) and 2 (the Reclaim target at
   // tide 4, $20 / $9) on paper first, each on its own, against the lists (Top / Core / Wide at their lot, Golden Map) and the tests
   // (at the test lot, Golden Map), after cost, the chosen period; the signals themselves keep the old scope and the $7 target
-  const P22 = [["i1", "Item 1 · second close, wider (Kaiser's scope)", { ...ALL_FILTERS, scT: "i1" as const }], ["rt", "Item 2 · Reclaim target at tide 4 ($20, stop to entry at $9)", { ...ALL_FILTERS, rt: true }]] as const;
+  const P22 = [["i1", "Item 1 · second close, wider (the team's scope)", { ...ALL_FILTERS, scT: "i1" as const }], ["rt", "Item 2 · Reclaim target at tide 4 ($20, stop to entry at $9)", { ...ALL_FILTERS, rt: true }]] as const;
   const paper22 = P22.map(([key, label, f]) => { const rs = goldenRows(data, f);
     const sg = buildSignals(rs.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter((x) => inP(x) && keepW(x)), bt = buildTests(rs, lots);
     const lists = Object.fromEntries((["Top", "Core", "Wide"] as const).map((name) => { const L = name === "Top" ? lots.top : name === "Core" ? lots.core : lots.wide, a = listOf(sg, name);
       return [name, figures(a, (i) => (a[i].mapNet == null ? null : a[i].mapNet! * L), period)]; })) as Record<"Top" | "Core" | "Wide", ReturnType<typeof figures>>;
     const testsP = Object.fromEntries(TESTS.filter((T) => !T.paper).map((T) => { const mk = M15_TESTS[T.name], xs = bt[T.name].filter((x) => inP(x) && !(mk && m15[mk] && x.m15x)); return [T.name, figures(xs, (i) => xs[i].mapLotNet, period)]; })) as Record<string, ReturnType<typeof figures>>;
     return { key, label, lists, tests: testsP }; });
-  // Kaiser 23 Dec "Signals M15 filter": the Wide-tier signals it holds back (reason "M15 against"), what each would have made, and the
+  // 23 Dec "Signals M15 filter": the Wide-tier signals it holds back (reason "M15 against"), what each would have made, and the
   // Wide list with and without it (Golden Map after cost, one lot and the tier lot); every day of the period
   const heldW = shownAll.filter(m15Held), wNo = wideAll.filter((x) => !m15Held(x));
   const m15Sig = { set: m15, held: heldW, lotWide: lots.wide,
@@ -140,7 +140,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   return { m15: m15Sig, paper22, paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }
 
-// Kaiser 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every
+// 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every
 // signal of all time. Signals and tests as on this page (switches off); Harvest's Golden Grid trades with the new switches (item 9).
 // the default-lot sources are worked out once per data set (they run the engine twice; the dashboard, its Switches tab and the
 // switch cards all ask for them) - read-only for every caller
@@ -157,7 +157,7 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   const rowOf = (s: { key: string; min: number }) => at.get(`${s.key}|${s.min}`) ?? null;
   const { signals } = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2), lots);
   const built = buildTests(rows, lots);
-  // Kaiser 23 Dec: the Golden Signals lists (planner, dashboard) leave out what the M15 filter holds back (on by default for the
+  // 23 Dec: the Golden Signals lists (planner, dashboard) leave out what the M15 filter holds back (on by default for the
   // Wide-tier signals); Golden Harvest (wide below) keeps every signal, unchanged
   const pick = (xs: Signal[], name: "Top" | "Core" | "Wide") => listOf(xs, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
   const sigF = signals.filter((s) => !(M15_DEFAULT.wide && m15Held(s)));

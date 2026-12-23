@@ -1,4 +1,4 @@
-// Kaiser 23 Dec note 6 (switch cards): the switch flips worked out off the page's main thread (the page stays usable; on a phone
+// 23 Dec note 6 (switch cards): the switch flips worked out off the page's main thread (the page stays usable; on a phone
 // about two seconds a switch). The page sends the data, the job (product + its switches) and the period; the worker answers one
 // switch at a time and keeps what it worked out, so a new period is answered at once and a minute's new rows do not start again.
 import { addKm, type GoldenData } from "../golden-demos/engine";

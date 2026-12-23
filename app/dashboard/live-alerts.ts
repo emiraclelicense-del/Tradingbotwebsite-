@@ -1,4 +1,4 @@
-// Golden Dashboard, live chart alerts (Kaiser 22 Dec, item 10): each alert has its own on/off (kept in this browser), comes as a
+// Golden Dashboard, live chart alerts (22 Dec, item 10): each alert has its own on/off (kept in this browser), comes as a
 // sound and a phone / desktop notification while the page is open, and every alert is saved in a log with its time (this
 // browser; Download CSV for the day after the close). Checked at every new 1-minute close.
 export type AlertKey = "open" | "t1" | "close" | "m5" | "near" | "gb10" | "gb20" | "gb30" | "demo" | "feed";

@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section K "Top combinations" (Kaiser 18 Dec design): the plain sentence, the two lists by the luck test by day
+// Golden Dashboard, section K "Top combinations" (18 Dec design): the plain sentence, the two lists by the luck test by day
 // (strongest leads / earns less than the rest) with the bar, and the plain rankings. The same numbers in the connector
 // (golden_dashboard section "combinations"). A line found here is a lead to test, never a rule.
 import { Fragment, useMemo } from "react";
@@ -7,7 +7,7 @@ import { MIN_DAYS, MIN_TRADES, combosData, type Combo } from "./data-combos";
 import type { Filters, Prod } from "./model";
 import { Card, CsvButton, csvDownload, sg0 } from "./ui";
 
-// red only for a group that loses money (Kaiser 18 Dec, K)
+// red only for a group that loses money (18 Dec, K)
 const money = (v: number) => <span className={v < 0 ? "gd-neg" : ""}>{sg0(v)}</span>;
 const pct = (c: Combo) => `${Math.round((c.won / c.n) * 100)}%`;
 const sc = (v: number | null) => (v == null ? "—" : v.toFixed(2));

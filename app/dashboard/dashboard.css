@@ -1,4 +1,4 @@
-/* Golden Dashboard (Kaiser 18 Dec design, Parts 4 and 5): one set of theme values for both views; play colours, the profit / loss
+/* Golden Dashboard (18 Dec design, Parts 4 and 5): one set of theme values for both views; play colours, the profit / loss
    bars stay the same in both; text colours keep 4.5 : 1 on their background (gold, warning, profit and loss text darker in the light
    view); taps 44 px; text 12 px and more, chart labels 11 px. */
 .gd{--gd-bg:#0b1316;--gd-card:#121d22;--gd-card2:#17252b;--gd-border:#26363d;--gd-text:#e6edeb;--gd-muted:#a3b3ae;--gd-chart:#0f191d;--gd-grid:#22313a;
@@ -175,7 +175,7 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 .gd-cal-d.pos{background:rgb(61 143 232 / calc(var(--a) * 100%));color:var(--gd-text)}.gd-cal-d.neg{background:rgb(229 72 77 / calc(var(--a) * 100%));color:var(--gd-text)}
 .gd-cal-d.none{color:var(--gd-muted)}
 @media (max-width:1100px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(3,minmax(0,1fr))}.gd-tiles-5.gd-tiles-live{grid-template-columns:repeat(5,minmax(0,1fr))}.gd-plain,.gd-mult{grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* Live strip (Kaiser 21 Dec): 5 boxes in one row; phone: Closed | Open, If closed now across, At the stops | At the first targets */
+/* Live strip (21 Dec): 5 boxes in one row; phone: Closed | Open, If closed now across, At the stops | At the first targets */
 @media (max-width:900px){.gd-tiles-5.gd-tiles-live{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-tiles-live>:nth-child(3){grid-column:1 / -1}}
 @media (max-width:640px){.gd-tiles-6,.gd-tiles-5{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-plain{grid-template-columns:1fr}.gd-cal-grid{grid-template-columns:repeat(5,36px)}.gd-cal-d{height:36px}}
 /* Results: the total result card first */
@@ -196,7 +196,7 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 .gd .gd-heat td.gd-hc.on{box-shadow:inset 0 0 0 2px var(--gd-text)}
 .gd-pick{margin-top:12px;display:flex;flex-direction:column;gap:6px}
 
-/* ---- Golden Grid versions (Kaiser 20 Dec pack): version row, Live / Back-test, nine-figure total card, versions side by side ---- */
+/* ---- Golden Grid versions (20 Dec pack): version row, Live / Back-test, nine-figure total card, versions side by side ---- */
 .gd-vrow{border:1px dashed var(--gd-accent);border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:color-mix(in srgb,var(--gd-accent) 6%,transparent)}
 .gd-vrow-k{margin:0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gd-gold)}
 .gd-new{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,#2e9e6a 22%,transparent);color:var(--gd-text);vertical-align:middle;text-transform:uppercase}
@@ -247,8 +247,8 @@ main.gd.gd-present{padding:10px 24px}.gd-present .gd-tile-v{font-size:clamp(28px
 .gd .gd-vtable td{color:inherit;min-width:0;white-space:nowrap;border-top:0;font-size:13px}
 .gd .gd-vtable td.gd-pos{color:var(--gd-pos)}.gd .gd-vtable td.gd-neg{color:var(--gd-neg)}
 
-/* ---- Alexior brand (Kaiser 20 Dec pack): logo, brand gold #D4A72C for the selected buttons (text on gold #1B1405), a gain green and a
-   loss red everywhere (Kaiser's choice), the theme values of the design (01 light, 01e dark) ---- */
+/* ---- Alexior brand (20 Dec pack): logo, brand gold #D4A72C for the selected buttons (text on gold #1B1405), a gain green and a
+   loss red everywhere (the team's choice), the theme values of the design (01 light, 01e dark) ---- */
 .gd{--gd-bg:#111517;--gd-card:#171c1f;--gd-card2:#1c2226;--gd-border:#2a3136;--gd-text:#f2f4f5;--gd-muted:#b3bdc2;--gd-chart:#14191b;--gd-grid:#262d31;
   --gd-gold:#d4a72c;--gd-pos:#4ccb8b;--gd-neg:#ff6b6b;--gd-bar-pos:#2e9e6b;--gd-bar-neg:#e5484d;--gd-accent:#d4a72c}
 .gd[data-gd="light"]{--gd-bg:#eef2f1;--gd-card:#ffffff;--gd-card2:#f7faf9;--gd-border:#dce4e2;--gd-text:#111816;--gd-muted:#5e6b67;--gd-chart:#ffffff;--gd-grid:#e6ecea;
@@ -262,7 +262,7 @@ body[data-theme="light"]:has(.gd){background:#eef2f1}body:has(.gd[data-gd="dark"
 .gd-foot{display:flex;justify-content:center;padding:28px 0 8px}.gd-foot img{height:46px;width:auto}
 @media (max-width:900px){.gd-title-row{flex-wrap:wrap}.gd-brand{display:contents}.gd-logo{height:42px;order:0}.gd-actions{order:1}.gd-brand h1{order:2;flex-basis:100%}.gd-logo{border-right:0;padding-right:0}}
 
-/* ---- Switches tab (Kaiser 20 Dec pack, step 2) ---- */
+/* ---- Switches tab (20 Dec pack, step 2) ---- */
 .gd-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
 .gd-pill-bad{background:color-mix(in srgb,var(--gd-neg) 16%,transparent);color:var(--gd-neg)}.gd-pill-good{background:color-mix(in srgb,var(--gd-pos) 16%,transparent);color:var(--gd-pos)}
 .gd-pill-warn{background:color-mix(in srgb,var(--gd-accent) 22%,transparent);color:var(--gd-gold)}.gd-pill-off{background:var(--gd-card2);color:var(--gd-muted);border:1px solid var(--gd-border)}
@@ -308,7 +308,7 @@ body[data-theme="light"]:has(.gd){background:#eef2f1}body:has(.gd[data-gd="dark"
 .gd-dotday li{padding:6px 8px;border:1px solid var(--gd-border);border-radius:8px;background:var(--gd-card2)}
 .gd-chg{margin-top:10px}.gd-chg summary{cursor:pointer;color:var(--gd-muted);font-size:13px;min-height:32px}
 
-/* ---- Kaiser 21 Dec, Today design (colours.css): light by default, dark for Presentation; profit always green, loss always red,
+/* ---- 21 Dec, Today design (colours.css): light by default, dark for Presentation; profit always green, loss always red,
    zero uncoloured ($0); entries in the side colour (buy blue, sell orange); Plus Jakarta Sans 400-800; numbers tabular ---- */
 .gd{--gd-bg:#07090A;--gd-card:#111517;--gd-card2:#171C1F;--gd-border:#2A3136;--gd-row:#22292D;--gd-text:#F2F4F5;--gd-muted:#B3BDC2;--gd-chart:#111517;--gd-grid:#22292D;
   --gd-pos:#4CCB8B;--gd-neg:#FF6B6B;--gd-bar-pos:#4CCB8B;--gd-bar-neg:#FF6B6B;--gd-up:#4CCB8B;--gd-dn:#FF6B6B;--gd-gold:#D4A72C;--gd-accent:#D4A72C;--gd-gold-b:#A9811C;--gd-on-gold:#1B1405;
@@ -410,12 +410,12 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
   .gd-icon{min-height:44px;min-width:44px}.gd-tags>span,.gd-tag-btn{font-size:13px;padding:4px 10px}.gd-card{padding:14px}}
 @media (max-width:420px){.gd-card-h h3,.gd-ttl-row h3{font-size:20px}.gd-sbox{padding:12px}.gd-sl{font-size:14px}.gd-sv{font-size:23px}.gd-sn{font-size:12px}.gd-strip5 .full .gd-sv{font-size:30px}}
 @media (max-width:360px){.gd-f9v{font-size:17px}.gd-logo{height:44px}}
-/* tables (Kaiser's .t): the page font, head 12px / 700 capitals on the inner colour, row lines */
+/* tables (the team's .t): the page font, head 12px / 700 capitals on the inner colour, row lines */
 .gd table th,.gd table td{font-family:inherit}
 .gd .gd-table thead th,.gd table thead th{font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--gd-muted);background:var(--gd-card2);border-bottom:1px solid var(--gd-row)}
 .gd table td{border-color:var(--gd-row)}
 @media (max-width:420px){.gd .gd-card.gd-big .gd-card-h h3,.gd .gd-card .gd-card-h h3{font-size:20px}}
-/* Kaiser 21 Dec: card title and its small line on one line (baseline), wrapping when narrow */
+/* 21 Dec: card title and its small line on one line (baseline), wrapping when narrow */
 .gd-card-h>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}.gd-card-h>div>.gd-sub{margin:0}
 .gd-kv:last-of-type{border-bottom:1px solid var(--gd-row)}
 /* the version panel (today.html): dashed #D9B85C on #FBF7EC, white buttons, 21 / 14 px */
@@ -439,7 +439,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:520px){.gd .gd-vrow{padding:10px 8px}.gd .gd-vrow-vs,.gd .gd-vrow-src{gap:6px}.gd .gd-vrow button{min-height:56px;padding:6px 4px}
   .gd .gd-vrow button b{font-size:14px}.gd .gd-vrow-src button b{font-size:14px}.gd .gd-vrow button small{font-size:12px}}
 @media (max-width:360px){.gd .gd-vrow button b,.gd .gd-vrow-src button b{font-size:13px}.gd-period button{font-size:13px}.gd-products button{font-size:15px}main.gd{padding-left:8px;padding-right:8px}.gd-top{padding:12px}}
-/* the 4 boxes (Kaiser 21 Dec, second pack): 4 across, phone 2 x 2; "Open now" with a dot and its amount in bold */
+/* the 4 boxes (21 Dec, second pack): 4 across, phone 2 x 2; "Open now" with a dot and its amount in bold */
 .gd-strip5.gd-strip4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .gd-opn{display:inline-flex;align-items:center;gap:6px}.gd-opn-l{color:var(--gd-lbl);font-weight:600}.gd-opn b{font-size:15px;font-weight:800}
 .gd-opn-dot{width:8px;height:8px;border-radius:50%;background:var(--gd-muted);box-shadow:0 0 0 3px var(--gd-card2);flex:none}
@@ -451,7 +451,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:360px){.gd-strip4 .gd-sv{font-size:21px}.gd-strip4 .gd-sn{font-size:11.5px}}
 @media (max-width:360px){.gd-strip4 .gd-sn{white-space:normal}.gd-opn{flex-wrap:wrap;row-gap:0}}
 
-/* Kaiser 21 Dec, Today fixes: the chart buttons wrap (no sideways swiping); titles 20 px on phones; the Lots open labels on one
+/* 21 Dec, Today fixes: the chart buttons wrap (no sideways swiping); titles 20 px on phones; the Lots open labels on one
    line; the gold chart's full screen and its price-axis handle */
 .gd .gd-chips{flex-wrap:wrap;overflow-x:visible}
 @media (max-width:640px){.gd .gd-card.gd-big .gd-card-h h3,.gd .gd-card .gd-card-h h3,.gd .gd-ttl-row h3{font-size:20px}}
@@ -462,7 +462,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-chart-fs .gd-chips{margin-bottom:4px}
 .gd-fs-btn{margin-left:auto}
 .gd-totop{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:900;width:44px;height:44px;border-radius:50%;border:1px solid var(--gd-border);background:var(--gd-card);color:var(--gd-text);font-size:20px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}
-/* Kaiser 22 Dec: the gold price now beside "Today"; the 4 figures of Today's closed trades */
+/* 22 Dec: the gold price now beside "Today"; the 4 figures of Today's closed trades */
 .gd-goldnow{font-size:18px;font-weight:700;color:var(--gd-text);padding:4px 12px;border-radius:999px;border:1px solid var(--gd-border);background:var(--gd-card);font-variant-numeric:tabular-nums}
 @media (max-width:520px){.gd-goldnow{font-size:15px;padding:3px 10px}}
 .gd .gd-fig4{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:6px}
@@ -479,7 +479,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-tag-sw{background:color-mix(in srgb,var(--gd-accent) 22%,transparent)!important;font-weight:600}
 .gd-sw-tog.gd-pill-good{border:0}
 .gd-card-h .gd-csv{white-space:nowrap}
-/* Results, the day minute by minute (Kaiser 23 Dec) */
+/* Results, the day minute by minute (23 Dec) */
 .gd-dm{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:20px;align-items:start}
 @media (max-width:1100px){.gd-dm{grid-template-columns:minmax(0,1fr)}}
 .gd-dm-chart{min-width:0}
@@ -509,7 +509,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-dm-tbl td,.gd-dm-tbl th{padding:6px 5px;font-size:12px;white-space:nowrap}
 @media (max-width:1100px){.gd-dm-figs dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:640px){.gd-dm-figs dl{grid-template-columns:1fr 1fr}.gd-dm-figs dd{font-size:16px}.gd-card-h:has(.gd-dm-pick){flex-direction:column}.gd-dm-pick{justify-content:flex-start}}
-/* Today, the live chart (Kaiser 22 Dec, items 10-11) */
+/* Today, the live chart (22 Dec, items 10-11) */
 .gd-live{display:flex;flex-direction:column;gap:8px;background:var(--gd-card)}
 .gd-live-fs{position:fixed;inset:0;z-index:1000;padding:10px;overflow:auto}
 .gd-live-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}

@@ -1,4 +1,4 @@
-// Golden Grid versions (Kaiser 20 Dec pack): reading Kaiser's data files from the server folder GOLDEN_VERSIONS_DIR (server only).
+// Golden Grid versions (20 Dec pack): reading the team's data files from the server folder GOLDEN_VERSIONS_DIR (server only).
 // The files are confidential: they are never in this (public) repository; a newer file with the same columns is read again as soon
 // as it is replaced. Used by /api/golden-versions (the page) and the connector's golden_dashboard tool.
 import { readFile, stat } from "node:fs/promises";

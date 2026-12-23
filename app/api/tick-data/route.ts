@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { TICK_COLS, TICK_INTS as INTS } from "../../tick-data/cols";
 
-// Tick Data page (Kaiser 22 Dec) -> tick_summary: one row per minute (UTC) that sums up the ticks of that minute, for every symbol
+// Tick Data page (22 Dec) -> tick_summary: one row per minute (UTC) that sums up the ticks of that minute, for every symbol
 // (gold from Dukascopy as XAUUSD_DUKA first; EURUSD, silver and others later), kept apart from the candle tables.
 // POST {"token","symbol","source","rows":[[m, open, high, low, close, mid_open, mid_high, mid_low, mid_close, ticks, up, down,
 //   spread_avg, spread_max, vol_sum, unchanged, max_gap_s], ...]}: upserted by (symbol, m), so a minute uploaded again replaces

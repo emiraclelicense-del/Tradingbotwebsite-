@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section L "Day view" (Kaiser 18 Dec design): one trading day alone, opened here or by tapping a day bar or a
+// Golden Dashboard, section L "Day view" (18 Dec design): one trading day alone, opened here or by tapping a day bar or a
 // calendar day on Results. The same numbers in the connector (golden_dashboard section "day" with "day").
 import { useMemo } from "react";
 import { dayData } from "./data-day";

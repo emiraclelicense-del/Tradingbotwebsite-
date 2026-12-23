@@ -1,7 +1,7 @@
 // Golden Dashboard: money, times and chart names as text (no React, so the connector can use them too)
 import { PKT } from "../golden-demos/engine";
 
-// Kaiser 21 Dec: the minus sign (−), and zero shown as $0 without a sign
+// 21 Dec: the minus sign (−), and zero shown as $0 without a sign
 export const usd0 = (v: number) => { const r = Math.round(Math.abs(v)); return `${v < 0 && r > 0 ? "−" : ""}$${r.toLocaleString("en-US")}`; };
 export const sg0 = (v: number) => `${Math.round(v) > 0 ? "+" : ""}${usd0(v)}`;
 export const tone = (v: number) => (v > 0 ? "gd-pos" : v < 0 ? "gd-neg" : "");

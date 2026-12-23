@@ -1,5 +1,5 @@
 // The connector's replay and product_switches tools (user 22 Dec: everything of the site in the connector).
-//  - replay: the Golden Replay page (/replay, Kaiser 22 Dec items 8 and 9) - its days, the trades of a day, one trade with its
+//  - replay: the Golden Replay page (/replay, 22 Dec items 8 and 9) - its days, the trades of a day, one trade with its
 //    1-minute candles - the same rows the page plays (app/api/replay/data.ts)
 //  - product_switches: the dashboard Switches tab card "The switches of each product" (Golden Grid, Golden Signals, Golden Harvest)
 //    and, on request, Golden Harvest with / without each 22 Dec change (the same code as the card)
@@ -23,7 +23,7 @@ const m2 = (v: number) => Math.round(v * 100) / 100;
 export const REPLAY_TOOLS = [
   {
     name: "replay",
-    description: "Golden Replay page (/replay, Kaiser 22 Dec items 8 and 9): the Golden Grid trades from 26 Oct played on the gold 1-minute chart, the same rows the page plays (its switches as the page opens, Golden Map exit, the lot used, after $17 a lot). "
+    description: "Golden Replay page (/replay, 22 Dec items 8 and 9): the Golden Grid trades from 26 Oct played on the gold 1-minute chart, the same rows the page plays (its switches as the page opens, Golden Map exit, the lot used, after $17 a lot). "
       + "part=days (default): every trading day (to 17:00 New York, named by the date it ends on) with trades taken, result (lot used, after cost), wins, losses, skipped. "
       + "part=trades with day: the day's rows, taken and skipped (skip = the rule), with entry / stop / target / exit (UTC), the first-target time, result at 1 lot and at the lot used, Run / Strike / Guard, dot, H1 / H4 ADX, tide, m5stop, which new switch acted (switch); filters play, chart, taken. "
       + "part=trade with id: one row and its 1-minute candles from 30 minutes before the entry to 30 minutes after the exit. part=candles with day: that trading day's 1-minute candles [time UTC, open, high, low, close, tick volume]. "

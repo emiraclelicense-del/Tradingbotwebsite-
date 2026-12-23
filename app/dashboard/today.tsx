@@ -1,5 +1,5 @@
 "use client";
-// Golden Dashboard, section A "Today, live" (Kaiser 18 Dec design): the first thing on the page, read again every minute.
+// Golden Dashboard, section A "Today, live" (18 Dec design): the first thing on the page, read again every minute.
 import { useEffect, useId, useMemo, useState } from "react";
 import { COST, swNames, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
@@ -27,7 +27,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
 
   return <div className="gd-sec">
-    {/* 1. the 4 boxes (Kaiser 21 Dec, second pack): each big number is the day's result; desktop 4 across, phone 2 x 2 */}
+    {/* 1. the 4 boxes (21 Dec, second pack): each big number is the day's result; desktop 4 across, phone 2 x 2 */}
     <div className="gd-strip5 gd-strip4">
       <Box label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed`, `${T.partN} part-closed`]}
         tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost) ${sg0(T.fullUsd)}, by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %) ${sg0(T.partUsd)}, each after its own share of the $17 cost`} />
@@ -39,13 +39,13 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
         tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
     </div>
 
-    {/* Kaiser 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
+    {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom; drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
       <LiveChart candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} whole={pts} tiles={T} high={R.high?.whole ?? null}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayChart pts={pts} k="whole" utc={utc} /></div>} />
     </Card>
 
-    {/* Kaiser 22 Dec: what is happening now first. 2. gold today with our trades (the live chart) */}
+    {/* 22 Dec: what is happening now first. 2. gold today with our trades (the live chart) */}
     <Card title="Gold today with our trades" sub="▲ buy / ▼ sell entry in the side colour · ● closed: green profit, red loss, grey zero · ◐ half closed at the first target · open trades: entry, stop and first target dashed">
       <GoldChart candles={candles} px={bk.px} startMs={d0} dots={dots} marks={marksOf(D, p, d0, f)} />
     </Card>
@@ -151,7 +151,7 @@ function marksOf(D: Day, p: Prod, d0: number, f: Filters): Mark[] {
   return out;
 }
 
-// today minute by minute: k = "open" (the part still running) or "whole" (closed today + open). Kaiser 21 Dec: one line, green
+// today minute by minute: k = "open" (the part still running) or "whole" (closed today + open). 21 Dec: one line, green
 // above zero and red below (the same path clipped under the zero line), y labels on the left, dashed zero, the high and the low marked
 function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
@@ -163,7 +163,7 @@ function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc
   const vs = pts.map((x) => x[key]), mn = Math.min(...vs), mx = Math.max(...vs), lo = Math.min(0, mn), hi = Math.max(0, mx), sp = hi - lo || 1;
   const X = (n: number) => L + (n / (pts.length - 1)) * (W - L - R), Y = (v: number) => T + (1 - (v - lo) / sp) * (H - T - B);
   const k = hv ?? pts.length - 1, pt = pts[k], nT = ph ? 4 : 7, iLo = vs.indexOf(mn), iHi = vs.indexOf(mx), y0 = Y(0);
-  // Kaiser 21 Dec (item 6): two colours only, green above zero and red below; a stretch flat at zero is grey #8A9692 (it is in
+  // 21 Dec (item 6): two colours only, green above zero and red below; a stretch flat at zero is grey #8A9692 (it is in
   // neither coloured path, so the two never overlap there)
   const at0 = (v: number) => Math.abs(v) < 0.5, P = (n: number) => `${X(n).toFixed(1)},${Y(pts[n][key]).toFixed(1)}`;
   let d = "", dz = "", pen = -1;
@@ -204,7 +204,7 @@ function niceTicks(lo: number, hi: number) {
 }
 const kfmt = (v: number) => (Math.abs(v) >= 1000 ? `${v < 0 ? "−" : ""}${Math.round(Math.abs(v) / 1000)}k` : `${v < 0 ? "−" : ""}${Math.round(Math.abs(v))}`);
 
-// Kaiser 21 Dec: the red share = |at the stops| / (|at the stops| + at the targets); the black mark = now on the way from
+// 21 Dec: the red share = |at the stops| / (|at the stops| + at the targets); the black mark = now on the way from
 // the stops to the targets; under it the three values, each with the day then (closed today + that value)
 function RangeBar({ lo, now, hi, closed, none }: { lo: number; now: number; hi: number; closed: number; none: boolean }) {
   if (none) return <p className="gd-empty">No open trade right now.</p>;
@@ -262,7 +262,7 @@ function ClosedBars({ closed, utc }: { closed: CT[]; utc: boolean }) {
   const H = 150, P = 4, mx = Math.max(1, ...closed.map((t) => Math.abs(t.v))), lo = Math.min(0, ...closed.map((t) => t.v)), hi = Math.max(0, ...closed.map((t) => t.v));
   const bw = (W - 2 * P) / closed.length, Y = (v: number) => P + ((hi - v) / ((hi - lo) || mx)) * (H - 2 * P), t = hv == null ? null : closed[hv];
   return <div ref={ref}>
-    {/* Kaiser 22 Dec: the 4 figures (label left, number right; one column on phones), one small line, then the bars */}
+    {/* 22 Dec: the 4 figures (label left, number right; one column on phones), one small line, then the bars */}
     <div className="gd-fig9 gd-fig4">
       <div><span className="gd-f9l">Won</span><span className={`gd-f9v ${wonN ? "gd-pos" : ""}`}>{wonN} · {money(wonUsd)}</span></div>
       <div><span className="gd-f9l">Lost</span><span className={`gd-f9v ${lostN ? "gd-neg" : ""}`}>{lostN} · {money(lostUsd)}</span></div>

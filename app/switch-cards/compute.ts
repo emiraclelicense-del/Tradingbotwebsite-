@@ -1,4 +1,4 @@
-// Kaiser 23 Dec note 6 (switch cards): one product worked out with its switches as they are and with one switch the other way,
+// 23 Dec note 6 (switch cards): one product worked out with its switches as they are and with one switch the other way,
 // kept small, and the five figures of a period from it. Golden Map after the $17 cost, at the lot used:
 // - Golden Grid: every trade taken with the rules at the Golden Grid lot; drawdown = closed trades, in the order they closed
 // - Golden Harvest: the Harvest record at its lot plan (3 % cut); drawdown = with the open trades, minute by minute

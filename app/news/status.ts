@@ -1,4 +1,4 @@
-// News (Kaiser 18 Dec): the state of a row's actual figure, the same on the page and in the connector's news tool.
+// News (18 Dec): the state of a row's actual figure, the same on the page and in the connector's news tool.
 // - filled     the actual is there
 // - upcoming   not released yet
 // - checking   released less than 30 minutes ago: the server looks for it every minute (FXStreet, after 10 minutes also FXEmpire)

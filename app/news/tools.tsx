@@ -1,5 +1,5 @@
 "use client";
-// News page, admin (Kaiser 23 Dec): Export · delete by UTC day range and by where the row came from, like the Tick Data page.
+// News page, admin (23 Dec): Export · delete by UTC day range and by where the row came from, like the Tick Data page.
 // "Calendar file" = rows imported from a calendar CSV (source "import"); the live rows of the weekly ForexFactory calendar
 // (source "feed") are only touched when that source is picked on purpose. The number of rows is read and shown first; the delete
 // asks with that number. Export CSV = the calendar columns Import CSV reads back.

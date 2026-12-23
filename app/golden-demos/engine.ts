@@ -190,9 +190,9 @@ export const NYL_LIVE = "2026-12-22T21:20:00Z";
 // Kaiser 22 Dec note 1: the Rebound two-close stop went on the website (UTC); worked out from 26 Oct
 export const RTC_LIVE = "2026-12-22T21:32:00Z";
 // Kaiser 23 Dec notes 3 / 5: Move-day targets and Good-morning Bounces went on the Golden Grid page on paper (UTC)
-export const MDG_LIVE = "2026-12-23T00:00:00Z";
+export const MDG_LIVE = "2026-12-23T06:03:00Z";
 // Kaiser 23 Dec note 7 (switch clean-up, no trade changes): the time the merged board went live
-export const CLEANUP_LIVE = "2026-12-23T00:00:00Z";
+export const CLEANUP_LIVE = "2026-12-23T06:03:00Z";
 // Kaiser 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
 export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper" | "merged"; note: string };

@@ -755,6 +755,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const fx = (v: number) => v.toFixed(2);
   const isoUtc = (u: string) => (u ? new Date(`${u.replace(" ", "T")}${u.length <= 16 ? ":00" : ""}Z`).toISOString() : "");   // "2026-12-05 02:05[:00]" (UTC) -> ISO
   const money = (v: number | null) => (v == null ? "—" : usd(v));
+  // 23 Dec: the row texts give the paper results at the base lot 0.1 (the rows table shows 0.1 lot)
+  const m01 = (v: number | null) => money(v == null ? null : v * ONE);
   // gate inputs of Rebound / Reclaim: base, gap14, gap50, struct M30, struct H1, fast M15, fast H1, fast, M30 EMA, zone break, rule, trend used, pot, session, H1 ADX
   const gin = (s: string) => { const f = s.split(","); return { rule: f[10] ?? "", trend: Number(f[11]), pot: f[12] ?? "", sess: f[13] ?? "", adx: f[14] ?? "", zoneBreak: f[9] ?? "" }; };
   const rrTps = (x: RrRow, i: number) => { const l = num(x.lvl), d = x.d, dir = x.side.toLowerCase() === "buy" ? 1 : -1; if (l == null || d == null) return [];
@@ -843,7 +845,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const pl = Math.round((c - l) * dir * 100 * 100) / 100, t = new Date((m + 1) * 60000).toISOString();
       const v = [...x.v]; v[5] = pl;
       return { ...x, own: pl, v, strike: x.strike == null ? null : pl, split: x.split == null ? null : pl, exitT: t.slice(0, 19).replace("T", " "), exitU: (m + 1) * 60,
-        m5x: `Exit on the 1-minute candles: the M5 candle closed at ${t.slice(11, 16)} UTC at ${c.toFixed(3)}, beyond the 100-pip stop ${s100.toFixed(3)}; the script missed that M5 close and closed at ${new Date(xu * 1000).toISOString().slice(11, 16)} UTC (was ${money(x.own)}, now ${money(pl)} at 1 lot)` };
+        m5x: `Exit on the 1-minute candles: the M5 candle closed at ${t.slice(11, 16)} UTC at ${c.toFixed(3)}, beyond the 100-pip stop ${s100.toFixed(3)}; the script missed that M5 close and closed at ${new Date(xu * 1000).toISOString().slice(11, 16)} UTC (was ${m01(x.own)}, now ${m01(pl)} at 0.1 lot)` };
     }
     return x;
   };
@@ -883,9 +885,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const b = bounceRow(z);
     // every other zone the gate skipped (user 15 Dec: all skips on the page): not traded, its paper result, no rule, outside every total
     if (!md.take && !r1 && !pz) return [{ ...b, ms: MISS_RE.test(z.reason), res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
-      exit: `${z.reason || "GATE SKIP"} (paper ${money(z.run)})`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
+      exit: `${z.reason || "GATE SKIP"} (paper ${m01(z.run)}, 0.1 lot)`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
     return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
-      exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (paper ${money(z.run)})` : `${z.reason} (paper ${money(z.run)})`,
+      exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (paper ${m01(z.run)}, 0.1 lot)` : `${z.reason} (paper ${m01(z.run)}, 0.1 lot)`,
       rl: rlMake([r1 && "Rule 1", md.take && "Moving day", (md.take || pz) && nyFirst(z.touch) && "New York first hour", (md.take || pz) && lateHours(z.touch) && "Late hours", (md.take || pz) && !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], false, md.take, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0), pz && z.reason.startsWith("PAUSE: LATE")) }];
   };
   // 17 Dec (data fixes item 3): the Break's first target = its TP1 (reached when the Strike result is TP1); the script does
@@ -920,7 +922,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const nores = !x.traded && /^(GATE TRADE|DEPTH FLOOR|BLOCKED TIME|NEWS)/.test(x.why);
     const paper = !x.traded && ((x.gate === "SKIP" && i === 2) || nores) ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null;
     const rel = v1 && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
-    return { ...BLANK, xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${money((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
+    return { ...BLANK, xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${m01((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 0.1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
       tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,

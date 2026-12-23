@@ -160,8 +160,11 @@ export default function GoldenDashboard() {
   const [extra, setExtra] = useState<Partial<Record<Product, Prod>>>({});
   useEffect(() => {
     if (loading) return;
-    const id = setTimeout(() => setExtra({ signals: productOf("signals", data, grid0, false), harvest: productOf("harvest", data, grid0, false) }), 30);
-    return () => clearTimeout(id);
+    // one at a time, each in its own task, so a click (a tab, Replay) gets through between them
+    let id2: ReturnType<typeof setTimeout> | undefined;
+    const id = setTimeout(() => { const signals = productOf("signals", data, grid0, false); setExtra({ signals });
+      id2 = setTimeout(() => setExtra({ signals, harvest: productOf("harvest", data, grid0, false) }), 60); }, 120);
+    return () => { clearTimeout(id); if (id2) clearTimeout(id2); };
   }, [data, grid0, loading]);
   const prods = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
   // the three signal tests (section I), worked out only when that section is open

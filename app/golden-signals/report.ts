@@ -142,7 +142,15 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
 
 // Kaiser 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every
 // signal of all time. Signals and tests as on this page (switches off); Harvest's Golden Grid trades with the new switches (item 9).
+// the default-lot sources are worked out once per data set (they run the engine twice; the dashboard, its Switches tab and the
+// switch cards all ask for them) - read-only for every caller
+const SRC_CACHE = new WeakMap<GoldenData, ReturnType<typeof planSourcesOf>>();
 export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
+  if (lots !== TIER_LOTS_DEFAULT) return planSourcesOf(data, lots);
+  let s = SRC_CACHE.get(data); if (!s) { s = planSourcesOf(data, lots); SRC_CACHE.set(data, s); }
+  return s;
+}
+function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   const rows = goldenRows(data), rowsNew = goldenRows(data, NEW_FILTERS);
   const at = new Map<string, Row>();
   for (const r of rows) if (r.rl) { const k = `${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`; if (!at.has(k) || r.rl.inR) at.set(k, r); }

@@ -9,6 +9,7 @@ import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "..
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { signalsReport, ALL_FILTERS as SIG_SW, CHECK_FROM, CHECK_TO } from "./report";
 import SwitchCards from "../switch-cards/cards";
+import CommunityView from "./community-view";
 import { isOn } from "../dashboard/switch-fams";
 import { dayOf, figures, LISTS, M15_DEFAULT, TIER_LOTS_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
 
@@ -117,11 +118,22 @@ export default function GoldenSignalsPage() {
     const cell = (f: Figures, m: Figures) => `${f.n} / ${f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`} / ${r0(f.total)} / ${r0(m.total)}`;
     for (const l of LISTS) sum.addRow([l, ...SECTIONS.map((k) => cell(rep.lists[l].sec[k].fig, rep.lists[l].sec[k].mapFig)), cell(rep.lists[l].fig, rep.lists[l].mapFig)]);
     sum.addRow([]);
-    sum.addRow(["Community view (Core, 09:00-17:59 PKT)", "Signals", "Wins", "Losses", "Win rate", "Total (Run)", "Golden Map total"]).font = { bold: true };
+    sum.addRow(["Old community view (Core, 09:00-17:59 PKT)", "Signals", "Wins", "Losses", "Win rate", "Total (Run)", "Golden Map total"]).font = { bold: true };
     for (const [nm, f, m] of [["One lot", rep.communityFig.oneLot, rep.communityFig.mapOneLot], [`Tier lot (Top ${lots.top}, Core ${lots.core})`, rep.communityFig.tierLot, rep.communityFig.mapTierLot]] as [string, Figures, Figures][]) sum.addRow([nm, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), r0(m.total)]);
     sum.addRow([]);
     sum.addRow(["Floating drawdown (open trades): not on the website yet - the script's own figure from ticks is the exact one."]);
-    const cw = wb.addWorksheet("Community view", { views: [{ state: "frozen", ySplit: 1 }] });
+    // 23 Dec: the new Community view (Top and the Reclaim M5-M6 line, 10:00-17:59 PKT, Golden Map) and the old one beside it
+    const V = rep.view;
+    sum.addRow([]);
+    sum.addRow(["Community view (Top + Reclaim M5-M6, 10:00-17:59 PKT, Golden Map)", "Signals", "Wins", "Losses", "Win rate", "Golden Map total", "Losing days", "Losing weeks"]).font = { bold: true };
+    for (const [nm, f] of [["Together, one lot", V.both.one], [`Together, tier lots (Top ${V.lots.top}, Reclaim ${V.lots.reclaim})`, V.both.tier], ["Top, one lot", V.top.one], [`Top, tier lot ${V.lots.top}`, V.top.tier], ["Reclaim M5-M6, one lot", V.reclaim.one], [`Reclaim M5-M6, tier lot ${V.lots.reclaim}`, V.reclaim.tier], ["Old view (Top and Core 09:00-17:59), one lot", V.old.one], ["Old view, tier lots", V.old.tier],
+      ...V.paper.flatMap((p) => [[`On paper: ${p.label}, one lot`, p.one], [`On paper: ${p.label}, tier lots`, p.tier]])] as [string, Figures][])
+      sum.addRow([nm, f.n, f.wins, f.losses, f.winRate == null ? "" : `${f.winRate.toFixed(1)}%`, r0(f.total), `${f.days.losing} of ${f.days.withSignal}`, `${f.weeks.losing} of ${f.weeks.n}`]);
+    const nv = wb.addWorksheet("Community view", { views: [{ state: "frozen", ySplit: 1 }] });
+    nv.columns = [["Time UTC", 17], ["Time PKT", 17], ["Line", 15], ["Label", 16], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Golden Map at one lot after cost", 13], ["Golden Map exit", 22], ["Lot", 6], ["Golden Map at the lot", 13], ["Exit time UTC", 17]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+    nv.getRow(1).font = { bold: true };
+    for (const s of V.both.signals) nv.addRow([isoT(s.t0), pkt(s.t0), s.line, s.label, s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.mapNet), s.mapHow, s.lot, r0(s.mapLotNet), isoT(s.exitIso)]);
+    const cw = wb.addWorksheet("Old community view", { views: [{ state: "frozen", ySplit: 1 }] });
     cw.columns = [["Time UTC", 17], ["Time PKT", 17], ["Label", 16], ["Play", 9], ["Chart", 7], ["Side", 6], ["Zone ID", 32], ["Entry", 10], ["Result at one lot after cost", 13], ["Lot", 6], ["Result at the lot", 13], ["Golden Map at one lot after cost", 13], ["Golden Map exit", 22], ["Golden Map at the lot", 13], ["Exit time UTC", 17], ["Double", 7]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
     cw.getRow(1).font = { bold: true };
     for (const s of rep.community) cw.addRow([isoT(s.t0), pkt(s.t0), s.label, s.play, tfLabel(String(s.tf)), s.side.toUpperCase(), s.zone, Number(s.entry) || s.entry, r0(s.net), s.lot, r0(s.lotNet), r0(s.mapNet), s.mapHow, r0(s.mapLotNet), isoT(s.exitIso), s.double ? "yes" : "no"]);
@@ -233,7 +245,9 @@ export default function GoldenSignalsPage() {
         onSw={(k, v) => setSwc((o) => { const n = { ...o }; if (v === isOn(SIG_SW, k)) delete n[k]; else n[k] = v; return n; })} onReset={() => setSwc({})} />
     </details>
 
-    {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW</p><h2>What the community receives</h2><p className="entry-sub">Core signals 09:00–17:59 PKT · label at the signal: Top · Confirmed (a live double), Top (M20 or above), Core · no daily cap</p></div><span>{rep.community.length} signals</span></div>
+    {rep && <CommunityView rep={rep} />}
+
+    {rep && <section className="table-card"><div className="table-title"><div><p className="eyebrow">OLD COMMUNITY VIEW · WITHOUT</p><h2>The old view, beside the new one</h2><p className="entry-sub">Until 23 Dec: Core signals 09:00–17:59 PKT · label at the signal: Top · Confirmed (a live double), Top (M20 or above), Core · no daily cap · its Golden Map totals, days and weeks are in the Community view above</p></div><span>{rep.community.length} signals</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>Lot</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total</th><th>Deepest drop</th><th>Losing days</th><th>Losing weeks</th><th>A week</th><th>A day</th></tr></thead>
         <tbody>{([["One lot", rep.communityFig.oneLot, rep.communityFig.mapOneLot], [`Tier lot (Top ${lots.top}, Core ${lots.core})`, rep.communityFig.tierLot, rep.communityFig.mapTierLot]] as [string, Figures, Figures][]).map(([nm, f, m]) => <tr key={nm}><td><b>{nm}</b><span className="entry-sub">{(["Top · Confirmed", "Top", "Core"] as const).map((lb) => `${lb} ${rep.community.filter((x) => x.label === lb).length}`).join(" · ")}</span></td>
           <td><b>{f.n}</b></td><td className="positive">{f.wins}</td><td className="negative">{f.losses}</td><td>{f.winRate == null ? "—" : `${f.winRate.toFixed(1)}%`}</td><td className={cls(f.total)}><b>{usd(f.total)}</b></td><td className={cls(m.total)}><b>{usd(m.total)}</b></td>

@@ -1,9 +1,9 @@
 // Golden Signals report: the lists, the confirmed groups, the Wide tier lot and Golden Gate itself, with the figures of
 // the team's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
-import { computeGolden, COST, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
+import { computeGolden, COST, GRID_SW, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
-import { buildSignals, buildTests, concurrency, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName } from "./signals";
+import { buildReclaimLine, buildSignals, buildTests, concurrency, dayOf, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName, type Trade } from "./signals";
 
 // the team's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
 export const CHECK_FROM = Date.parse("2026-11-01T22:00:00Z");
@@ -33,6 +33,15 @@ export function goldenRows(data: GoldenData, filters: GoldenFilters = ALL_FILTER
   return [0, 1, 2, 3].flatMap((i) => g.rowsBy(i, () => true));
 }
 
+// 23 Dec Community view (the team's note): a signal of the view, Top or the Reclaim M5-M6 line, at one lot and at its tier lot
+export type ViewLine = "Top" | "Reclaim M5-M6";
+export type ViewSig = Trade & { line: ViewLine; label: string; double: boolean; net: number | null; mapNet: number | null; lot: number; lotNet: number | null; mapLotNet: number | null };
+const viewOf = (t: Trade & { double?: boolean }, line: ViewLine, lot: number): ViewSig => { const net = t.pl == null ? null : t.pl - COST, mapNet = t.mapPl == null ? null : t.mapPl - COST, double = !!t.double;
+  return { ...t, line, double, label: line === "Top" ? (double ? "Top · Confirmed" : "Top") : line, net, mapNet, lot, lotNet: net == null ? null : net * lot, mapLotNet: mapNet == null ? null : mapNet * lot }; };
+// the view's hours in UTC minutes of the day: 10:00-17:59 PKT = 05:00-12:59 UTC (PKT = UTC + 5)
+export const VIEW_HOURS = { from: 300, to: 780 };
+const umOf = (m: number) => ((m % 1440) + 1440) % 1440;
+
 // fig = Run (the play's own exit), mapFig = the Golden Map exit of the same signals (16 Dec), one lot after cost
 type ListPart = { signals: Signal[]; fig: ReturnType<typeof figures>; mapFig: ReturnType<typeof figures> };
 
@@ -60,6 +69,29 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
     return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot, mapLotNet: s.mapNet == null ? null : s.mapNet * lot }; });
   const communityFig = { oneLot: figures(community, (i) => community[i].net, period), tierLot: figures(community, (i) => community[i].lotNet, period),
     mapOneLot: figures(community, (i) => community[i].mapNet, period), mapTierLot: figures(community, (i) => community[i].mapLotNet, period) };
+  // 23 Dec Community view (the team's note): Top and the Reclaim M5-M6 line, 10:00-17:59 PKT; one lot and the tier lot (Top
+  // lots.top, the Reclaim line the Core lot lots.core); totals, days and weeks on the Golden Map exit. The old view (Core
+  // 09:00-17:59, above) stays beside it. The Reclaim line comes from the Golden Grid rows (its switches on).
+  const recAll = buildReclaimLine(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters)).filter(inP);
+  const vTop = (lo: number) => lists.Top.signals.filter((s) => umOf(s.min) >= lo && umOf(s.min) < VIEW_HOURS.to).map((s) => viewOf(s, "Top", lots.top));
+  const vRec = (lo: number) => recAll.filter((t) => umOf(t.min) >= lo && umOf(t.min) < VIEW_HOURS.to).map((t) => viewOf(t, "Reclaim M5-M6", lots.core));
+  const byMin = (a: ViewSig, b: ViewSig) => a.min - b.min || (a.line === b.line ? b.tf - a.tf : a.line === "Top" ? -1 : 1);
+  const vf = (xs: ViewSig[]) => ({ one: figures(xs, (i) => xs[i].mapNet, period), tier: figures(xs, (i) => xs[i].mapLotNet, period) });
+  const vT = vTop(VIEW_HOURS.from), vR = vRec(VIEW_HOURS.from), vB = [...vT, ...vR].sort(byMin);
+  // item 7, on paper (worked out, not applied): each one the view with that change
+  const dropFirst = (xs: ViewSig[]) => { const seen = new Set<string>(); return xs.filter((x) => { const d = dayOf(x.min); if (seen.has(d)) return true; seen.add(d); return false; }); };
+  const PAPER_VIEW: [string, string, ViewSig[]][] = [
+    ["first", "Not the first signal of the day", dropFirst(vB)],
+    ["firstTop", "Top that is not the first Top of the day", [...dropFirst(vT), ...vR]],
+    ["double", "Top with a double only", [...vT.filter((x) => x.double), ...vR]],
+    ["coreB", "Without the Core Bounces (Bounce M10-M15, Top by the double)", [...vT.filter((x) => !(x.play === "Bounce" && x.tf < 20)), ...vR]],
+    ["daily", "Top against the daily label only with a double", [...vT.filter((x) => x.daily !== false || x.double), ...vR]],
+    ["from09", "Both lines from 09:00 PKT", [...vTop(240), ...vRec(240)]],
+    ["rec05", "The Reclaim line from 05:00 PKT (Top from 10:00)", [...vT, ...vRec(0)]],
+  ];
+  const view = { top: { signals: vT, ...vf(vT) }, reclaim: { signals: vR, ...vf(vR) }, both: { signals: vB, ...vf(vB) },
+    old: { one: figures(community, (i) => community[i].mapNet, period), tier: figures(community, (i) => community[i].mapLotNet, period) },
+    paper: PAPER_VIEW.map(([key, label, xs]) => { const ys = [...xs].sort(byMin); return { key, label, signals: ys, ...vf(ys) }; }), lots: { top: lots.top, reclaim: lots.core } };
   const wide = lists.Wide.signals, wideAll = listOf(shownAll, "Wide");
   const wideTier = figures(wide, (i) => wide[i].tierNet, period), wideTierMap = figures(wide, (i) => wide[i].mapTierNet, period);
   // Golden Gate itself: every trade taken with the rules (the four plays), one lot and the lot used, after the cost
@@ -137,7 +169,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const m15Sig = { set: m15, held: heldW, lotWide: lots.wide,
     one: { withF: figures(wNo, (i) => wNo[i].mapNet, period), without: figures(wideAll, (i) => wideAll[i].mapNet, period) },
     tier: { withF: figures(wNo, (i) => wNo[i].mapTierNet, period), without: figures(wideAll, (i) => wideAll[i].mapTierNet, period) } };
-  return { m15: m15Sig, paper22, paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
+  return { view, m15: m15Sig, paper22, paper, wideGuard, newSwitches, harvestBefore, harvestPaper, signals: shown, night, lists, wideTier, wideTierMap, community, communityFig, gg: { oneLot: ggOne, lotUsed: ggLot, mapOneLot: ggMapOne, mapLotUsed: ggMapLot }, harvest, tests, together, period, lots };
 }
 
 // 17 Dec account planner: the trades of Golden Signals and Golden Harvest with their rows (entry, stop, exit times), every

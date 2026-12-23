@@ -352,7 +352,7 @@ const TOOLS = [
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
-        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view), the Reclaim M5-M6 list (22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
+        list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view: Top + Reclaim M5-M6, 10:00-17:59 PKT), Old community (the old view, Core 09:00-17:59 PKT), the Reclaim M5-M6 list (22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
         section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
         rows: { type: "number", description: "How many rows of that list (default 0, max 3000)" },
         switch_m15_wide: { type: "string", description: "23 Dec 'Signals M15 filter' for the Wide-tier signals (not Top, not Core): a signal is not sent when the last closed M15 candle at its entry minute closed against its side of the M15 EMA 50 (buy below, sell above; on it = sent); on (default, as the page opens) or off" },
@@ -936,7 +936,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const rep = signalsReport(data, fromMs, toMs, undefined, m15);
     const fig = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ ...x, weeks: { ...x.weeks } });
     const want = typeof a.list === "string" ? LISTS.find((l) => l.toLowerCase() === a.list!.toString().trim().toLowerCase()) : undefined;
-    const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "community";
+    const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "old community";
+    const wantView = typeof a.list === "string" && a.list.trim().toLowerCase() === "community";
     const sec = typeof a.section === "string" ? (["Early", "Community", "Night"] as const).find((k) => k.toLowerCase() === String(a.section).trim().toLowerCase()) : undefined;
     const n = rowsWanted(a.rows);
     const row = (x: Signal) => ({ key: x.key, time_utc: x.t0, section: x.section, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, result: x.net, golden_map_result: x.mapNet, golden_map_exit: x.mapHow || null, exit_utc: x.exitIso, double: x.double,
@@ -963,7 +964,12 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
         golden_harvest: (() => { const sm = (x: typeof rep.harvest.map) => ({ profit: x.total, worst_drawdown: x.drop.amount, worst_day: x.days.worst ? { day: x.days.worst[0], usd: x.days.worst[1] } : null, losing_days: x.days.losing, trades: x.n });
           return { live_item9_grid_trades_switched: sm(rep.harvest.map), before_item9: sm(rep.harvestBefore.map), paper_switches_on_all_trades: sm(rep.harvestPaper.map) }; })() },
       sections: Object.fromEntries(LISTS.map((l) => [l, Object.fromEntries((["Early", "Community", "Night"] as const).map((k) => [k, fig(rep.lists[l].sec[k].fig)]))])),
-      community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot) },
+      community: { one_lot: fig(rep.communityFig.oneLot), tier_lot: fig(rep.communityFig.tierLot), note: "the OLD Community view (Core 09:00-17:59 PKT, Run exit); the view now is community_view" },
+      // 23 Dec: the Community view now - Top and the Reclaim M5-M6 line, 10:00-17:59 PKT, Golden Map exit after $17 a lot
+      community_view: (() => { const V = rep.view, vfm = (x: { one: typeof V.both.one; tier: typeof V.both.one }) => ({ one_lot: fig(x.one), tier_lots: fig(x.tier) });
+        return { note: "Two lines 10:00-17:59 PKT (05:00-12:59 UTC): Top (Top · Confirmed = a Top signal with a double) and Reclaim M5-M6 (the first taken Reclaim M5 or M6 of a move: same side, more than 5 minutes after the Reclaim M5/M6 before it on that side, either chart, any hour; same minute: the M6; from the Golden Grid rows). Totals, days and weeks on the Golden Map exit, after $17 a lot. old_view = Top and Core 09:00-17:59 PKT (until 23 Dec). paper = worked out, not applied. Rows: list=Community (old view rows: list=Old community)",
+          lots: V.lots, together: vfm(V.both), top: { ...vfm(V.top), confirmed: V.top.signals.filter((x) => x.double).length }, reclaim_m5_m6: vfm(V.reclaim), old_view: vfm(V.old),
+          paper: V.paper.map((p) => ({ key: p.key, what: p.label, ...vfm(p), change_one_lot: p.one.total - V.both.one.total, change_tier_lots: p.tier.total - V.both.tier.total })) }; })(),
       // 15 Dec: the three tagged tests (apart from the signals) and all signals and tests together
       tests: rep.tests.map((x) => ({ test: x.name, hours: x.hours, what: x.what, test_lot: x.lot, at_test_lot: fig(x.testLot), one_lot: fig(x.oneLot), golden_map_at_test_lot: mf(x.mapTestLot), golden_map_one_lot: mf(x.mapOneLot), with_the_tide_and_quiet: x.tagged ? { signals: x.tagged.n, golden_map_at_test_lot: mf(x.tagged.mapTestLot) } : null })),
       // 22 Dec item 17: paper lists (data only, not traded) and the Wide-only signals with the Guard exit
@@ -979,7 +985,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       paper_lists: rep.paper.map((x) => ({ list: x.name, hours: x.hours, what: x.what, one_lot: fig(x.oneLot), golden_map_one_lot: mf(x.mapOneLot) })),
       wide_only_guard_exit: { signals: rep.wideGuard.n, one_lot: fig(rep.wideGuard.oneLot), tier_lot: fig(rep.wideGuard.tierLot), golden_map_one_lot: mf(rep.wideGuard.mapOneLot) },
       all_signals_and_tests: { at_lots: fig(rep.together.atLot), one_lot: fig(rep.together.oneLot), most_open: rep.together.open, note: "Bounce and Rebound signals = the Wide list at the tier lot (Top 2 / Core 1 / Wide 0.5); Reclaim M5-M6 at the Core lot; the other tests at 0.5 lot" },
-      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null, tag: x.tag || null, tide: x.tide, h1_adx: x.adx })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
+      rows: wantTest ? wantTest.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, test: x.test, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, result: x.net, golden_map_result: x.mapNet, result_1_lot: x.net, result_test_lot: x.lotNet, golden_map_1_lot: x.mapNet, golden_map_test_lot: x.mapLotNet, golden_map_exit: x.mapHow || null, tag: x.tag || null, tide: x.tide, h1_adx: x.adx })) : wantView ? rep.view.both.signals.slice(0, n).map((x) => ({ key: x.key, time_utc: x.t0, line: x.line, label: x.label, play: x.play, chart: x.tf, side: x.side, zone: x.zone, entry: x.entry, exit_utc: x.exitIso, golden_map_1_lot: x.mapNet, golden_map_exit: x.mapHow || null, lot: x.lot, golden_map_at_lot: x.mapLotNet, double: x.double })) : wantCommunity ? rep.community.slice(0, n).map((x) => ({ ...row(x), label: x.label, lot: x.lot, result_at_lot: x.lotNet, golden_map_at_lot: x.mapLotNet })) : listRows.slice(0, n).map(row) });
   }
   if (name === "golden_demos") return r2(await goldenTool(pub, a));
   if (name === "golden_dashboard") return r2(await dashboardTool(pub, a, db));

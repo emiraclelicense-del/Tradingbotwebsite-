@@ -36,6 +36,7 @@ export type Trade = {
   block: number; hours: boolean;     // in the signal hours
   section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
   m15x: boolean;                     // 23 Dec Signals M15 filter: the last closed M15 candle at the entry minute closed against the trade's side of its EMA 50
+  daily?: boolean | null;            // 23 Dec Community view: the daily-trend part of the tide (false = against the daily label)
 };
 export type Signal = Trade & {
   net: number | null;                // one lot after cost
@@ -80,7 +81,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
     const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
       t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS, m15x: m15Against(r) });
+      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS, m15x: m15Against(r), daily: r.f4?.tide?.daily ?? null });
   }
   trades.sort(byTime);
   // blocks: per play and side, 5 minutes or less after the block's last trade
@@ -234,6 +235,26 @@ export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAU
   }
   return out;
 }
+// 23 Dec Community view, item 2: the "Reclaim M5-M6" line beside Top. A signal = the first taken Reclaim on M5 or M6 of a move:
+// the same side and more than 5 minutes after the Reclaim M5 or M6 before it on that side (either chart, any hour, a signal or
+// not); M5 and M6 in the same minute: the M6. rows = the Golden Grid rows (its switches on), as the team worked it out; the hours
+// (10:00-17:59 PKT) are cut by the caller. Golden Map exit, after $17 a lot.
+export function buildReclaimLine(rows: Row[]): Trade[] {
+  const ts: Trade[] = [];
+  for (const r of rows) {
+    if (r.play !== 3 || !r.rl || !r.rl.inR || !Number.isFinite(Date.parse(r.rl.t0)) || ![5, 6].includes(Number(r.tf))) continue;
+    const exitIso = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", min = cutMin(r.rl.t0);
+    const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
+    ts.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: "Reclaim", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
+      t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
+      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false, m15x: m15Against(r), daily: r.f4?.tide?.daily ?? null });
+  }
+  ts.sort(byTime);   // same minute: the higher chart (M6) first
+  const last = new Map<string, number>(), out: Trade[] = [];
+  for (const t of ts) { const o = last.get(t.side); if (o == null || t.min - o > 5) out.push(t); last.set(t.side, t.min); }
+  return out;
+}
+
 // the most trades and the most lots open at the same time (entry minute to exit minute; a trade closed in a minute no longer
 // counts in that minute)
 export function concurrency(xs: { min: number; exitMin: number; lot: number }[]) {

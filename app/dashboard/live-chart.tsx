@@ -322,6 +322,15 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const rl = ruler?.b ? { usd: ruler.b.p - ruler.a.p, min: Math.round(Math.abs(ruler.b.t - ruler.a.t) / 60) } : null;
   const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
   const nowMin = Math.floor(sec / 60000) || lastM;
+  // 23 Dec (user): the time left in the forming candle of the chart's timeframe, under the last price on the price scale, as on
+  // TradingView; moves every second while the market is open
+  const cdTag = (() => {
+    const A = api.current, now = sec || Date.now(); if (!A || !B.length || !marketOpen(now)) return null;
+    const last = B[B.length - 1], p = live?.px ?? last.c, y = A.cs.priceToCoordinate(p), w = A.chart.priceScale("right").width(); if (y == null || !(w > 0)) return null;
+    const left = Math.max(0, Math.floor(((bucket(Math.floor(now / 60000), tf) + tf) * 60000 - now) / 1000)), h = Math.floor(left / 3600), mm = Math.floor((left % 3600) / 60), ss = left % 60;
+    const txt = `${h ? `${h}:${String(mm).padStart(2, "0")}` : String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+    return <span className={`gd-live-left ${p >= last.o ? "up" : "dn"}`} style={{ top: Math.round(y + 10), width: w }} title={`${TFS.find((x) => x[1] === tf)?.[0]} candle closes in`}>{txt}</span>;
+  })();
 
   return <div ref={box} className={`gd-live ${fs ? `gd-live-fs${fsMore ? "" : " gd-live-fs-min"}` : ""}`}>
     <div className="gd-live-bar">
@@ -356,7 +365,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
       : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub">({tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to TradingView` : ", measuring its distance to TradingView: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
-    <div ref={el} className="gd-live-chart" />
+    <div className="gd-live-cw"><div ref={el} className="gd-live-chart" />{cdTag}</div>
 
     {(!fs || fsMore) && <>
     <div className="gd-live-panel">

@@ -526,6 +526,10 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 /* phone / small window full screen: the buttons and switches each on one line that scrolls sideways, so the chart keeps the height */
 @media (max-width:900px){.gd-live-fs-min .gd-live-bar{gap:6px}.gd-live-fs-min .gd-live-tfs,.gd-live-fs-min .gd-live-tools{max-width:100%}.gd-live-fs-min .gd-live-tfs,.gd-live-fs-min .gd-live-tools,.gd-live-fs-min .gd-live-layers{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
   .gd-live-fs-min .gd-live-tfs>*,.gd-live-fs-min .gd-live-tools>*,.gd-live-fs-min .gd-live-layers>*{flex-shrink:0}.gd-live-fs-min .gd-live-cd{display:none}}
+.gd-live-cw{position:relative;display:flex;flex-direction:column}
+.gd-live-left{position:absolute;right:0;z-index:3;pointer-events:none;text-align:center;font-size:11px;line-height:15px;color:#fff;font-variant-numeric:tabular-nums;border-radius:2px}
+.gd-live-left.up{background:var(--gd-up)}.gd-live-left.dn{background:var(--gd-dn)}
+.gd-live-fs-min .gd-live-cw{flex:1 1 auto;min-height:200px}
 .gd-live-fs>*{flex-shrink:0}.gd-live-fs-min{overflow:hidden}.gd-live-fs-min .gd-live-chart{flex:1 1 auto;height:auto;min-height:200px}
 @media (max-width:640px){.gd-live-chart{height:380px}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}.gd-live-fs-min .gd-live-chart{height:auto}}
 .gd-live-alerts{border:1px solid var(--gd-border);border-radius:12px;padding:10px 12px;background:var(--gd-card2);display:flex;flex-direction:column;gap:8px}

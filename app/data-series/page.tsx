@@ -25,6 +25,22 @@ export default function DataSeriesPage() {
   const [sel, setSel] = useState<Set<string>>(new Set()), [listMsg, setListMsg] = useState("");
   // Kaiser 23 Dec: the delete may take a part of a series (as_of from / to, both included; empty = from the first / to the last row)
   const [delFrom, setDelFrom] = useState(""), [delTo, setDelTo] = useState(""), [prefix, setPrefix] = useState("");
+  const [selN, setSelN] = useState<number | null>(null);   // the rows of the selected series in those as_of days (public read, no key)
+  const selKey = [...sel].sort().join(",");
+  useEffect(() => {
+    setSelN(null);
+    const ids = selKey ? selKey.split(",") : [];
+    if (!ids.length || (delFrom && delTo && delTo < delFrom)) return;
+    let stop = false;
+    const id = setTimeout(async () => {
+      let q = supabase.from("data_series").select("series_id", { count: "exact", head: true }).in("series_id", ids);
+      if (delFrom) q = q.gte("as_of", delFrom);
+      if (delTo) q = q.lte("as_of", delTo);
+      const { count, error } = await q;
+      if (!stop) setSelN(error ? null : count ?? 0);
+    }, 400);
+    return () => { stop = true; clearTimeout(id); };
+  }, [selKey, delFrom, delTo, tick]);
   const [pick, setPick] = useState(""), [rows, setRows] = useState<SeriesRow[]>([]), [loading, setLoading] = useState(false);
 
   const table = useMemo(() => (text ? parseCSV(text) : []), [text]);
@@ -174,7 +190,7 @@ export default function DataSeriesPage() {
       {list.length > 0 && <div className="ds-row">
         <label>Delete as_of from <input type="date" value={delFrom} onChange={(e) => setDelFrom(e.target.value)} /></label>
         <label>to (included) <input type="date" value={delTo} onChange={(e) => setDelTo(e.target.value)} /></label>
-        <button type="button" className="ds-del" disabled={busy || !sel.size} onClick={() => remove([...sel])}>Delete selected ({sel.size}){delFrom || delTo ? ", these days" : ""}</button>
+        <button type="button" className="ds-del" disabled={busy || !sel.size} onClick={() => remove([...sel])}>Delete shown ({sel.size} series · {selN == null ? (sel.size ? "…" : 0) : selN.toLocaleString()} rows){delFrom || delTo ? ", these days" : ""}</button>
         <span className="ds-dim">empty from / to = the whole series; also used by the Delete button of each row. The number of rows is shown before anything is deleted. An upload replaces the rows with the same series_id and as_of.</span>
       </div>}
       {listMsg && <p className="ds-info">{listMsg}</p>}

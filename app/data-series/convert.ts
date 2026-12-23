@@ -122,17 +122,20 @@ function cotName(c: string): { id: string; unit: string } | null {
 }
 function cot(t: string[][]): Converted {
   const [head, ...body0] = t, di = dateCol(head), mi = head.findIndex((x) => /market_and_exchange|market_name|^market$|contract_market_name|commodity_name/i.test(x));
+  // Kaiser 23 Dec: a publish-time column in the file (e.g. available_from_utc) wins over the release rule, row by row
+  const pi = pubColOf(head, di); let fromCol = 0;
   const body = mi >= 0 ? body0.filter((r) => /gold/i.test(r[mi] ?? "") && !/micro|mini|e-mini|options/i.test(r[mi] ?? "")) : body0;
   // each series from one column only (the first one that maps to it); the rest are listed
-  const taken = new Map<string, number>(), cols = head.map((c, j) => { if (j === di || j === mi) return null; const n = cotName(c); if (!n || taken.has(n.id)) return null; taken.set(n.id, j); return n; });
-  const left = head.filter((_, j) => j !== di && j !== mi && !cols[j]);
+  const taken = new Map<string, number>(), cols = head.map((c, j) => { if (j === di || j === mi || j === pi) return null; const n = cotName(c); if (!n || taken.has(n.id)) return null; taken.set(n.id, j); return n; });
+  const left = head.filter((_, j) => j !== di && j !== mi && j !== pi && !cols[j]);
   const rows: SeriesRow[] = []; let skipped = 0; const dates = new Set<string>(), checks: string[] = [];
   for (const r of body) { const d = ymd(r[di]); if (!d) { skipped++; continue; } dates.add(d);
     const got: Record<string, [number, string]> = {};
     cols.forEach((n, j) => { if (!n) return; const v = num(r[j]); if (v == null) { skipped++; return; } got[n.id] = [v, n.unit]; });
     // the nets, when the file has only the long and short columns
     for (const g of ["MM", "PROD", "SWAP", "OTHER", "NONREPT"]) { const L = got[`COT_GOLD_${g}_LONG`], S = got[`COT_GOLD_${g}_SHORT`]; if (got[`COT_GOLD_${g}_NET`] == null && L && S) got[`COT_GOLD_${g}_NET`] = [L[0] - S[0], "contracts"]; }
-    for (const [id, [v, unit]] of Object.entries(got)) rows.push({ series_id: id, as_of: d, available_from_utc: cotAvailable(d), value: v, unit, source: "CFTC" }); }
+    const pt = pi >= 0 ? pubTime(r[pi]) : null; if (pt) fromCol++;
+    for (const [id, [v, unit]] of Object.entries(got)) rows.push({ series_id: id, as_of: d, available_from_utc: pt ?? cotAvailable(d), value: v, unit, source: "CFTC" }); }
   // checks: one report a week, on a Tuesday
   const ds = [...dates].sort(), wk = new Map<string, string[]>();
   for (const d of ds) { if (dow(d) !== 2 && !cotRelease(d) && !(d >= COT_TWICE_FROM && (dow(d) === 1 || dow(d) === 3))) checks.push(`${d} is not a Tuesday (${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow(d)]}): COT reports are as of a Tuesday`);
@@ -141,7 +144,7 @@ function cot(t: string[][]): Converted {
   for (let i = 1; i < ds.length; i++) { const gap = (Date.parse(ds[i]) - Date.parse(ds[i - 1])) / 86400000; if (gap > 7.5) checks.push(`gap of ${Math.round(gap)} days between ${ds[i - 1]} and ${ds[i]}`); }
   const two = [...wk.values()].filter((xs) => xs.length > 1 && xs.every((x) => cotRelease(x) || x >= COT_TWICE_FROM));
   return { kind: "cot", rows, skipped, notes: [`${ds.length} reports${mi >= 0 ? " (gold rows only)" : ""}`, `${taken.size} columns kept${left.length ? `, ${left.length} left out (changes, % of open interest, old / other crop, spreads, codes)` : ""}`,
-    "available_from_utc = 15:30 New York (20:30 UTC winter, 19:30 UTC summer) on the release day: the Friday after the as_of Tuesday, or the CFTC release schedule day (Dec 2026 on); holiday weeks before that are flagged",
+    pi >= 0 ? `available_from_utc = the column "${head[pi]}" of the file (${fromCol} of ${body.length} reports; the rest by the release rule)` : "available_from_utc = 15:30 New York (20:30 UTC winter, 19:30 UTC summer) on the release day: the Friday after the as_of Tuesday, or the CFTC release schedule day (Dec 2026 on); holiday weeks before that are flagged",
     ...two.map((xs) => `${xs.join(" and ")}: two reports in one week, both on the CFTC release schedule (out ${xs.map((x) => cotRelease(x)).join(" and ")})`)], checks };
 }
 
@@ -179,13 +182,17 @@ function six(t: string[][]): Converted {
 
 // other: any columns. The page picks the date column, the rule for available_from_utc (or a column with the published time),
 // and for each number column whether it is kept and its series_id, unit and source.
+// Kaiser 23 Dec: a column of the file with the publish time of each row (one date and time per row, UTC unless it has its own zone)
+export const pubColOf = (head: string[], di: number) => head.findIndex((x, j) => j !== di && /publish|release|announce|available|avail_from|out_at/i.test(x));
+export const pubTime = (raw: string | undefined): string | null => { const x = (raw ?? "").trim(); if (!x) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return `${x}T00:00Z`; const t = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(x) ? x.replace(" ", "T") : `${x.replace(" ", "T")}Z`); if (Number.isFinite(t)) return iso(t); const y = ymd(x); return y ? `${y}T00:00Z` : null; };
 export type Rule = "next_day" | "next_business_noon" | "same_day_end" | "cot_friday" | "seventh_next_month" | "column";
 export const RULES: [Rule, string][] = [["next_business_noon", "Next business day, 12:00 UTC (like DFII10)"], ["next_day", "Next day, 00:00 UTC"], ["same_day_end", "Same day, 23:59 UTC"],
-  ["cot_friday", "The Friday after, 15:30 New York (like COT)"], ["seventh_next_month", "The 7th of the next month, 10:00 UTC (like China gold)"], ["column", "From a column of the file (published time)"]];
+  ["cot_friday", "The Friday after, 15:30 New York (like COT)"], ["seventh_next_month", "The 7th of the next month, 10:00 UTC (like China gold)"], ["column", "From a column of the file: the publish time of each row (UTC)"]];
 export type ColPlan = { use: boolean; id: string; unit: string; source: string };
 export type OtherOpts = { dateCol: number; rule: Rule; pubCol: number; cols: ColPlan[] };
 export const otherDefaults = (head: string[], body: string[][], prefix = "", source = ""): OtherOpts => {
-  const di = dateCol(head), pi = head.findIndex((x) => /publish|release|announce|available/i.test(x));
+  const di = dateCol(head), pi = pubColOf(head, di);
   return { dateCol: di, rule: pi >= 0 ? "column" : "next_day", pubCol: pi,
     cols: head.map((c, j) => ({ use: j !== di && j !== pi && body.slice(0, 50).some((r) => num(r[j]) != null), id: `${prefix ? snake(prefix) + "_" : ""}${snake(c)}`, unit: "", source })) };
 };
@@ -196,8 +203,7 @@ const availOf = (d: string, o: OtherOpts, r: string[]): string | null => {
     case "same_day_end": return `${d}T23:59Z`;
     case "cot_friday": return cotAvailable(d);
     case "seventh_next_month": return pbocAvailable(d);
-    case "column": { const x = (r[o.pubCol] ?? "").trim(); if (!x) return null;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return `${x}T00:00Z`; const t = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(x) ? x : `${x.replace(" ", "T")}Z`); if (Number.isFinite(t)) return iso(t); const y = ymd(x); return y ? `${y}T00:00Z` : null; }
+    case "column": return pubTime(r[o.pubCol]);
   }
 };
 function other(t: string[][], o: OtherOpts): Converted {

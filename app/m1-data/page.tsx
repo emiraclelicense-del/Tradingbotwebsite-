@@ -145,6 +145,8 @@ export default function M1DataPage() {
   const [delTf, setDelTf] = useState<Tf>("M1");
   const [delFrom, setDelFrom] = useState("");
   const [delMsg, setDelMsg] = useState("");
+  const [delN, setDelN] = useState<number | null>(null);
+  const [delEst, setDelEst] = useState(false);   // a very large filter: the database's estimate (the exact number is read before deleting)   // the candles of the filter (read without the key: the tables are public)
   const [delTo, setDelTo] = useState("");
   const [delSrc, setDelSrc] = useState("all");
   const parsed = useMemo(() => (upText ? parseCsv(upText, upZone) : null), [upText, upZone]);
@@ -358,6 +360,28 @@ export default function M1DataPage() {
   const delOk = (!delFrom || DAY.test(delFrom)) && (!delTo || DAY.test(delTo)) && (!delFrom || !delTo || delTo >= delFrom);
   const delWhat = () => `the ${delTf} candles of ${delSym.toUpperCase().trim()} from ${delFrom ? `${delFrom} 00:00` : "the first candle"} to ${delTo ? `${delTo} 23:59 UTC` : "the last candle"}, ${delSrc === "all" ? "every source (TradingView included)" : `source "${SOURCE_NAMES[delSrc] ?? delSrc}"`}`;
   const exportSel = () => { const d = delSel(); return `/api/m1-feed?symbol=${encodeURIComponent(delSym.toUpperCase().trim())}&tf=${delTf}${d.from ? `&from=${delFrom}` : ""}${d.to ? `&to=${d.to.slice(0, 10)}` : ""}${delSrc !== "all" ? `&source=${delSrc}` : ""}`; };
+  useEffect(() => {
+    setDelN(null); setDelEst(false);
+    if (!delOk) return;
+    let stop = false;
+    const id = setTimeout(async () => {
+      const sym = delSym.toUpperCase().trim(), d = delSel();
+      const read = async (how: "exact" | "estimated") => {
+        let q = delTf === "M1" ? supabase.from("m1_candles").select("t", { count: how, head: true }).eq("symbol", sym) : supabase.from("htf_candles").select("t", { count: how, head: true }).eq("symbol", sym).eq("tf", delTf);
+        if (d.from) q = q.gte("t", d.from);
+        if (d.to) q = q.lt("t", d.to);
+        if (delSrc !== "all") q = q.eq("source", delSrc);
+        return Promise.race([q.then((x) => x), new Promise<{ count: null; error: string }>((ok) => setTimeout(() => ok({ count: null, error: "slow" }), 20000))]);
+      };
+      const a = await read("exact");
+      if (stop) return;
+      if (!a.error) { setDelN(a.count ?? 0); return; }
+      const b = await read("estimated");
+      if (!stop && !b.error && b.count != null) { setDelN(b.count); setDelEst(true); }
+    }, 400);
+    return () => { stop = true; clearTimeout(id); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [delSym, delTf, delFrom, delTo, delSrc, delOk, tick]);
   async function removeRange() {
     const sym = delSym.toUpperCase().trim();
     if (!upToken) { setDelMsg("Enter the upload key (the M1 Feed token) first."); return; }
@@ -491,8 +515,8 @@ export default function M1DataPage() {
       </div>
       <div className="ds-row ds-list">
         {delOk ? <a className="tv-export" href={exportSel()} download>Export CSV</a> : <span className="ds-dim">the last day is before the first</span>}
-        <button type="button" className="ds-del" disabled={upBusy || !delOk} onClick={removeRange}>Delete…</button>
-        <span className="ds-dim">{delTf} candles of {delSym}, {delFrom || "first candle"} → {delTo || "last candle"}</span>
+        <button type="button" className="ds-del" disabled={upBusy || !delOk || delN === 0} onClick={removeRange}>Delete shown ({delN == null ? "…" : `${delEst ? "≈ " : ""}${delN.toLocaleString()}`})</button>
+        <span className="ds-dim">{delN == null ? "counting…" : `${delEst ? "about " : ""}${delN.toLocaleString()} ${delTf} candles${delEst ? " (too many to count here; the exact number is shown before deleting)" : ""}`} of {delSym}, {delFrom || "first candle"} → {delTo || "last candle"} UTC{delTf !== "M1" ? ` (the ${delTf} candles as uploaded; the ${delTf} view built from the 1-minute candles is not touched)` : ""}</span>
       </div>
       {delMsg && <p className="ds-info">{delMsg}</p>}
     </section>

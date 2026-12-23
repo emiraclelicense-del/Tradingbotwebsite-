@@ -45,6 +45,7 @@ const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not release
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridAccount, gridEquity, GRID_ACCT, HV_LOTS } from "../../golden-demos/planner";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
+import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
@@ -311,6 +312,22 @@ const TOOLS = [
         from: { type: "string", description: "From this minute (UTC, ISO or YYYY-MM-DD), included" },
         to: { type: "string", description: "Up to (not including) this minute (UTC)" },
         limit: { type: "number", description: "Max rows, default 2000, max 20000" },
+      },
+    },
+  },
+  {
+    name: "tick_seconds",
+    description: "Seconds (23 Dec): one row per second (UTC) from the MT5 tick feed on the VPS - PrimeXBT's MT5 terminal (demo account), symbol XAUUSDp, stored as XAUUSD_PXBT (the feed started 23 Dec 09:37 UTC; older days only where back-filled from the terminal's tick history). Columns: s (the second, UTC), open / high / low / close of the mid ((bid + ask) / 2) of the ticks in that second, ticks (how many), spread_avg / spread_max (ask - bid, dollars). "
+      + "compare_m1=YYYY-MM-DD (a trading day, 17:00 to 17:00 New York, named by the day it ends): every minute's seconds high / low against the page's 1-minute candle (XAUUSD, OANDA on TradingView), raw and aligned (the seconds shifted so the minute's last second closes at the candle's close, as the page shows them), with the minutes where the high or low differs by threshold (default $1) or more.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        symbol: { type: "string", description: "default XAUUSD_PXBT" },
+        from: { type: "string", description: "From this second (UTC, ISO or YYYY-MM-DD), included" },
+        to: { type: "string", description: "Up to (not including) this second (UTC)" },
+        limit: { type: "number", description: "Max rows, default 3600, max 20000" },
+        compare_m1: { type: "string", description: "a trading day YYYY-MM-DD: compare its seconds with the page's 1-minute candles" },
+        threshold: { type: "number", description: "with compare_m1: the dollar difference listed (default 1)" },
       },
     },
   },
@@ -841,6 +858,44 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 2000, 20000));
     const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, m: new Date(String(r.m)).toISOString().replace(/:00\.000Z$/, "Z") }));
     return { symbol: sym, count: out.length, ...note(more), rows: out };
+  }
+  if (name === "tick_seconds") {
+    const sym = typeof a.symbol === "string" && a.symbol.trim() ? a.symbol.trim().toUpperCase() : "XAUUSD_PXBT";
+    if (!/^[A-Z0-9_]{1,32}$/.test(sym)) throw new Error("symbol = A-Z 0-9 _ (e.g. XAUUSD_PXBT)");
+    const noTbl = (m: string) => (m.includes("tick_seconds") ? "the tick_seconds table is not created yet" : m);
+    const COLS = "s,open,high,low,close,ticks,spread_avg,spread_max";
+    type SR = { s: string; open: number; high: number; low: number; close: number; ticks: number; spread_avg: number; spread_max: number };
+    const day = typeof a.compare_m1 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.compare_m1.trim()) ? a.compare_m1.trim() : "";
+    if (day) {
+      const d0 = new Date(tradingDayStart(day)).toISOString(), d1 = new Date(tradingDayEnd(day)).toISOString(), thr = typeof a.threshold === "number" && a.threshold > 0 ? a.threshold : 1;
+      const { rows: sr } = await paged(() => pub.from("tick_seconds").select(COLS).eq("symbol", sym).gte("s", d0).lt("s", d1).order("s", { ascending: true }), 200000).catch((e: Error) => { throw new Error(noTbl(e.message)); });
+      const { rows: mr } = await paged(() => db.from("m1_candles").select("t,o,h,l,c").eq("symbol", "XAUUSD").gte("t", d0).lt("t", d1).order("t", { ascending: true }), 5000);
+      const byMin = new Map<number, { h: number; l: number; c: number; n: number; secs: number }>();
+      for (const r of sr as SR[]) { const m = Math.floor(Date.parse(r.s) / 60000), x = byMin.get(m);
+        if (!x) byMin.set(m, { h: r.high, l: r.low, c: r.close, n: r.ticks, secs: 1 }); else { x.h = Math.max(x.h, r.high); x.l = Math.min(x.l, r.low); x.c = r.close; x.n += r.ticks; x.secs++; } }
+      const r2 = (v: number) => Math.round(v * 100) / 100, list: Record<string, unknown>[] = [], shifts: number[] = [];
+      let both = 0, rawN = 0, alN = 0, m1N = 0;
+      for (const c of mr as { t: string; o: number; h: number; l: number; c: number }[]) {
+        m1N++; const m = Math.floor(Date.parse(c.t) / 60000), x = byMin.get(m); if (!x) continue; both++;
+        const sh = c.c - x.c, dh = x.h - c.h, dl = x.l - c.l, ah = dh + sh, al = dl + sh; shifts.push(sh);
+        const raw = Math.abs(dh) >= thr || Math.abs(dl) >= thr, ali = Math.abs(ah) >= thr || Math.abs(al) >= thr;
+        if (raw) rawN++; if (ali) alN++;
+        if (raw || ali) list.push({ minute_utc: new Date(m * 60000).toISOString().replace(":00.000Z", "Z"), m1: { high: c.h, low: c.l, close: c.c }, seconds: { high: r2(x.h), low: r2(x.l), close: r2(x.c), seconds: x.secs, ticks: x.n },
+          raw_diff: { high: r2(dh), low: r2(dl) }, shift_to_m1_close: r2(sh), aligned_diff: { high: r2(ah), low: r2(al) } });
+      }
+      shifts.sort((p, q) => p - q);
+      return { symbol: sym, trading_day: day, from_utc: d0, to_utc: d1, seconds_rows: sr.length, m1_candles: m1N, minutes_with_both: both, threshold_usd: thr,
+        median_shift_to_m1_close: shifts.length ? r2(shifts[Math.floor(shifts.length / 2)]) : null,
+        minutes_differing_raw: rawN, minutes_differing_aligned: alN,
+        note: sr.length ? "diff = seconds minus the 1-minute candle; aligned = the seconds shifted by the minute's close difference (PrimeXBT, aligned)" : "no seconds stored for this day yet (the feed started 23 Dec 09:37 UTC; older days need the feed's back-fill)",
+        minutes: list.slice(0, 2000), ...(list.length > 2000 ? { cut: `${list.length} minutes, the first 2000 shown` } : {}) };
+    }
+    const f = iso(a.from), t = iso(a.to);
+    const build = () => { let q = pub.from("tick_seconds").select(COLS).eq("symbol", sym); if (f) q = q.gte("s", f); if (t) q = q.lt("s", t); return q.order("s", { ascending: !f && !t ? false : true }); };
+    const { rows, more } = await paged(build, lim(a.limit, 3600, 20000)).catch((e: Error) => { throw new Error(noTbl(e.message)); });
+    const out = (rows as SR[]).map((r) => ({ ...r, s: new Date(r.s).toISOString().replace(".000Z", "Z") }));
+    if (!f && !t) out.reverse();
+    return { symbol: sym, source: "PrimeXBT MT5 terminal (demo), XAUUSDp, mid of bid / ask", count: out.length, ...note(more), rows: out };
   }
   if (name === "golden_harvest") {
     const data = await goldenForTools(pub);

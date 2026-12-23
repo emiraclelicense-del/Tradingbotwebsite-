@@ -343,3 +343,21 @@ create or replace view public.tick_summary_list with (security_invoker = true) a
   select symbol, count(*)::int as rows, min(m) as first_m, max(m) as last_m, max(source) as source, max(loaded_at) as loaded_at
   from public.tick_summary group by symbol;
 grant select on public.tick_summary_list to anon, authenticated, service_role;
+
+-- Seconds (23 Dec open list B6): one row per second (UTC) per symbol from the MT5 tick feed (GoldenTickFeed.mq5 v2 on the VPS,
+-- PrimeXBT XAUUSDp as XAUUSD_PXBT): open / high / low / close of the mid ((bid + ask) / 2) of the ticks in that second, ticks =
+-- how many, spread = ask - bid (average and largest). Written by /api/live-tick (service role): upsert by (symbol, s). Read by the
+-- connector (tick_seconds) and the pages.
+create table if not exists public.tick_seconds (
+  symbol text not null,
+  s timestamptz not null,
+  open double precision, high double precision, low double precision, close double precision,
+  ticks integer, spread_avg double precision, spread_max double precision,
+  source text not null default '',
+  primary key (symbol, s)
+);
+alter table public.tick_seconds enable row level security;
+grant select on public.tick_seconds to anon, authenticated;
+grant select, insert, update, delete on public.tick_seconds to service_role;
+drop policy if exists "Anyone can read the seconds" on public.tick_seconds;
+create policy "Anyone can read the seconds" on public.tick_seconds for select using (true);

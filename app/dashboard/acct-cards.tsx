@@ -1,0 +1,25 @@
+"use client";
+// 24 Dec (user): the Fixed / Ladder / Weekly account cards of the three products on the dashboard too (Results, under the product
+// cards), the same cards and trades as on each product's own page, for the period of the dashboard
+import { useMemo, useState } from "react";
+import AcctLinesCard from "../golden-demos/acct-lines-card";
+import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_SPEC, gridAcctTrades } from "../golden-demos/acct-lines";
+import type { FourData } from "../golden-demos/four";
+import type { PTrade } from "../golden-demos/planner";
+import type { Prod, Product } from "./model";
+
+export default function AcctCards({ prods, four, from, to, label, loading }: { prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; from: number; to: number; label: string; loading: boolean }) {
+  const [tests, setTests] = useState(true);
+  const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b;
+  const g = prods.grid, s = prods.signals, h = prods.harvest;
+  const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotOf).filter(inP) : []), [g, loading, a, b]);
+  const sigT = useMemo(() => ((tests ? s?.acct : s?.acctNoTests) ?? []).filter(inP), [s, tests, a, b]);
+  const hvT = useMemo(() => (h?.acct ?? []).filter(inP), [h, a, b]);
+  return <>
+    <AcctLinesCard spec={GRID_SPEC} trades={gridT} four={four} period={label} loading={loading || !g} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />
+    <AcctLinesCard spec={SG_SPEC} trades={sigT} four={four} period={label} loading={loading || !s}
+      planTxt={`Plan = a quarter of the page lots: the Wide list once a signal at its tier lot (Top ${SG_LOTS.top}, Core ${SG_LOTS.core}, Wide ${SG_LOTS.wide})${tests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
+      extra={<>Tests: <button type="button" className={`gm-link${tests ? " positive" : ""}`} aria-pressed={tests} onClick={() => setTests(!tests)}>{tests ? "with the three tests" : "without the tests"}</button></>} />
+    <AcctLinesCard spec={HV_SPEC} trades={hvT} four={four} period={label} loading={loading || !h} planTxt="Plan = each trade at its Harvest lot plan (1 x); Fixed = 1.25 x the plan." />
+  </>;
+}

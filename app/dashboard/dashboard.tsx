@@ -31,6 +31,7 @@ import Conditions from "./conditions";
 import Exits from "./exits";
 import Zones from "./zones";
 import Signals from "./signals";
+import AcctCards from "./acct-cards";
 import { testsProd } from "./data-signals";
 import type { ZoneTouch } from "./data-cond";
 import Risk from "./risk";
@@ -251,8 +252,9 @@ export default function GoldenDashboard() {
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <><Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin} />
               {/* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */}
-              {prods[f.product] && <DayMinuteCard f={f} p={prods[f.product]!} four={data.four} utc={utc} high={high} period={{ from: per.from, to: per.to }} />}</>
-            : s.k === "results" ? <Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} high={high} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />
+              {prods[f.product] && <DayMinuteCard f={f} p={prods[f.product]!} four={data.four} utc={utc} high={high} period={{ from: per.from, to: per.to }} />}
+              <AcctCards prods={prods} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
+            : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} high={high} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ /><AcctCards prods={prods} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
             : s.k === "switches" && isGrid ? (<><GridSwitches g={grid} product="grid" data={data} loading={loading} fromMs={per.from} toMs={per.to} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} /><SwitchLog />{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)
             : s.k === "switches" ? <><GridSwitches g={grid0} product={f.product} data={data} loading={loading} fromMs={per.from} toMs={per.to} onSw={flipSw} onReset={() => setGsw({})} from="" to="" label={per.dayLabel} /><ProductSwitches product={f.product} data={data} loading={loading} /><SwitchLog /></>
             : s.k === "replay" ? <ReplayView />

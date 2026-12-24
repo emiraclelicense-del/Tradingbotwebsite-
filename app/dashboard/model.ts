@@ -3,7 +3,8 @@
 // every product the same way.
 import { ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
-import { ptOf, sizeTrades } from "../golden-demos/planner";
+import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { signalsAcctTrades } from "../golden-demos/acct-lines";
 import { HV_ACCT, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -36,7 +37,9 @@ export type G = ReturnType<typeof gridOf>;
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row
 // (mapNet / mapX: Golden Harvest's own Golden Map result after cost at one lot and its exit minute, as the Harvest page has them)
 // one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number> };
+// acct / acctNoTests (24 Dec, the account cards on the dashboard): the trades of the product's Fixed / Ladder / Weekly card, as on
+// its own page (Golden Signals: with and without the three tests; Golden Grid: worked out from g)
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[] };
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, one: ONE_LOT, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used (base lot 0.1)" };
@@ -45,12 +48,12 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     // Golden Signals: every signal of the Wide list (Top and Core are inside it) at its tier lot
     const rows: Row[] = [];
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
-    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)" };
+    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false) };
   }
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
   // the trades it leaves out (not placed) - each trade's lot, Golden Map result and exit exactly as on the Harvest page
-  const hg = hvGolden(data, HV_SW, "all", "", "", loading), rec = sizeTrades(hvRecord(hg, src, HV_SW), 1, HV_ACCT, "none", true).T;
+  const hg = hvGolden(data, HV_SW, "all", "", "", loading), rec0 = hvRecord(hg, src, HV_SW), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
   const by = new Map<string, Row>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const r of hg.all) by.set(keyOf(r), r);
   for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }
@@ -66,7 +69,7 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     if (!(l > 0)) continue;
     rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
   }
-  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)

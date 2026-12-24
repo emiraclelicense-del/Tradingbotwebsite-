@@ -62,7 +62,10 @@ export const zoneLotOf = (entry: string, stop: string) => {
   const dist = Math.round(Math.abs(e - s) * 1000) / 1000;
   return { dist, lot: Math.floor(Math.min(ZL_MAX, ZL_K / dist) * 100 + 1e-9) / 100 };
 };
-export type Row = { pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+// 24 Dec (open trades by the Golden Map exit): mo = the Golden Map exit is still running on the 1-minute candles (a second close,
+// Bounce / Reclaim target, move-day / good-morning target, Rebound 3-zone target or two-close stop that holds the trade past the
+// script's own close and has not left yet); the trade counts as open until that exit, its result stays the script's until then
+export type Row = { mo?: boolean; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 // 22 Dec (decided) "New York lock": on = the lock skipped the row (off = paper, it would have); k = the ATR setting; day = the
 // trading day's closed Golden Map (lot used, after cost) at the last closed minute before the entry; dist = the entry's distance from
@@ -1511,7 +1514,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (best.get(`${r.side.toLowerCase()}|${Math.floor(T0(r) / 300000)}`) !== Number(r.tf)) continue;
       const a = simExit(r, 3, false, 240); if (a === undefined) continue;
       const a1 = { on: a1s && !preLive(r), v: a?.v ?? null, t: a?.t ?? "", px: a?.px ?? null, why: a?.why ?? "still open", was: r.map ?? null };
-      e.row = a1.on ? { ...e.row, a1, map: a1.v, mapHow: "Rebound 3-zone target", mx: a ? { t: a.t, px: a.px, used: "Rebound 3-zone target" } : undefined } : { ...e.row, a1 };
+      e.row = a1.on ? { ...e.row, a1, map: a1.v, mapHow: "Rebound 3-zone target", mx: a ? { t: a.t, px: a.px, used: "Rebound 3-zone target" } : undefined, ...(a === null ? { mo: true } : {}) } : { ...e.row, a1 };
     }
     // 22 Dec note 1 "Rebound two-close stop": a taken Rebound with the 3-zone target (as worked out above) or on M10 and up no
     // longer leaves when the zone stop is touched: it leaves at the close of the N-th M5 candle in a row that closes beyond the zone
@@ -1556,7 +1559,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const vO = simRb(r, k3, false, rtcN, rtcE), vN = simRb(r, k3, true, rtcN, rtcE);
       if (vO === undefined || vN === undefined) continue;
       const base = { k3, ed, t0: vO?.t ?? "", px0: vO?.px ?? null, why0: vO?.why ?? "still open" };
-      if (x.pl == null || r.map == null || !vO || !vN) { e.row = { ...r, rtc: { on: rtc, ...base, v0: vO?.v ?? null, v: vN?.v ?? null, t: vN?.t ?? "", px: vN?.px ?? null, why: vN?.why ?? "still open" } }; continue; }
+      if (x.pl == null || r.map == null || !vO || !vN) { e.row = { ...r, rtc: { on: rtc, ...base, v0: vO?.v ?? null, v: vN?.v ?? null, t: vN?.t ?? "", px: vN?.px ?? null, why: vN?.why ?? "still open" }, ...(rtc && x.pl != null && vN === null ? { mo: true } : {}) }; continue; }
       const xMin = (iso: string | undefined) => Math.floor(Date.parse(iso ?? "") / 60000);
       const fits = k3 || Math.abs(vO.v - r.map) <= 1 || Math.abs(xMin(vO.t) - xMin(r.mx?.t)) <= 1;
       // 23 Dec (163 trades): a new trade (after the switch went live) is never left on its old exit: the new replay is used as it is
@@ -1614,6 +1617,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     type Sim = { v: number; t: string; px: number; why: string; t1: string; tp: number } | null;
     type SimO = { sc: boolean; n: number; c15: boolean; far: boolean; tgt: number | null; lk: number };
     const F4 = data.four;
+    // simEnd: the last replay ran past the newest 1-minute candle (the trade is still open on it)
+    let simEnd = false;
     const simGG = (r: Row, o: SimO): Sim => {
       const e = num(r.entry), dir = dirOf(r), s0 = Math.floor(T0(r) / 60000), used = r.mx?.used ?? "Run", own = r.xp?.t1?.px ?? null;
       if (!PX || !F4?.m5 || e == null || !Number.isFinite(s0) || s0 < PX.pb) return null;
@@ -1624,7 +1629,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         t1: hitM >= 0 ? new Date(hitM * 60000).toISOString() : "", tp: Math.round(tg * 1000) / 1000 });
       let sl = em, lockAt = -1, k = 0, firstStop = true, runFirst = 0, last = NaN, hitM = -1, m = s0;
       for (; m < dEnd; m++) {
-        const i = m - PX.pb; if (i >= PX.c.length) return null;
+        const i = m - PX.pb; if (i >= PX.c.length) { simEnd = true; return null; }
         const c = PX.c[i]; if (Number.isNaN(c)) continue;
         const H = m === s0 ? c : PX.h[i], L = m === s0 ? c : PX.l[i];
         // the stops on touch: the Bounce script reads the entry minute's own high / low for its stops (its targets and the Guard move
@@ -1656,7 +1661,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       // (the M5 candle that closes at the end of the target minute counts, as in the scripts)
       const bank = part * (tg - e) * dir * 100, rs = r.play === 0 ? e + dir * 1 : e;
       for (let q = hitM; q < dEnd; q++) {
-        const i = q - PX.pb; if (i >= PX.c.length) return null;
+        const i = q - PX.pb; if (i >= PX.c.length) { simEnd = true; return null; }
         const c = PX.c[i]; if (Number.isNaN(c)) continue;
         if (q > hitM && (dir === 1 ? PX.l[i] <= rs : PX.h[i] >= rs)) return out(rs, q, r.play === 0 ? "runner stop at plus $1" : "runner stop at the entry", bank, part);
         if ((q + 1) % 5 === 0) { const sg = F4.m5[q + 1 - F4.base / 60]; if (dir === 1 ? sg === "-" : sg === "+") return out(c, q + 1, "runner: M5 close across the EMA 50", bank, part); }
@@ -1751,6 +1756,13 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const vMg = mgK && fits ? keep(simGG(r, { ...pre, tgt: mgK === "md" ? mdU : gmU, lk: mgK === "md" ? mdS : gmS })) : null;
       const mgOn = !!vMg && ((mdE_ && md) || (gmE_ && gm)), fin = mgOn ? vMg! : finB;
       if (vMg && mgK) row = { ...row, md: { on: mgOn, k: mgK, v0: finB.v, v: vMg.v, t: vMg.t, px: vMg.px, why: vMg.why + nw, t0: finB.t, why0: finB.why } };
+      // 24 Dec: a rule in use whose replay runs past the newest 1-minute candle = the Golden Map exit has not come yet (mo): the
+      // trade stays open in the open trades window and today's line until it leaves (its result is booked then, as now)
+      const runs = (o: SimO) => { simEnd = false; return simGG(r, o) == null && simEnd; };
+      const mo = (sc && scRow && !scNr && !vSc0 && runs(scO)) || (!(sc && scRow && !vSc0) && ((bt && btRow && !vBt && runs({ ...pre, tgt: btU, lk: btL ? 7 : 0 }))
+        || (rt && rtRow && fits && !vRt && runs({ ...pre, tgt: rtU, lk: rtL }))
+        || (!!mgK && fits && ((mdE_ && md) || (gmE_ && gm)) && !vMg && runs({ ...pre, tgt: mgK === "md" ? mdU : gmU, lk: mgK === "md" ? mdS : gmS }))));
+      if (mo) row = { ...row, mo: true };
       if (fin !== vOld && Math.abs(fin.v - vOld.v) >= 0.005) row = { ...row, map: Math.round((r.map + fin.v - vOld.v) * 100) / 100, mx: { ...r.mx, t: fin.t, px: fin.px, fix: true } };
       // 22 Dec fixes, item 2: a trade that used the new first target ($12 Bounce / $20 Reclaim) shows that target's price and minute
       if ((fin === vBt || fin === vRt || (mgOn && fin === vMg)) && fin && row.xp?.t1) row = { ...row, xp: { ...row.xp, t1: { ...row.xp.t1, px: fin.tp, hit: !!fin.t1, t: fin.t1, fill: !!fin.t1 } } };
@@ -1996,9 +2008,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // already past its target at the price now); and today's open P/L minute by minute (trades open in that minute, at its close).
   // live = 1-minute candles newer than the stored ones (the page reads them every minute).
   const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
-  const closeMin = (r: Row) => { const c = r.times.find(([k]) => k.startsWith("Closed"))?.[1]; const m = Date.parse(c || r.xp?.run?.t || ""); return Number.isFinite(m) ? Math.floor(m / 60000) : Infinity; };
-  // endOf = the minute a closed trade leaves today's line (default: the script's close; the Golden Dashboard gives its Golden Map exit)
-  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = closeMin): OpenBook => {
+  // endOf = the minute a trade the script closed leaves the window and today's line, Infinity = not yet (24 Dec: default its Golden
+  // Map exit, open while that exit still runs (mo); the Golden Dashboard gives the exit chosen there). Before 24 Dec the script's close.
+  const mapEndMin = (r: Row) => (r.mo ? Infinity : Math.floor(mapExitMs(r) / 60000));
+  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = mapEndMin): OpenBook => {
     const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
     let pm = -1, px: number | null = null;
     if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
@@ -2007,7 +2020,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
     const lots = z(), lotsAll = z(), banked = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
     let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
-    const op = rows.filter((r) => r.rl && taken(r) && r.rl.pl == null).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
+    // open now: no result from the script yet, or its exit (endOf) after the newest minute with a price
+    const isOpen = (r: Row) => r.rl!.pl == null || (pm > 0 ? endOf(r) > pm : endOf(r) === Infinity);
+    const op = rows.filter((r) => r.rl && taken(r) && isOpen(r)).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
     const out = op.map((r): BookRow => {
       const lot = lotFn(r), e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
       const m5 = /M5 close/.test(r.stop) || r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)");

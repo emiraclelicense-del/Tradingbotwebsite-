@@ -125,6 +125,8 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
   const out: CT[] = [], ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;   // Signals / Harvest rows are the product's already
   for (const r of p.rows) {
     if (!rowOk(r, ff)) continue;
+    // 24 Dec: a trade whose Golden Map exit still runs (mo) is open, not closed, under the Golden Map exit (booked when it leaves)
+    if (f.exit === "map" && r.mo) continue;
     const v1 = exitVal(p, r, f.exit); if (v1 == null) continue;
     const x = exitMs(p, r, f.exit), t0 = t0Of(r), at = byExit ? x : t0;
     if (!(at >= from && at < to)) continue;
@@ -143,7 +145,8 @@ export const todayStart = (now = Date.now()) => tradingDayStart(tradingDayOf(now
 export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
   // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (21 Dec)
-  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => Math.floor(exitMs(p, r, f.exit) / 60000));
+  // 24 Dec: under the Golden Map exit a trade whose Golden Map exit still runs (mo) stays open (Infinity)
+  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => (f.exit === "map" && r.mo ? Infinity : Math.floor(exitMs(p, r, f.exit) / 60000)));
 };
 export const sumOf = (b: BookSum) => b.t;
 export const entryNum = (r: Row) => num(r.entry);

@@ -2017,7 +2017,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     let pm = -1, px: number | null = null;
     if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
     const lb = lv[lv.length - 1]; if (lb && lb.m > pm) { pm = lb.m; px = lb.c; }
-    const z = (): BookSum => ({ t: 0, buy: 0, sell: 0, play: [0, 0, 0, 0] });
+    const z = (): BookSum => ({ t: 0, buy: 0, sell: 0, play: [0, 0, 0, 0, 0] });   // 24 Dec: play 4 = Golden Breakout
     const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
     const lots = z(), lotsAll = z(), banked = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
     let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
@@ -2068,7 +2068,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl), r2(ba), r2(sa)]);
       }
     }
-    return { n: out.length, byPlay: [0, 1, 2, 3].map((k) => out.filter((b) => b.r.play === k).length), lots, lotsAll, banked, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };
+    return { n: out.length, byPlay: [0, 1, 2, 3, 4].map((k) => out.filter((b) => b.r.play === k).length), lots, lotsAll, banked, risk, riskMin, m5n, noStop, pl, tgt, noTgt, hitN, px, pxT: pm > 0 ? new Date(pm * 60000).toISOString() : "", rows: out, line };
   };
   // 11 Dec evening (items 1, 2): the label of every order block. DOUBLE = in the 15 minutes before the entry the bot took
   // (with the rules) a trade on the same side that was a Bounce on M10+ or a Rebound on M15+, of another block (a block = trades

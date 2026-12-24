@@ -3,7 +3,7 @@
 // the day after). The same code for the page and the connector's golden_dashboard section "time".
 import { FOMC_MS, PKT, SESSION_LABELS, sessionOf, type Session } from "../golden-demos/engine";
 import { tradingDayOf } from "../trading-day";
-import { PARTS, closedOf, partOf, statOf, type CT, type Filters, type Prod } from "./model";
+import { PARTS, SHORT, closedOf, partOf, statOf, type CT, type Filters, type Prod } from "./model";
 
 export type Group = { k: string; label: string; ts: CT[] };
 const groupBy = (ts: CT[], keys: [string, string][], of: (t: CT) => string): Group[] => keys.map(([k, label]) => ({ k, label, ts: ts.filter((t) => of(t) === k) }));
@@ -21,9 +21,9 @@ const bandOf = (t0: number, rel: number[]) => {
 export function timeData(p: Prod, f: Filters, from: number, to: number, high: number[]) {
   const ts = closedOf(p, f, from, to, false), st = statOf(ts, null, f.cost);
   const hourOf = (t: CT) => new Date(t.t0 + PKT).getUTCHours();
-  // hour x play: [all, Bounce, Break, Rebound, Reclaim]
+  // hour x play: [all, Bounce, Break, Rebound, Reclaim, Breakout]
   const hours = Array.from({ length: 24 }, (_, h) => { const xs = ts.filter((t) => hourOf(t) === h);
-    return { h, ts: xs, all: xs.reduce((a, t) => a + t.v, 0), n: xs.length, play: [0, 1, 2, 3].map((k) => { const ys = xs.filter((t) => t.play === k); return { n: ys.length, v: ys.reduce((a, t) => a + t.v, 0) }; }) }; });
+    return { h, ts: xs, all: xs.reduce((a, t) => a + t.v, 0), n: xs.length, play: SHORT.map((_, k) => { const ys = xs.filter((t) => t.play === k); return { n: ys.length, v: ys.reduce((a, t) => a + t.v, 0) }; }) }; });
   const sessions = groupBy(ts, (Object.keys(SESSION_LABELS) as Session[]).map((s) => [s, SESSION_LABELS[s]]), (t) => sessionOf(t.r.rl!.t0));
   const parts = groupBy(ts, PARTS.map(([k, l, a, b]) => [k, `${l} ${String(a).padStart(2, "0")}:00-${String(b - 1).padStart(2, "0")}:59 PKT`]), (t) => partOf(t.t0));
   const weekdays = groupBy(ts, WEEKDAYS, (t) => String(new Date(`${t.day}T12:00:00Z`).getUTCDay()));

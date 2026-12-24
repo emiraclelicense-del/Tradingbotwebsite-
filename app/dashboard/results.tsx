@@ -78,9 +78,9 @@ export default function Results({ f, p, from, to, label, utc, four, onDay, ver =
           <tr className="gd-total"><td>TOTAL</td><td>{st.n.toLocaleString("en-US")}</td><td className={tone(st.total)}>{sg0(st.total)}</td><td className={tone(st.lowDay?.usd ?? 0)}>{st.lowDay ? `${sg0(st.lowDay.usd)} · ${dname(st.lowDay.day)}` : "—"}</td><td>{st.losingDays} / {st.days}</td></tr></tbody></table></div>
     </Card>
 
-    <Card title="The four plays" sub="The stat block for each play and the total (tap a row for its trades)">
-      <StatTable name="plays" utc={utc} grand={st.total} cost={f.cost} rows={[...plays.map((x, k) => ({ k: String(k), label: SHORT[k], col: PLAY_COL[k], ts: x })), { k: "all", label: "Total", ts, total: true }]} />
-      <div className="gd-mult">{plays.map((x, k) => { const s = statOf(x); let c = 0; const pts = [...x].sort((a, b) => a.x - b.x).map((t, i) => { c += t.v; return { k: String(i), label: `${dayP(t.x)} ${hmP(t.x)}`, a: c }; });
+    <Card title={f.product === "breakout" ? "Golden Breakout" : "The four plays"} sub="The stat block for each play and the total (tap a row for its trades)">
+      <StatTable name="plays" utc={utc} grand={st.total} cost={f.cost} rows={[...R.pk.map((k) => ({ k: String(k), label: SHORT[k], col: PLAY_COL[k], ts: plays[k] })), { k: "all", label: "Total", ts, total: true }]} />
+      <div className="gd-mult">{R.pk.map((k) => { const x = plays[k], s = statOf(x); let c = 0; const pts = [...x].sort((a, b) => a.x - b.x).map((t, i) => { c += t.v; return { k: String(i), label: `${dayP(t.x)} ${hmP(t.x)}`, a: c }; });
         return <div key={k} className="gd-mult-c"><p><i className="gd-sq" style={{ background: PLAY_COL[k] }} /><b>{SHORT[k]}</b> <b className={tone(s.total)}>{sg0(s.total)}</b></p>
           <p className="gd-sub">{s.n} trades · worst day {s.worstDay ? `${usd0(s.worstDay.usd)} (${dname(s.worstDay.day)})` : "none"}</p><Lines pts={pts} names={["balance"]} height={70} small label={`${SHORT[k]} balance`} /></div>; })}</div>
     </Card>

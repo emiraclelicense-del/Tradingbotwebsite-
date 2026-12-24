@@ -103,13 +103,15 @@ export function resultsData(p: Prod, f: Filters, from: number, to: number, four:
   const weeks = [...st.byWeek.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const weekLow = (w: string) => { let lo: [string, number] | null = null; for (const [d, v] of days) if (tradingWeekOf(d) === w && (!lo || v < lo[1])) lo = [d, v]; return lo; };
   const weekRows = [...weeks].reverse().map(([w, v]) => { const s = statOf(ts.filter((t) => tradingWeekOf(t.day) === w)), lo = weekLow(w); return { w, v, n: s.n, lo, losingDays: s.losingDays, days: s.days }; });
-  const plays = [0, 1, 2, 3].map((k) => ts.filter((t) => t.play === k));
-  const exitTable = [0, 1, 2, 3, -1].map((k) => ({ k, vs: byExit.map((xs) => sum(k < 0 ? xs : xs.filter((t) => t.play === k))) }));
-  const split = (xs: CT[], a: (t: CT) => boolean) => [0, 1, 2, 3, -1].map((k) => { const ys = k < 0 ? xs : xs.filter((t) => t.play === k); return { k, a: statOf(ys.filter(a)), b: statOf(ys.filter((t) => !a(t))) }; });
+  // 24 Dec: plays by index (4 = Golden Breakout); pk = the plays of the product (Golden Breakout: its own, else the four plays)
+  const pk = f.product === "breakout" ? [4] : [0, 1, 2, 3];
+  const plays = SHORT.map((_, k) => ts.filter((t) => t.play === k));
+  const exitTable = [...pk, -1].map((k) => ({ k, vs: byExit.map((xs) => sum(k < 0 ? xs : xs.filter((t) => t.play === k))) }));
+  const split = (xs: CT[], a: (t: CT) => boolean) => [...pk, -1].map((k) => { const ys = k < 0 ? xs : xs.filter((t) => t.play === k); return { k, a: statOf(ys.filter(a)), b: statOf(ys.filter((t) => !a(t))) }; });
   const bySide = split(ts, (t) => t.dir === 1), byTrend = split(ts.filter((t) => t.r.trend), (t) => t.r.trend === "with");
   const buySell = weeks.map(([w]) => { const ws = ts.filter((t) => tradingWeekOf(t.day) === w); return { w, buy: sum(ws.filter((t) => t.dir === 1)), sell: sum(ws.filter((t) => t.dir === -1)) }; });
   const perDay = days.map(([d]) => ({ d, n: ts.filter((t) => t.day === d).length }));
-  return { ts, st, eq, byExit, days, balance, weeks, weekLow, weekRows, plays, exitTable, bySide, byTrend, buySell, perDay, bins: binsOf(ts), leads: leadsOf(ts) };
+  return { ts, st, eq, byExit, days, balance, weeks, weekLow, weekRows, plays, pk, exitTable, bySide, byTrend, buySell, perDay, bins: binsOf(ts), leads: leadsOf(ts) };
 }
 export type ResultsData = ReturnType<typeof resultsData>;
 

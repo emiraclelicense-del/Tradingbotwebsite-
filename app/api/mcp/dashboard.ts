@@ -355,7 +355,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
     days: R.balance.map((x) => ({ day: x.day, usd: m2(x.usd), balance: m2(x.balance), lowest_equity: x.low == null ? null : m2(x.low), losing: x.usd < 0 })),
     weeks: [...R.weekRows.map((w) => ({ week_of: w.w, trades: w.n, total: m2(w.v), lowest_day: w.lo ? { day: w.lo[0], usd: m2(w.lo[1]) } : null, losing_days: `${w.losingDays} of ${w.days}` })),
       { week_of: "TOTAL", trades: st.n, total: m2(st.total), lowest_day: st.lowDay ? { day: st.lowDay.day, usd: m2(st.lowDay.usd) } : null, losing_days: `${st.losingDays} of ${st.days}` }],
-    plays: { ...Object.fromEntries(SHORT.map((s, k) => [s, statJson(statOf(R.plays[k], st.total, f.cost))])), Total: statJson(statOf(R.ts, st.total, f.cost)) },
+    plays: { ...Object.fromEntries(R.pk.map((k) => [SHORT[k], statJson(statOf(R.plays[k], st.total, f.cost))])), Total: statJson(statOf(R.ts, st.total, f.cost)) },
     plays_by_exit: Object.fromEntries(R.exitTable.map(({ k, vs }) => [k < 0 ? "Total" : SHORT[k], Object.fromEntries(EXITS.map(([, l], j) => [l, j ? { total: m2(vs[j]), vs_golden_map: m2(vs[j] - vs[0]) } : { total: m2(vs[0]) }]))])),
     plays_by_side: Object.fromEntries(R.bySide.map(({ k, a: x, b: y }) => [k < 0 ? "Total" : SHORT[k], { buy: half(x), sell: half(y) }])),
     plays_by_daily_trend: Object.fromEntries(R.byTrend.map(({ k, a: x, b: y }) => [k < 0 ? "Total" : SHORT[k], { with: half(x), against: half(y) }])),

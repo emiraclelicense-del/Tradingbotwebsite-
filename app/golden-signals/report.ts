@@ -3,6 +3,7 @@
 
 import { computeGolden, COST, GRID_SW, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
+import { boRows, gridTaken, type BoRow } from "../golden-breakout/breakout";
 import { buildReclaimLine, buildSignals, buildTests, concurrency, dayOf, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName, type Trade } from "./signals";
 
 // the team's check period: 1 Nov 22:00 to 11 Dec 22:00 UTC (30 trading days, 6 weeks)
@@ -218,5 +219,8 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
     viewC = { top: list("Top").filter(({ s }) => inH(s.min)), rec };
     return viewC;
   };
-  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests, view };
+  // 24 Dec Golden Breakout: every breakout with its Golden Grid point (the server's taken Golden Grid list; else worked out here)
+  let boC: BoRow[] | null = null;
+  const bo = () => (boC ??= data.bo?.length ? boRows(data.bo, data.gt ?? gridTaken(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters))) : []);
+  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests, view, bo };
 }

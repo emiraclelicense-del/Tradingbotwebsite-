@@ -622,7 +622,9 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
 
 // gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number; n?: number };   // n = 1-minute candles of the day   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
-export type GoldenData = { readAt?: string; bo?: BoCand[]; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+// bo = the Golden Breakout signals (/api/day-ranges); gt = the taken Golden Grid trades [entry (unix s), side] for its Golden Grid
+// point, worked out once on the server (golden-snapshot.ts) so every page and the connector use the same breakouts
+export type GoldenData = { readAt?: string; bo?: BoCand[]; gt?: [number, number][]; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {

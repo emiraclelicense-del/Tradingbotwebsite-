@@ -23,6 +23,7 @@
 //    trades; cost $17 a lot. R = ((exit - entry) x side x 100 - 17) / (|entry - stop| x 100).
 //  EMA: the first value is its start; ADX / ATR: Wilder, the first value the average of the first 14 (as the check list).
 import { nyWall, tradingDayOf, addDay, nyMinuteOfDay, tradingDayStart } from "../trading-day";
+import type { PTrade } from "../golden-demos/planner";
 
 export const BO_COST = 17, BO_BIN = 0.5, BO_FROM_DAY = "2026-10-26";
 // the early closes known ahead (US holidays): used once the day is over, before the next trading day starts
@@ -175,6 +176,17 @@ export function boRows(cands: BoCand[], grid: [number, number][]): BoRow[] {
     out.push(r);
   }
   return out;
+}
+// the taken Golden Grid trades for the Golden Grid point: [entry (unix s), side] of the rows taken with the rules
+export const gridTaken = (rows: { side: string; rl?: { inR: boolean; t0: string } | null }[]): [number, number][] =>
+  rows.filter((r) => r.rl?.inR && Number.isFinite(Date.parse(r.rl.t0))).map((r) => [Math.floor(Date.parse(r.rl!.t0) / 1000), r.side.toLowerCase() === "buy" ? 1 : -1]);
+// a taken breakout for the account lines at a risk: plan lot = risk / (100 x distance) (the line rounds it down), its result at
+// one lot after the cost; an open breakout runs to the minute now with no result yet
+export function boPT(b: BoRow, risk: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
+  if (!b.taken || b.e == null || !b.dist) return null;
+  const s0 = Math.floor(b.t / 60), open = b.x == null || b.xp == null;
+  return { key: b.key, play: 4, s0, x: open ? Math.max(s0 + 1, nowMin) : Math.max(s0, Math.floor(b.x! / 60)), e: b.e, dir: b.s, lot: risk / (100 * b.dist), v1: open ? 0 : (b.xp! - b.e) * b.s * 100 - BO_COST,
+    stopD: b.dist, day: tradingDayOf(b.t * 1000), rs: b.dist };
 }
 export const boMarks = (m: number) => [0, 1, 2, 3, 4, 5].map((j) => !!(m & (1 << j)));
 export const boNMarks = (m: number) => boMarks(m).filter(Boolean).length;

@@ -6,9 +6,9 @@ import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
+import { HV_ACCT, HV_BO_RISK, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
-import { BO_COST, BO_LEVELS, boLot, boRows, type BoRow } from "../golden-breakout/breakout";
+import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
 export type Product = "grid" | "signals" | "harvest" | "breakout";
 export const PRODUCTS: [Product, string, string][] = [["grid", "Golden Grid", "Grid"], ["signals", "Golden Signals", "Signals"], ["harvest", "Golden Harvest", "Harvest"], ["breakout", "Golden Breakout", "Breakout"]];
@@ -90,6 +90,9 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
   for (const r of hg.all) by.set(keyOf(r), r);
   for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }
   for (const { r } of src.tests) { by.set(keyOf(r), r); tier.set(keyOf(r), "Test"); }
+  // 24 Dec: the Golden Breakouts at $300 (Harvest switch hbo)
+  const boT = HV_SW.hbo ? src.bo().filter((b) => b.taken) : [];
+  for (const b of boT) { by.set(b.key, boRowOf(b)); tier.set(b.key, "Breakout"); }
   const rows: Row[] = [];
   for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
   // the trades still open (not in the record yet): their plan lot (the Harvest page's lot plan, hvPicks) with the same 3 % cut; a
@@ -101,6 +104,13 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     if (!(l > 0)) continue;
     rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
   }
+  for (const b of boT) {
+    if (b.x != null) continue;
+    const pt = boPT(b, HV_BO_RISK), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : 0;
+    if (!(l > 0)) continue;
+    rows.push(by.get(b.key)!); lot.set(b.key, l);
+  }
+  // the account card: the record (its closed breakouts count in the 7% side limit while they were open, as every trade)
   return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, rowOf: by, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
@@ -196,26 +206,21 @@ export const oneName = (product: Product) => (product === "grid" ? `${ONE_LOT} l
 export const gridTakenOf = (g: G): [number, number][] => g.all.filter((r) => r.rl?.inR && Number.isFinite(Date.parse(r.rl.t0))).map((r) => [Math.floor(Date.parse(r.rl!.t0) / 1000), r.side.toLowerCase() === "buy" ? 1 : -1]);
 export const BO_TF = ["Day", "NY", "4H"];
 export const boRowOf = (b: BoRow): Row => {
-  const iso = new Date(b.t * 1000).toISOString(), v1 = b.xp == null || b.e == null ? null : (b.xp - b.e) * b.s * 100 - BO_COST;
-  return { ...BLANK, key: b.key, tk: b.key, play: 4, tf: BO_TF[b.lv], side: b.s === 1 ? "Buy" : "Sell", t: iso, res: v1 == null ? "open" : v1 > 0 ? "win" : v1 < 0 ? "loss" : "be", usd: v1, map: v1,
+  // g = the result at one lot before the cost (as every row's map / pl), the same under every exit; times "Closed" = its exit
+  const iso = new Date(b.t * 1000).toISOString(), g = b.xp == null || b.e == null ? null : (b.xp - b.e) * b.s * 100, v1 = g == null ? null : g - BO_COST;
+  return { ...BLANK, key: b.key, tk: b.key, play: 4, tf: BO_TF[b.lv], side: b.s === 1 ? "Buy" : "Sell", t: iso, res: v1 == null ? "open" : v1 > 0 ? "win" : v1 < 0 ? "loss" : "be", usd: v1, map: g,
+    times: b.x == null ? [] : [["Closed", new Date(b.x * 1000).toISOString()]],
     entry: b.e == null ? "" : String(b.e), stop: (b.x == null ? b.sn : b.st).toFixed(2), exit: b.x == null ? "" : b.xw === "end" ? "16:45" : "Stop", other: [], move: "", tps: [],
     tLabel: "Entry", details: [`${BO_LEVELS[b.lv]} level ${b.lo.toFixed(2)}-${b.up.toFixed(2)}`, `points ${b.pts} (marks ${b.pts - b.gp}, Golden Grid ${b.gp >= 0 ? "+" : ""}${b.gp})`],
-    rl: { lh: true, inS: true, inR: true, raw: true, pl: v1, marks: [], t0: iso, sk: null, sp: null, gd: null, k: null } } as Row;
+    rl: { lh: true, inS: true, inR: true, raw: true, pl: g, marks: [], t0: iso, sk: g, sp: g, gd: g, k: null } } as Row;
 };
-// a breakout for the account lines at a risk: plan lot = risk / (100 x distance) (the line rounds it down), its result at one lot
-export function boPT(b: BoRow, risk: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
-  if (!b.taken || b.e == null || !b.dist) return null;
-  const s0 = Math.floor(b.t / 60), open = b.x == null || b.xp == null;
-  return { key: b.key, play: 4, s0, x: open ? Math.max(s0 + 1, nowMin) : Math.max(s0, Math.floor(b.x! / 60)), e: b.e, dir: b.s, lot: risk / (100 * b.dist), v1: open ? 0 : (b.xp! - b.e) * b.s * 100 - BO_COST,
-    stopD: b.dist, day: tradingDayOf(b.t * 1000), rs: b.dist };
-}
 function breakoutProd(data: GoldenData, grid: G): Prod {
-  const all = data.bo?.length ? boRows(data.bo, gridTakenOf(grid)) : [];
+  const all = data.bo?.length ? boRows(data.bo, data.gt ?? gridTakenOf(grid)) : [];
   const rows: Row[] = [], lot = new Map<string, number>(), tier = new Map<string, string>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const b of all) {
     if (!b.taken || b.dist == null) continue;
     const r = boRowOf(b); rows.push(r); lot.set(b.key, boLot(BO_RISK, b.dist)); tier.set(b.key, BO_LEVELS[b.lv]);
-    if (r.rl!.pl != null) { mapNet.set(b.key, r.rl!.pl); mapX.set(b.key, b.x! * 1000); }
+    if (r.map != null) { mapNet.set(b.key, r.map - BO_COST); mapX.set(b.key, b.x! * 1000); }
   }
   // every exit choice is the breakout's own exit; open trades have none yet
   const g = { ...grid, exVal: (r: Row) => { const v = mapNet.get(keyOf(r)); return v == null ? null : v + COST; }, exMs: (r: Row) => mapX.get(keyOf(r)) ?? Infinity } as unknown as G;

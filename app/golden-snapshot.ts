@@ -5,7 +5,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
 import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
-import { addKm, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
+import { addKm, computeGolden, GRID_SW, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
+import { gridTaken } from "./golden-breakout/breakout";
 
 /** gz = gzip of the JSON; br = brotli of the same JSON (about 30 % smaller), made in the background after the copy is read */
 export type Snap = { at: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
@@ -28,7 +29,10 @@ async function build(v: string): Promise<Snap> {
   if (d.error) throw new Error(d.error);
   // about 15 MB of JSON, about 2 MB gzip / 1.4 MB brotli
   // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
-  const json = Buffer.from(JSON.stringify({ ...d, live: [] }));
+  // 24 Dec Golden Breakout: the taken Golden Grid trades (Golden Grid as it runs) for the Golden Grid point, once here
+  let gt: [number, number][] | undefined;
+  try { gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null }).all) : undefined; } catch { gt = undefined; }
+  const json = Buffer.from(JSON.stringify({ ...d, gt, live: [] }));
   const snap: Snap = { at: Date.now(), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready

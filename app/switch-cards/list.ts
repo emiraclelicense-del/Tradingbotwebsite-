@@ -11,13 +11,17 @@ export type CardSw = { k: string; label: string; li: number | null; kind: CardKi
 const G = (kind: CardKind, l: [string, string, number | null][]): CardSw[] => l.map(([k, label, li]) => ({ k, label, li, kind }));
 export const CARD_FAMILIES: [string, string, CardSw[]][] = [
   ["Gate", "the entry filter", G("gate", [["v1", "Golden Flow V1 (Reclaim)", null], ["sw", "New switches B / C / D / E", null], ["s1", "1 · No Reclaim H1-H4", 0], ["nyr", "NY first hour release", 16],
-    ["wsw", "W · No Reclaim against the daily trend 05:45-06:15 PKT", 30], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against", 31]])],
+    ["wsw", "W · No Reclaim against the daily trend 05:45-06:15 PKT", 30], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against", 31],
+    // 24 Dec (team, message 1): Golden Grid only, on paper
+    ["qt", "Quiet Tide · H1 ADX under 20, tide 0-1, the other side open", 51]])],
   ["a) Dot switches", "the market condition", G("gate", [["dtp", "Double turn pause", 13], ["s3", "3 · Pause after a stalled move", 2], ["s6a", "6a · No Reclaim at tide 0", 6],
     ["s6c", "6c · 6a only when the day ran 2 ATR against", 8], ["t4r", "Tide 4 release", 9], ["c1", "C1 trend day (Reclaim M1-M6)", null], ["bba", "Bull→Bear Asia only", 15], ["q1", "Q1 Quiet day holds Strike", 12]])],
   ["b) Event switches", "the calendar and the sessions", G("gate", [["s5a", "5a · Fed day New York", 4], ["s5b", "5b · Day after Fed", 5], ["s4", "4 · No Rebound 06:00 PKT", 3],
     ["v1s", "V1 Shanghai volume", 10], ["nyl", "New York lock", 38], ["n1", "N1 New York lock", 11], ["gbl", "Give-back lock", 14],
     // 24 Dec (team, Part 3 B): Golden Grid only
-    ["ss", "Side stop (a side's closed day at -$3,000 at 0.1)", 50]])],
+    ["ss", "Side stop (a side's closed day at -$3,000 at 0.1)", 50],
+    // 24 Dec (team, message 1): Golden Grid only, paper only (not booked yet)
+    ["sch", "Second chance · a losing quiet-market trade entered again (paper)", 52]])],
   ["c) Lot switches", "size only", G("lot", [["s2", "2 · Lot x1.3 aligned", 1], ["s6b", "6b · Tide 4 lot x1.13", 7], ["zl", "Reclaim lot by zone size", null], ["b24", "Bounce with the 24-hour move (on trial)", 18],
     // 24 Dec (team, Part 3 A): Golden Grid and Golden Harvest
     ["hl", "Hour lots (x1.25 entered 01:00-10:59 New York, else x0.75)", 49]])],
@@ -63,9 +67,9 @@ export type Family = { fam: string; what: string; fold?: boolean; cards: CardBox
 const L = (k: string): Line => { const m = MERGE_OF.get(k), s = SW_BY.get(k)!; return m ? { ...s, label: m.label, merge: m, lis: m.li } : { ...s, label: k === "n1" ? "Old N1 lock (10k)" : s.label, lis: s.li == null ? [] : [s.li] }; };
 const one = (...ks: string[]): CardBox[] => ks.map((k) => ({ lines: [L(k)] }));
 export const LAYOUT: Family[] = [
-  { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11") },
+  { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11", "qt") },
   { fam: "a) Dot switches", what: "the market condition", cards: one("dtp", "s3", "s6a", "t4r", "bba") },
-  { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl", "ss") },
+  { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl", "ss", "sch") },
   { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }, ...one("hl")] },
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
   { fam: "Harvest lot plan", what: "Golden Harvest only (24 Dec)", cards: one("hp1", "hp2", "hp3", "hp4") },
@@ -81,7 +85,7 @@ export const lineOn = (f: object, l: Line) => (l.merge ? mergedOn(f, l.merge) : 
 // what a line's buttons set
 export const lineSet = (l: Line, v: boolean): Record<string, boolean> => (l.merge ? mergedSet(l.merge, v) : { [l.k]: v });
 // the worker keys of a product's board: each line the other way, and each merged line's paper lines
-export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (notUsed(p, l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
+export const cardKeys = (p: CardProduct, f: object) => LINES.flatMap((l) => (notUsed(p, l.k) || PAPER_ONLY.has(l.k) ? [] : l.merge ? [mergedKey(f, l.merge), ...l.merge.paper.map(([, set]) => setKey(set))] : [l.k]));
 // the switches that act on the lot only: not used on the signals (each signal has its tier lot)
 export const LOT_KEYS = new Set(CARD_FAMILIES.flatMap(([, , l]) => l.filter((s) => s.kind === "lot").map((s) => s.k)));
 // 23 Dec: the paper lines T2 / RM / TG are for Golden Grid and Golden Harvest only (not used on the signals)
@@ -90,7 +94,9 @@ export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
 // 24 Dec: the Harvest lot plan switches act on Golden Harvest only
 export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4"]);
 // 24 Dec (team, Part 3 B): the side stop acts on Golden Grid only
-export const GRID_ONLY = new Set(["ss"]);
+export const GRID_ONLY = new Set(["ss", "qt", "sch"]);
+// 24 Dec (team, message 1): Second chance is worked out on paper only (no trade is booked), so it has no on / off what-if
+export const PAPER_ONLY = new Set(["sch"]);
 // a switch a product does not use (not worked out there) and why
 export const notUsed = (p: CardProduct, k: string) => (p === "signals" && SIG_UNUSED.has(k)) || (p !== "harvest" && HV_ONLY.has(k)) || (p !== "grid" && GRID_ONLY.has(k));
 export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : GRID_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (a Golden Grid switch).` : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
@@ -102,7 +108,7 @@ export const PRODUCT_SW: Record<CardProduct, Record<string, unknown>> = { grid: 
 export const swOf = (p: CardProduct, chg: Record<string, boolean> = {}) => ({ ...PRODUCT_SW[p], ...chg });
 export const onOf = (f: object, k: string) => isOn(f, k);
 // "paper": off, but worked out and shown (Move-day targets / Good-morning Bounces with their paper switch)
-export const paperOf = (f: object, k: string) => (k === "md" || k === "gm") && !isOn(f, k) && (f as Record<string, unknown>)[`${k}P`] === true;
+export const paperOf = (f: object, k: string) => (k === "md" || k === "gm" || k === "qt" || k === "sch") && !isOn(f, k) && (f as Record<string, unknown>)[`${k}P`] === true;
 // the filters a worker key uses: the switch the other way (a paper switch turned on is simply on), or "a=1,b=0" set
 export const flipOf = (f: Record<string, unknown>, k: string) => (k.includes("=")
   ? { ...f, ...Object.fromEntries(k.split(",").map((x) => { const [a, b] = x.split("="); return [a, b === "1"]; })) } : { ...f, [k]: !isOn(f, k) });

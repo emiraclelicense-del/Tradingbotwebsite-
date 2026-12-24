@@ -156,14 +156,19 @@ export function buildBreakouts(T: number[], O: number[], H: number[], L: number[
 // grid = the taken Golden Grid trades (all four plays): [entry (unix s), side]
 export type BoRow = BoCand & { gp: number; pts: number; taken: boolean; why: string; R: number | null; dist: number | null; key: string };
 export const boKey = (c: BoCand) => `GBO|${c.t}|${c.lv}|${c.s}`;
-export function boRows(cands: BoCand[], grid: [number, number][]): BoRow[] {
+// 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of each signal, stored at the minute of the signal
+// (the server keeps them, C:\sites\data\bo-points.json): key -> [the point, 1 taken / 0 not]; a stored signal is not worked out again
+export type BoKeep = Record<string, [number, number]>;
+// a signal is stored once its entry candle is there (or its entry window is over)
+export const boKeepable = (c: BoCand, nowMs = Date.now()) => c.t * 1000 <= nowMs && (c.e != null || nowMs >= (c.t + 600) * 1000);
+export function boRows(cands: BoCand[], grid: [number, number][], keep: BoKeep | null = null): BoRow[] {
   const G = [...grid].sort((a, b) => a[0] - b[0]), gt = G.map((g) => g[0]);
   const out: BoRow[] = [];
   let open: [number, number][] = [];   // [exit (unix s, Infinity = open), side]
   for (const c of cands) {
     const a = lb(gt, c.t - 6 * 3600), b = lb(gt, c.t);
     let on = false, against = false; for (let j = a; j < b; j++) { if (G[j][1] === c.s) on = true; else against = true; }
-    const gp = against ? -1 : on ? 1 : 0, nm = [0, 1, 2, 3, 4, 5].filter((j) => c.m & (1 << j)).length, pts = nm + gp;
+    const kept = keep?.[boKey(c)], gp = kept ? kept[0] : against ? -1 : on ? 1 : 0, nm = [0, 1, 2, 3, 4, 5].filter((j) => c.m & (1 << j)).length, pts = nm + gp;
     const r: BoRow = { ...c, gp, pts, taken: false, why: "", R: null, dist: c.e == null ? null : Math.abs(c.e - c.st), key: boKey(c) };
     if (!c.tr) r.why = "trend";
     else if (pts < 5) r.why = "points";
@@ -172,6 +177,11 @@ export function boRows(cands: BoCand[], grid: [number, number][]): BoRow[] {
       open = open.filter((o) => o[0] > c.t);
       if (open.filter((o) => o[1] === c.s).length >= 4) r.why = "4 open on the side";
       else { r.taken = true; open.push([c.x ?? Infinity, c.s]); if (c.xp != null) r.R = ((c.xp - c.e) * c.s * 100 - BO_COST) / (r.dist! * 100); }
+    }
+    // a stored signal keeps its taken / not taken as it was at its minute
+    if (kept && !!kept[1] !== r.taken) {
+      if (kept[1] && c.e != null) { r.taken = true; r.why = ""; open.push([c.x ?? Infinity, c.s]); if (c.xp != null) r.R = ((c.xp - c.e) * c.s * 100 - BO_COST) / (r.dist! * 100); }
+      else if (!kept[1] && r.taken) { r.taken = false; r.R = null; r.why = "stored not taken"; open = open.filter((o) => !(o[0] === (c.x ?? Infinity) && o[1] === c.s)); }
     }
     out.push(r);
   }

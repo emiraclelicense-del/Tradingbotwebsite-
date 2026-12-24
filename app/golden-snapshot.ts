@@ -6,7 +6,26 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
 import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
 import { addKm, computeGolden, GRID_SW, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
-import { gridTaken } from "./golden-breakout/breakout";
+import { boKeepable, boKey, boRows, gridTaken, type BoKeep } from "./golden-breakout/breakout";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+// 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of every Golden Breakout signal, stored at the
+// minute of the signal in one file beside the two site folders (C:\sites\data\bo-points.json on the server), never worked out
+// again. The first run stores every signal up to then as it is. Written only by the production server.
+const BO_KEEP = process.env.BO_KEEP_FILE || join(process.cwd(), "..", "data", "bo-points.json");
+function boKeep(d: GoldenData, gt: [number, number][] | undefined): BoKeep | undefined {
+  if (!d.bo?.length || !gt) return undefined;
+  let keep: BoKeep = {};
+  try { if (existsSync(BO_KEEP)) keep = JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep; } catch { return undefined; }   // unreadable: work out as before, write nothing
+  const rows = boRows(d.bo, gt, keep), now = Date.now();
+  let add = 0;
+  for (const r of rows) { const k = boKey(r); if (keep[k] || !boKeepable(r, now)) continue; keep[k] = [r.gp, r.taken ? 1 : 0]; add++; }
+  if (add && process.env.NODE_ENV === "production" && existsSync(dirname(BO_KEEP))) {
+    try { writeFileSync(BO_KEEP + ".tmp", JSON.stringify(keep)); renameSync(BO_KEEP + ".tmp", BO_KEEP); } catch { /* kept in memory for this copy; tried again next read */ }
+  }
+  return keep;
+}
 
 /** gz = gzip of the JSON; br = brotli of the same JSON (about 30 % smaller), made in the background after the copy is read */
 export type Snap = { at: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
@@ -32,7 +51,9 @@ async function build(v: string): Promise<Snap> {
   // 24 Dec Golden Breakout: the taken Golden Grid trades (Golden Grid as it runs) for the Golden Grid point, once here
   let gt: [number, number][] | undefined;
   try { gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null }).all) : undefined; } catch { gt = undefined; }
-  const json = Buffer.from(JSON.stringify({ ...d, gt, live: [] }));
+  let bk: BoKeep | undefined;
+  try { bk = boKeep(d, gt); } catch { bk = undefined; }
+  const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
   const snap: Snap = { at: Date.now(), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready

@@ -25,6 +25,9 @@ const newActed = (r: GRow, b24On = true): string[] | null => { const f = r.f4, o
   if (r.n1 === "hit") o.push("N1 New York lock: held back");
   if (r.gb === "hit") o.push("Give-back lock: held back");
   if (r.ssd === "hit") o.push("Side stop: held back");
+  if (r.qtd === "hit") o.push("Quiet Tide: held back");
+  if (r.ec === "cut") o.push(`Early close: out 15 minutes before the end of trading (was ${r.ecWas ?? "open"} at 1 lot)`);
+  if (r.ec === "skip") o.push("Early close: entered after the cut, not taken");
   if (r.b24 && b24On) o.push(`Bounce 24-hour move: lot x${r.b24.m}`);
   if (r.qd?.on) o.push(`${r.qd.line}: ${r.qd.was} -> ${r.qd.line === "Q1d" ? "Run" : "Strike"} (${r.qd.d >= 0 ? "+" : ""}${r.qd.d} at 1 lot)`);
   if (r.sc?.on && r.sc.d) o.push(`Second close: exit changed (${r.sc.d >= 0 ? "+" : ""}${r.sc.d} at 1 lot, ${r.sc.why})`);
@@ -232,6 +235,10 @@ const TOOLS = [
         switch_rebound_two_close: { type: "string", description: "22 Dec note 1 'Rebound two-close stop' (exit switch, on by default, Golden Grid only): a Rebound with the 3-zone target or on M10 and up leaves at the close of the N-th M5 candle in a row beyond its zone stop (not on touch), or at the emergency E x the zone distance: on (default) or off (paper)" },
         rebound_two_close_closes: { type: "number", description: "Rebound two-close stop: M5 closes in a row 1, 2 (default) or 3" },
         rebound_two_close_emergency: { type: "number", description: "Rebound two-close stop: emergency 1.5 (default) or 2.0 x the distance from the entry to the zone stop" },
+        switch_quiet_tide: { type: "string", description: "24 Dec (team, message 1) 'Quiet Tide' (gate, Golden Grid): a new trade is not taken when at its entry the row's H1 ADX (the dot's) is under 20, its tide 0 or 1 and a taken trade of the other side is open (entered in an earlier minute, Golden Map exit later); checked just before the Side stop: off, paper (default: worked out and shown, nothing booked) or on" },
+        switch_second_chance: { type: "string", description: "24 Dec (team, message 1) 'Second chance' (event, Golden Grid, paper only): a losing taken trade (H1 ADX under 20 at the entry, Golden Map before cost under 0, left before its first target) entered again at its old entry price the same trading day before 16:30 New York: paper (default) or off" },
+        second_chance_lot: { type: "string", description: "Second chance lot: full (default, the first trade's lot) or half (rounded to the nearest 0.01, at least 0.01)" },
+        second_chance_side_stop: { type: "string", description: "Second chance and the Side stop: ignored (default) or obeyed (no second entry on a side that reached its Side stop before the second entry minute); the four paper lines show both" },
         switch_move_day: { type: "string", description: "23 Dec note 3 'Move-day targets': off, paper (default: worked out and shown, the booked exit stays) or on. At 09:00 PKT score = (last 1-minute close before 09:00 PKT - last before 05:00 PKT) x daily trend / mean high-low of the 20 trading days before; above the line = move day; then taken Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, entered 09:00 PKT to the entry line: first target $25, stop to the entry at $9" },
         move_day_line: { type: "number", description: "Move-day targets: the score line 0.2 (default), 0.1 or 0.3" },
         move_day_target: { type: "number", description: "Move-day targets: first target 25 (default), 20 or 30 dollars" },
@@ -323,12 +330,12 @@ const TOOLS = [
   {
     name: "tick_seconds",
     description: "Seconds (23 Dec): one row per second (UTC) from the MT5 tick feed on the VPS - PrimeXBT's MT5 terminal (demo account), symbol XAUUSDp, stored as XAUUSD_PXBT (the feed started 23 Dec 09:37 UTC; older days only where back-filled from the terminal's tick history). Columns: s (the second, UTC), open / high / low / close of the mid ((bid + ask) / 2) of the ticks in that second, ticks (how many), spread_avg / spread_max (ask - bid, dollars). "
-      + "releases=YYYY: the big US releases of that year and how many seconds are stored around each (filled / part / empty; the back-fill of 24 Dec from the terminal's tick history, feed v2.10 'Back-fill list'). "
+      + "releases=YYYY: the big US releases of that year and how many seconds are stored around each (filled / part / empty; the back-fill of 24 Dec from the terminal's tick history, feed v2.10 'Back-fill list'). With symbol XAUUSD_DUKA: the same windows built from Dukascopy's gold ticks (24 Dec), kept apart from the PrimeXBT seconds. "
       + "compare_m1=YYYY-MM-DD (a trading day, 17:00 to 17:00 New York, named by the day it ends): every minute's seconds high / low against the page's 1-minute candle (XAUUSD, OANDA on TradingView), raw and aligned (the seconds shifted so the minute's last second closes at the candle's close, as the page shows them), with the minutes where the high or low differs by threshold (default $1) or more.",
     inputSchema: {
       type: "object",
       properties: {
-        symbol: { type: "string", description: "default XAUUSD_PXBT" },
+        symbol: { type: "string", description: "default XAUUSD_PXBT (PrimeXBT feed); XAUUSD_DUKA = seconds built from Dukascopy's gold ticks around the big US releases (24 Dec)" },
         from: { type: "string", description: "From this second (UTC, ISO or YYYY-MM-DD), included" },
         to: { type: "string", description: "Up to (not including) this second (UTC)" },
         limit: { type: "number", description: "Max rows, default 3600, max 20000" },
@@ -458,6 +465,9 @@ function goldenFilter(a: Record<string, unknown>) {
       const n3 = (v: unknown, ok: number[], d: number) => (ok.includes(Number(v)) ? Number(v) : d);
       return { md: md3 === "on", mdP: md3 !== "off", mdLn: n3(a.move_day_line, [0.1, 0.2, 0.3], GRID_SW.mdLn), mdU: n3(a.move_day_target, [20, 25, 30], GRID_SW.mdU), mdS: n3(a.move_day_step, [7, 9, 11], GRID_SW.mdS),
         mdE: n3(Number(a.move_day_entries_before_pkt) * 60 - 300, [660, 780, 900], GRID_SW.mdE), gm: gm3 === "on", gmP: gm3 !== "off", gmU: n3(a.good_morning_target, [20, 25, 30], GRID_SW.gmU), gmS: n3(a.good_morning_step, [7, 9, 11], GRID_SW.gmS) }; })(),
+    // 24 Dec (team, message 1): Quiet Tide off / paper / on; Second chance paper / off with its lot and Side stop settings
+    ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, GRID_SW.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.schP ? "paper" : "off");
+      return { qt: q3 === "on", qtP: q3 !== "off", schP: s2 !== "off", schH: pick(a.second_chance_lot, ["full", "half"] as const, GRID_SW.schH ? "half" : "full") === "half", schO: pick(a.second_chance_side_stop, ["ignored", "obeyed"] as const, GRID_SW.schO ? "obeyed" : "ignored") === "obeyed" }; })(),
     rtc: oo(a.switch_rebound_two_close, dd("rtc")), rtcN: [1, 2, 3].includes(Number(a.rebound_two_close_closes)) ? Number(a.rebound_two_close_closes) : GRID_SW.rtcN, rtcE: [1.5, 2].includes(Number(a.rebound_two_close_emergency)) ? Number(a.rebound_two_close_emergency) : GRID_SW.rtcE };
   return { f, strat, demo };
 }
@@ -525,6 +535,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         new_york_lock_settings: { day_line: Number(F.nylD) * GRID_BASE_LOT, atr: F.nylK }, rebound_two_close: { on: on("rtc"), closes: F.rtcN, emergency: F.rtcE },
         move_day_targets: { mode: F.md ? "on" : F.mdP ? "paper" : "off", line: F.mdLn, target: F.mdU, step: F.mdS, entries_before_pkt: `${(Number(F.mdE) || 780) / 60 + 5}:00` },
         good_morning_bounces: { mode: F.gm ? "on" : F.gmP ? "paper" : "off", target: F.gmU, step: F.gmS },
+        quiet_tide: { mode: F.qt ? "on" : F.qtP ? "paper" : "off" }, second_chance: { mode: F.schP ? "paper" : "off", lot: F.schH ? "half" : "full", side_stop: F.schO ? "obeyed" : "ignored" },
         switch_log_utc: SWITCH_LOG,
         // 18 Dec reply: the go-live time of each switch on trial (UTC); rows of that trading day before it are paper for it
         live_since_utc: { "Double turn pause": SWITCH_LIVE.dtp, "Bull→Bear Asia only": SWITCH_LIVE.bba, "NY first hour release": SWITCH_LIVE.nyr, "Rebound 3-zone target": SWITCH_LIVE.a1s, "Bounce with the 24-hour move (on trial)": SWITCH_LIVE.b24 } }; })(),
@@ -551,6 +562,17 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         trades: S.list.map((x) => ({ entry_utc: x.entryT, play: GOLDEN_PLAYS[x.play], chart: gTf(x.tf), side: x.side, lot: x.lot, traded: x.on, old_1_lot: x.v0, old_exit_utc: x.t0, old_how: x.why0, new_1_lot: x.v, new_exit_utc: x.t, new_exit_price: x.px, new_how: x.why, change_at_lot_usd: x.dUsd })) });
       return { move_day_targets: one(g.moveDay, "23 Dec note 3: Golden Map, lot used, after cost; with = the trades on a move day with the $25 target and the step at $9, without = as booked; a trade under Good-morning Bounces too is shown here"),
         good_morning_bounces: one(g.goodMorning, "23 Dec note 5: Golden Map, lot used, after cost; with = tide-4 Bounces on a good morning with the $25 target and the step at $9 (in place of $12 / $7), without = as booked") }; })(),
+    // 24 Dec (team, message 1): Quiet Tide and Second chance (Golden Map, lot used, after cost) and the four paper lines
+    ...(() => { if (demo) return { quiet_tide: null, second_chance: null };
+      const Q = g.qtSc, scR = (x: (typeof Q.sc.rows)[number]) => ({ row: "Second chance", first_trade_key: x.key, strategy: GOLDEN_PLAYS[x.play], chart: gTf(x.tf), side: x.side, lot: x.lot, first_lot: x.lot1,
+        first_entry_utc: x.t1st, first_exit_utc: x.exit1, first_result_usd: x.v1, entry_utc: x.t, entry_price: x.entry, stop: x.stop, first_target: x.target, half_out_utc: x.t1 || null, exit_utc: x.exitT, exit_price: x.exitPx, exit_how: x.why, result_usd: x.v, trading_day: x.day });
+      return {
+        quiet_tide: { note: "24 Dec (team, message 1): H1 ADX of the row under 20, tide 0 or 1, a taken trade of the other side open (entered in an earlier minute, Golden Map exit later than the entry minute) = not taken; checked just before the Side stop. with = Quiet Tide on (the Side stop worked out again), without = the page as set",
+          mode: Q.qt.on ? "on" : Q.qt.paper ? "paper" : "off", not_taken: Q.qt.out.length, taken_in_their_place: Q.qt.add.length, not_taken_usd: Q.qt.usdOut, taken_in_their_place_usd: Q.qt.usdAdd, total: Q.qt.total, days: Q.qt.days, weeks: Q.qt.weeks,
+          trades: [...Q.qt.out, ...Q.qt.add].map((x) => ({ entry_utc: x.t, strategy: GOLDEN_PLAYS[x.play], chart: gTf(x.tf), side: x.side, h1_adx_dot: x.adx, tide: x.tide, lot: x.lot, result_usd: x.usd, why: x.how, key: x.key })) },
+        second_chance: { note: "24 Dec (team, message 1), paper only (nothing booked): the second entries on the page's own trades at the chosen lot and Side stop setting; with = the page plus them",
+          mode: Q.sc.paper ? "paper" : "off", lot: Q.sc.half ? "half" : "full", side_stop: Q.sc.obey ? "obeyed" : "ignored", second_entries: Q.sc.rows.length, together_usd: Q.sc.usd, total: Q.sc.total, days: Q.sc.days, weeks: Q.sc.weeks, rows: Q.sc.rows.map(scR),
+          paper_lines: { note: "beside the page's own total; with both, Quiet Tide first and the second entries on the trades it leaves", page: Q.base, lines: Q.lines.map((L) => ({ line: L.name, trades: L.n, total_usd: L.usd, second_entries: L.sc, second_entries_usd: L.scUsd, days: L.days })) } } }; })(),
     rebound_two_close: demo ? null : { note: "Golden Map, lot used, after cost; old = the zone stop on touch; changed = new exit at the lot minus the old one; trades whose old exit the 1-minute replay does not give are kept (not_replayed)", on: g.rbTwo.on, closes: g.rbTwo.closes, emergency: g.rbTwo.em, total: g.rbTwo.total, not_replayed: g.rbTwo.nr, days: g.rbTwo.rows,
       trades: g.rbTwo.list.map((x) => ({ entry_utc: x.entryT, chart: gTf(x.tf), side: x.side, three_zone: x.k3, lot: x.lot, old_1_lot: x.v0, old_exit_utc: x.t0, old_exit_price: x.px0, old_how: x.why0, new_1_lot: x.v, new_exit_utc: x.t, new_exit_price: x.px, new_how: x.why, change_at_lot_usd: x.dUsd, key: x.key })) },
     // 23 Dec paper lines T2 / RM / TG and the state of each trading day (paper only, no trade changes)
@@ -906,7 +928,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
           state: n === 0 ? "empty" : n >= WANT * 0.8 ? "filled" : "part" };
       }));
       const by = (s0: string) => rows.filter((r) => r.state === s0).length;
-      return { symbol: sym, year: yr, source: "PrimeXBT MT5 terminal (demo), XAUUSDp, mid of bid / ask, with the spread", window: "5 minutes before to 4 hours after each release (14,700 seconds)",
+      return { symbol: sym, year: yr, source: sym === "XAUUSD_DUKA" ? "Dukascopy XAUUSD ticks, mid of bid / ask, with the spread (built 24 Dec for these windows)" : "PrimeXBT MT5 terminal (demo), XAUUSDp, mid of bid / ask, with the spread", window: "5 minutes before to 4 hours after each release (14,700 seconds)",
         releases: rows.length, filled: by("filled"), part: by("part"), empty: by("empty"), filled_days: [...new Set(rows.filter((r) => r.seconds > 0).map((r) => r.release_utc.slice(0, 10)))],
         note: "filled = 80 % of the window's seconds or more (a second without a tick has no row); part = some seconds; empty = none yet (not back-filled, or the terminal's history does not reach that day). Live seconds start 21 Dec 23:01 UTC.", rows };
     }

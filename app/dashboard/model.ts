@@ -215,7 +215,7 @@ export const boRowOf = (b: BoRow): Row => {
     rl: { lh: true, inS: true, inR: true, raw: true, pl: g, marks: [], t0: iso, sk: g, sp: g, gd: g, k: null } } as Row;
 };
 function breakoutProd(data: GoldenData, grid: G): Prod {
-  const all = data.bo?.length ? boRows(data.bo, data.gt ?? gridTakenOf(grid)) : [];
+  const all = data.bo?.length ? boRows(data.bo, data.gt ?? gridTakenOf(grid), data.bk ?? null) : [];
   const rows: Row[] = [], lot = new Map<string, number>(), tier = new Map<string, string>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const b of all) {
     if (!b.taken || b.dist == null) continue;

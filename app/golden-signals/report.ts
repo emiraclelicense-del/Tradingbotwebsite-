@@ -221,6 +221,6 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   };
   // 24 Dec Golden Breakout: every breakout with its Golden Grid point (the server's taken Golden Grid list; else worked out here)
   let boC: BoRow[] | null = null;
-  const bo = () => (boC ??= data.bo?.length ? boRows(data.bo, data.gt ?? gridTaken(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters))) : []);
+  const bo = () => (boC ??= data.bo?.length ? boRows(data.bo, data.gt ?? gridTaken(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters)), data.bk ?? null) : []);
   return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests, view, bo };
 }

@@ -1,5 +1,6 @@
 // The connector's golden_dashboard tool (18 Dec design, Part 6): the Golden Dashboard, the website's opening page, section by
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
+import { BO_LEVELS, BO_MARKS, boMarks, boStats } from "../../golden-breakout/breakout";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
 import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines";
@@ -48,7 +49,7 @@ export const DASH_TOOL = {
     type: "object",
     properties: {
       section: { type: "string", description: `${SECTIONS.join(", ")} (default today; ready: ${READY.join(", ")})` },
-      product: { type: "string", description: "golden_grid (default), golden_signals or golden_harvest" },
+      product: { type: "string", description: "golden_grid (default), golden_signals, golden_harvest or golden_breakout (24 Dec: Golden Breakout, a product of its own: breakouts of the Day / New York / 4-hour value areas at $500 at the first stop; results also lists every breakout with its points a-f, the Golden Grid point and R)" },
       lots: { type: "string", description: LOTS_ARG_DESC + ". The period of the line: the section's period (today for today)" },
       days: { type: "string", description: "results / timeframes: the period - today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or all (default); or give from / to" },
       from: { type: "string", description: "results: first trading day YYYY-MM-DD" },
@@ -97,7 +98,7 @@ export async function liveToday(pub: Db): Promise<LiveBar[]> {
 }
 
 function filtersOf(a: Record<string, unknown>): Filters {
-  const product = (["grid", "signals", "harvest"] as Product[])[["golden_grid", "golden_signals", "golden_harvest"].indexOf(pick(a.product, ["golden_grid", "golden_signals", "golden_harvest"] as const, "golden_grid"))];
+  const product = (["grid", "signals", "harvest", "breakout"] as Product[])[["golden_grid", "golden_signals", "golden_harvest", "golden_breakout"].indexOf(pick(a.product, ["golden_grid", "golden_signals", "golden_harvest", "golden_breakout"] as const, "golden_grid"))];
   const play = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.play, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
   const dotIn = String(a.dot ?? "").replace(/->/g, "→").trim(), dot = !dotIn || dotIn.toLowerCase() === "any" ? "" : DOTS.find((d) => d.toLowerCase() === dotIn.toLowerCase()) ?? "";
   if (dotIn && dotIn.toLowerCase() !== "any" && !dot) throw new Error(`unknown dot '${dotIn}': use ${DOTS.join(", ")}`);
@@ -133,11 +134,11 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
     exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost" };
   const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters, lots_line: lotsJson(p.plan),
     // 23 Dec (base lot note): the Golden Grid figures are at the base lot 0.1 (its one-lot view at a flat 0.1); Signals and Harvest keep their own lots
-    base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan" } };
+    base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan", golden_breakout: "$500 at the first stop (lot = 500 / (100 x distance), rounded down to 0.01)" } };
 
   if (section === "today") {
     const live = await liveToday(pub), d0 = todayStart();
-    const prods = { [f.product]: p, ...planAll(Object.fromEntries((["grid", "signals", "harvest"] as Product[]).filter((k) => k !== f.product).map((k) => [k, productOf(k, data, grid, false)]))) };
+    const prods = { [f.product]: p, ...planAll(Object.fromEntries((["grid", "signals", "harvest", "breakout"] as Product[]).filter((k) => k !== f.product).map((k) => [k, productOf(k, data, grid, false)]))) };
     const days = todayData(prods, f, live, d0), D = days[f.product]!, T = todayTiles(D), bk = D.bk, adj = D.adj;
     const closedJson = (t: ReturnType<typeof todayTiles>, d: (typeof days)[Product]) => ({ usd: m2(t.closed), fully_closed: { trades: t.fullN, won: d!.won, lost: d!.lost, usd: m2(t.fullUsd) }, part_closed: { trades: t.partN, usd: m2(t.partUsd) } });
     const card = (k: Product) => { const d = days[k]!, b = d.bk, q = prods[k]!, t = todayTiles(d), parts: Record<string, number> = {};
@@ -337,7 +338,14 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const per = periodRange(days, dFrom, dTo), R = resultsData(p, f, per.from, per.to, data.four), st = R.st, eq = R.eq;
   const dd = (x: { usd: number; t: string; from: string } | undefined) => (x && x.usd < 0 ? { usd: m2(x.usd), low_utc: utc(Date.parse(x.t)), from_utc: utc(Date.parse(x.from)) } : null);
   const half = (s: Stat) => ({ trades: s.n, win_rate_pct: m2(s.winRate * 100), total: m2(s.total) });
-  return { ...base, section: "results (B)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}; equity figures for the Golden Map exit (open trades marked at every 1-minute close / at the minute's worst price)`,
+  // 24 Dec Golden Breakout: every breakout of the period (by its signal minute), also the ones not taken, with the R figures above
+  const boIn = f.product === "breakout" ? (p.bo ?? []).filter((b) => b.t * 1000 >= per.from && b.t * 1000 < per.to) : null, boS = boIn ? boStats(boIn) : null;
+  const breakouts = boIn && boS ? { total_r: m2(boS.total), closed: boS.n, open: boIn.filter((b) => b.taken && b.x == null).length, share_won_pct: m2(boS.won * 100), longest_losing_run: boS.losingRun, deepest_fall_r: m2(boS.fall),
+    note: "points a-f: " + BO_MARKS.map((m, i) => `${"abcdef"[i]}) ${m}`).join(", ") + "; Golden Grid point +1 / 0 / -1; taken with 5 points or more and the H1 trend (EMA 50 / 200) on its side; R = ((exit - entry) x side x 100 - 17) / (|entry - stop| x 100)",
+    rows: boIn.map((b) => ({ signal_utc: utc(b.t * 1000), level: BO_LEVELS[b.lv], side: b.s === 1 ? "buy" : "sell", entry: b.e, edge: b.s === 1 ? b.up : b.lo, value_area: [b.lo, b.up], day_range: m2(b.dr), stop: m2(b.st),
+      points: Object.fromEntries(boMarks(b.m).map((x, i) => ["abcdef"[i], x])), golden_grid_point: b.gp, total_points: b.pts, trend_agrees: b.tr, taken: b.taken, not_taken_why: b.taken ? null : b.why,
+      exit_utc: b.x == null ? null : utc(b.x * 1000), exit: b.x == null ? (b.taken ? "open" : null) : b.xw === "end" ? "16:45" : "stop", exit_price: b.xp, stop_now: b.x == null && b.taken ? m2(b.sn) : null, r: b.R == null ? null : m2(b.R) })) } : null;
+  return { ...base, section: "results (B)", period: per.dayLabel, ...(breakouts ? { breakouts } : {}), basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}; equity figures for the Golden Map exit (open trades marked at every 1-minute close / at the minute's worst price)`,
     profit: m2(st.total), stat_block: statJson(st),
     tiles: { a_day: m2(st.total / Math.max(1, st.days)), trades_a_day: m2(st.n / Math.max(1, st.days)), trades: st.n, deepest_fall: dd(eq?.peak), deepest_fall_inside_minute: dd(eq?.peakIn),
       closed_drawdown: st.dd < 0 ? { usd: m2(st.dd), from_utc: utc(st.ddFrom), to_utc: utc(st.ddTo) } : null, below_best_balance: dd(eq?.below), below_best_balance_inside_minute: dd(eq?.belowIn),

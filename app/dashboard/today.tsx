@@ -71,10 +71,10 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
     {/* 5. today's results, by play, skipped today */}
     <TodayCard R={R} f={f} hm={hm} />
 
-    {/* 6. the three products */}
+    {/* 6. the products (24 Dec: four, with Golden Breakout) */}
     <div className="gd-prod3">
       {PRODUCTS.map(([k, name]) => { const d = days[k], q = prods[k]; setPctAcct(q?.plan?.acct ?? 0);   // 24 Dec: each card in % of its own account
-        const sub = k === "grid" ? "every trade at the lot used" : k === "signals" ? "every signal at its tier lot" : "its own lots · not compared with the Grid";
+        const sub = k === "grid" ? "every trade at the lot used" : k === "signals" ? "every signal at its tier lot" : k === "breakout" ? "$500 at the first stop" : "its own lots · not compared with the Grid";
         if (!d || !q) return <div key={k} className="gd-pcard"><b className="gd-pcard-t">{name}</b><small className="gd-sub">{sub}</small><p className="gd-empty">Working out…</p></div>;
         const b = d.bk, t = todayTiles(d);
         return <div key={k} className={`gd-pcard ${k === f.product ? "gd-on" : ""}`}><b className="gd-pcard-t">{name}</b><small className="gd-sub">{sub}</small>

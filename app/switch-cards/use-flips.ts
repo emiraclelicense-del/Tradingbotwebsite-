@@ -1,5 +1,6 @@
 "use client";
-// 23 Dec note 6: the switch flips of one product from the worker (flips.worker.ts). The figures of the last visit are shown
+// 23 Dec note 6: the switch flips of one product from the worker (flips.worker.ts); 24 Dec: the product's own board from the
+// server's copy (/api/switch-snap) when there is one. The figures of the last visit are shown
 // at once (kept in this browser) until the new ones come. Newer rows are sent when the worker has finished (at most every 2
 // minutes), so a round is never cut off by the next minute's rows; the figures stay on the cards while they are worked out again.
 import { useEffect, useRef, useState } from "react";
@@ -51,6 +52,18 @@ export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: 
     };
     return () => { w.terminate(); wk.current = null; sent.current = { at: 0, data: null }; busy.current = false; if (tmr.current) { clearTimeout(tmr.current); tmr.current = null; } };
   }, [on]);
+  // 24 Dec (A1): the server's copy of the product's own board (worked out every few minutes): the cards at once, nothing
+  // worked out in this browser for that board; read again every 3 minutes
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    const get = () => fetch(`/api/switch-snap?p=${p}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((snap) => {
+      if (alive && snap && snap.v === 1 && wk.current) wk.current.postMessage({ type: "snap", snap } satisfies FlipMsg);
+    }).catch(() => undefined);
+    get();
+    const t = setInterval(get, 3 * 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [on, p]);
   // the data (first time at once, then when the worker has finished its round)
   useEffect(() => {
     // an empty copy (the read failed or is still coming) is not worked out: the cards would show $0

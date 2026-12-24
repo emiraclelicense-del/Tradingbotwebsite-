@@ -107,7 +107,7 @@ export async function replayTool(name: string, a: A, pub: Db) {
         res[k] = { k, on: figOf(A, data, from, to), off: figOf(Bx, data, from, to), did: didOf(A, Bx, from, to) }; };
       out.switch_cards = {
         product: PRODUCT_NAME[cp], period: d0 || d1 ? `${d0 || "start"} to ${d1 || "now"}` : "the whole record", now: fig(figOf(base, data, from, to)),
-        basis: "Golden Map after the $17 cost, at the lot used (Golden Grid base lot 0.1; Golden Harvest its lot plan; Golden Signals the tier lots); drawdown: Golden Grid closed trades in the order they closed, Golden Harvest with the open trades minute by minute, Golden Signals closed results in entry order. six_years: the six-year back-test files hold the versions' switches only, none of these.",
+        basis: "Golden Map after the $17 cost, at the lot used (Golden Grid base lot 0.1; Golden Harvest its lot plan; Golden Signals the tier lots); drawdown: Golden Grid and Golden Harvest with the open trades minute by minute (the deepest equity fall), Golden Signals closed results in entry order. six_years: the six-year back-test files hold the versions' switches only, none of these.",
         cards: lines.map((l) => {
           if (notUsed(cp, l.k)) return { key: l.k, switch: l.label, state: "not used", note: notUsedWhy(cp, l.k) };
           // as the cards (cards.tsx lineRes): a merged line from its own key, On / Off the right way round

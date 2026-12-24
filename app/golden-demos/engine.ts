@@ -208,7 +208,7 @@ export const MDG_LIVE = "2026-12-23T06:03:00Z";
 // 23 Dec note 7 (switch clean-up, no trade changes): the time the merged board went live
 export const CLEANUP_LIVE = "2026-12-23T06:03:00Z";
 // 24 Dec (team, Part 3): Hour lots (Golden Grid + Harvest) and Side stop (Golden Grid) went on the website (UTC); worked out from 26 Oct
-export const HLSS_LIVE = "2026-12-24T07:30:00Z";
+export const HLSS_LIVE = "2026-12-24T07:25:00Z";
 // 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
 export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper" | "merged"; note: string };

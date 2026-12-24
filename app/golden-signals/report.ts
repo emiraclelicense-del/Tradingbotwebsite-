@@ -72,7 +72,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // 23 Dec Community view (the team's note): Top and the Reclaim M5-M6 line, 10:00-17:59 PKT; one lot and the tier lot (Top
   // lots.top, the Reclaim line the Core lot lots.core); totals, days and weeks on the Golden Map exit. The old view (Core
   // 09:00-17:59, above) stays beside it. The Reclaim line comes from the Golden Grid rows (its switches on).
-  const recAll = buildReclaimLine(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters)).filter(inP);
+  const recAll = buildReclaimLine(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW, ...NOT_ON_SIGNALS } as unknown as GoldenFilters)).filter(inP);
   const vTop = (lo: number) => lists.Top.signals.filter((s) => umOf(s.min) >= lo && umOf(s.min) < VIEW_HOURS.to).map((s) => viewOf(s, "Top", lots.top));
   const vRec = (lo: number) => recAll.filter((t) => umOf(t.min) >= lo && umOf(t.min) < VIEW_HOURS.to).map((t) => viewOf(t, "Reclaim M5-M6", lots.core));
   const byMin = (a: ViewSig, b: ViewSig) => a.min - b.min || (a.line === b.line ? b.tf - a.tf : a.line === "Top" ? -1 : 1);
@@ -176,6 +176,9 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
 // signal of all time. Signals and tests as on this page (switches off); Harvest's Golden Grid trades with the new switches (item 9).
 // the default-lot sources are worked out once per data set (they run the engine twice; the dashboard, its Switches tab and the
 // switch cards all ask for them) - read-only for every caller
+// 24 Dec (team, Part 3): the Golden Grid's Hour lots and Side stop do not act on Golden Signals (its lists and the Community
+// view's Reclaim line stay as they are)
+const NOT_ON_SIGNALS = { hl: false, ss: false };
 const SRC_CACHE = new WeakMap<GoldenData, ReturnType<typeof planSourcesOf>>();
 export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
   if (lots !== TIER_LOTS_DEFAULT) return planSourcesOf(data, lots);
@@ -202,7 +205,7 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   const view = () => {
     if (viewC) return viewC;
     const inH = (m: number) => umOf(m) >= VIEW_HOURS.from && umOf(m) < VIEW_HOURS.to;
-    const gr = goldenRows(data, { ...ALL_FILTERS, ...GRID_SW } as unknown as GoldenFilters), gat = new Map<string, Row>();
+    const gr = goldenRows(data, { ...ALL_FILTERS, ...GRID_SW, ...NOT_ON_SIGNALS } as unknown as GoldenFilters), gat = new Map<string, Row>();
     for (const r of gr) if (r.rl?.inR) gat.set(`${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`, r);
     const rec = buildReclaimLine(gr).filter((t) => inH(t.min)).map((t) => ({ t, r: gat.get(`${t.key}|${t.min}`) })).filter((x): x is { t: Trade; r: Row } => !!x.r);
     viewC = { top: list("Top").filter(({ s }) => inH(s.min)), rec };

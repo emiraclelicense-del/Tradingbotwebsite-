@@ -2,7 +2,7 @@
 // connector's golden_harvest tool (the same code, the same numbers). Harvest = every Golden Grid trade at its base lot, a signal
 // once at its signal lot (Top / Core / Wide), the test trades; Golden Map exit, after the $17 cost. Its own switches act on its
 // Golden Grid trades only; the signal and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account.
-import { computeGolden, COST, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
+import { computeGolden, COST, hourF, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
 import { HV_LOTS, hvSigLot, hvTestLot, planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
@@ -24,16 +24,19 @@ export const HV_SW = {
   // 24 Dec new Harvest lot plan (each item its own switch, on): 1 Top at 0.25; 2 the Community view's Reclaim M5-M6 line at 0.3;
   // 3 Reclaim New York no extra lot; 4 a signal steers the lots for 120 minutes
   hp1: true, hp2: true, hp3: true, hp4: true,
+  // 24 Dec (team, Part 3 A) Hour lots: one more factor in the Harvest lot (x1.25 entered 01:00-10:59 New York, else x0.75; Golden
+  // Break and Top signals unchanged), multiplied with the others before the one rounding down; the 3 % cap and the 7 % limit after
+  hl: true,
 };
 // 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
-export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false };
+export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false, hl: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean>;
 export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["Gate", "the entry filter", [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["s1", "1 · No Reclaim H1-H4"], ["nyr", "NY first hour release"]]],
   ["a) Dot switches", "the market condition", [["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
   ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "Old N1 lock (10k)"], ["gbl", "Give-back lock"]]],
-  ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"]]],
+  ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"], ["hl", "Hour lots (24 Dec)"]]],
   ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 on paper, New York lock on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"], ["nyl", "New York lock"]]],
   ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
   ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["rt", "Reclaim target at tide 4"]]],
@@ -96,6 +99,8 @@ export function hvPicks(g: HvG, src: HvSrc, sw: HvSw, old: HvOld = {}) {
       if (s && s0 - s.m <= HV_NEW.steerMin) { p.steer = s.d === (p.r.side.toLowerCase() === "sell" ? -1 : 1) ? HV_NEW.same : HV_NEW.against; p.lot *= p.steer; }
     }
   }
+  // 24 Dec (team, Part 3 A): the hour factor on every trade but Top (Golden Break x1), before the one rounding down
+  if (sw.hl) for (const p of m.values()) if (p.kind !== "Top") p.lot *= hourF(p.r);
   if (old.paper) {
     const all = [...m.values()].sort((a, b) => minOf(a.r) - minOf(b.r));
     for (const p of all) {
@@ -149,12 +154,13 @@ export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: {
   { k: "hp2", label: "Reclaim M5-M6 line at 0.3 (24 Dec item 2; without = the Reclaim M5-M6 list at 0.2)", sw: { hp2: false } },
   { k: "hp3", label: "Reclaim New York: no extra lot (24 Dec item 3; without = the test at 0.1)", sw: { hp3: false } },
   { k: "hp4", label: "A signal steers the lots for 120 minutes (24 Dec item 4)", sw: { hp4: false } },
+  { k: "hl", label: "Hour lots (24 Dec; without = no hour factor)", sw: { hl: false } },
 ];
 export function hvWithout(data: GoldenData, src: HvSrc, sw: HvSw, c: (typeof HV_CHANGES)[number], loading = false, g0?: HvG) {
   const sw2 = { ...sw, ...(c.sw ?? {}) }, same = Object.keys(c.sw ?? {}).every((k) => sw[k as HvKey] === sw2[k as HvKey]);
   if (c.sw && same) return null;   // that change is already off on the board
   // a change of the lot plan only (24 Dec items 1-4, items 15-16) needs no new engine run: the same rows (g0, whole record)
-  const lotOnly = Object.keys(c.sw ?? {}).every((k) => k.startsWith("hp"));
+  const lotOnly = Object.keys(c.sw ?? {}).every((k) => k.startsWith("hp") || k === "hl");
   const g = lotOnly && g0 ? g0 : hvGolden(data, sw2, "all", HV_FROM, "", loading);
   return hvRecord(g, src, sw2, c.old ?? {});
 }

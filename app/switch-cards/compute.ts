@@ -1,12 +1,13 @@
 // 23 Dec note 6 (switch cards): one product worked out with its switches as they are and with one switch the other way,
 // kept small, and the five figures of a period from it. Golden Map after the $17 cost, at the lot used:
-// - Golden Grid: every trade taken with the rules at the Golden Grid lot; drawdown = closed trades, in the order they closed
+// - Golden Grid: every trade taken with the rules at the Golden Grid lot; drawdown = with the open trades, minute by minute
+//   (24 Dec, team Part 3 C: the deepest equity fall, open trades counted; it was the closed trades in the order they closed)
 // - Golden Harvest: the Harvest record at its lot plan (3 % cut); drawdown = with the open trades, minute by minute
 // - Golden Signals: the Wide list (Top and Core are inside it) at the tier lot, the M15 filter as on the page; drawdown = closed
 //   results in entry order (the figures of the Golden Signals page)
 // One run with every day; a period is then a cut of that run (the same as the page's own period, checked 23 Dec).
 import { computeGolden, COST, rowMapExitMs, type GoldenData, type GoldenFilters } from "../golden-demos/engine";
-import { planStats, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { HV_ACCT, hvGolden, hvRecord, hvTier, type HvSw } from "../golden-harvest/harvest";
 import { goldenRows, planSources } from "../golden-signals/report";
 import { buildSignals, figures, listOf, m15Held, M15_DEFAULT } from "../golden-signals/signals";
@@ -15,8 +16,11 @@ import type { CardProduct } from "./list";
 
 export type Fig = { total: number; n: number; dd: number; worst: { day: string; usd: number } | null; losing: number; days: number };
 export type Did = { skipped: number; taken: number; changed: number };
-// grid / signals: [key, period minute (entry), close order minute, value at the lot after cost, trading day]
-type T = { k: string; m: number; e: number; v: number | null; d: string };
+// grid / signals: [key, period minute (entry), close order minute, value at the lot after cost, trading day]; grid: q = the trade
+// for the equity minute by minute (entry, exit, price, lot, the part out at the first target)
+type T = { k: string; m: number; e: number; v: number | null; d: string; q?: PTrade };
+// the account of the Golden Grid equity line (its fall in $ does not depend on it)
+const GRID_ACCT = 10000;
 export type Run = { p: "grid" | "signals"; t: T[] } | { p: "harvest"; t: PTrade[] };
 
 const DAYS_ALL = { days: "all" as const, dFrom: "", dTo: "" };
@@ -43,15 +47,23 @@ export function runOf(p: CardProduct, data: GoldenData, f: Record<string, unknow
     if (!r.rl?.inR || r.rl.pl == null || r.map == null) continue;
     const m = Math.floor(Date.parse(r.t) / 60000);
     if (!Number.isFinite(m)) continue;
-    t.push({ k: `${r.tk ?? r.key}|${r.rl.t0}`, m, e: rowMapExitMs(r), v: (r.map - COST) * g.lotOf(r), d: tradingDayOf(Date.parse(r.rl.t0)) });
+    const lot = g.lotOf(r), q = ptOf(r, lot);
+    t.push({ k: `${r.tk ?? r.key}|${r.rl.t0}`, m, e: rowMapExitMs(r), v: (r.map - COST) * lot, d: tradingDayOf(Date.parse(r.rl.t0)), ...(q ? { q } : {}) });
   }
   t.sort((a, b) => a.e - b.e);
   return { p: "grid", t };
 }
 
 const ZERO: Fig = { total: 0, n: 0, dd: 0, worst: null, losing: 0, days: 0 };
-// the five figures of one period [from, to) (ms)
+// the five figures of one period [from, to) (ms); kept per run and period (the board's own run is in every flip's pair, and the
+// equity with the open trades takes some time)
+const FIG = new WeakMap<Run, Map<string, Fig>>();
 export function figOf(run: Run, data: GoldenData, from: number, to: number): Fig {
+  let m = FIG.get(run); if (!m) { m = new Map(); FIG.set(run, m); }
+  const key = `${from}|${to}`, hit = m.get(key); if (hit) return hit;
+  const f = figOfRun(run, data, from, to); m.set(key, f); return f;
+}
+function figOfRun(run: Run, data: GoldenData, from: number, to: number): Fig {
   const a = from / 60000, b = to / 60000;
   if (run.p === "harvest") {
     const per = run.t.filter((x) => x.s0 >= a && x.s0 < b);
@@ -64,10 +76,13 @@ export function figOf(run: Run, data: GoldenData, from: number, to: number): Fig
     const F = figures(xs.map((x) => ({ min: x.m, play: "" })), (i) => xs[i].v, { tradingDays: 0, weeks: 0 });
     return { total: F.total, n: F.n, dd: F.drop.amount, worst: F.days.worst && F.days.worst[1] < 0 ? { day: F.days.worst[0], usd: F.days.worst[1] } : null, losing: F.days.losing, days: F.days.withSignal };
   }
-  // Golden Grid: the engine's ddStat (closed trades in the order they closed)
+  // Golden Grid: the equity with the open trades, minute by minute (minute closes; the closed trades in the order they closed
+  // when no trade has a price)
   let cum = 0, pk = 0, dd = 0, total = 0;
   const day = new Map<string, number>();
   for (const x of xs) { const v = x.v ?? 0; total += v; cum += v; if (cum > pk) pk = cum; if (cum - pk < dd) dd = cum - pk; day.set(x.d, (day.get(x.d) ?? 0) + v); }
+  const qs = xs.flatMap((x) => (x.q ? [x.q] : []));
+  if (qs.length) dd = planStats(sizeTrades(qs, 1, GRID_ACCT, "none", false), data.four, GRID_ACCT).eq.peak.usd;
   const ds = [...day.entries()].sort((p, q) => p[1] - q[1]);
   return { total, n: xs.length, dd, worst: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null, losing: ds.filter((x) => x[1] < 0).length, days: ds.length };
 }

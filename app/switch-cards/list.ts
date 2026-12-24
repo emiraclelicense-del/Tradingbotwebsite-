@@ -15,8 +15,12 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
   ["a) Dot switches", "the market condition", G("gate", [["dtp", "Double turn pause", 13], ["s3", "3 · Pause after a stalled move", 2], ["s6a", "6a · No Reclaim at tide 0", 6],
     ["s6c", "6c · 6a only when the day ran 2 ATR against", 8], ["t4r", "Tide 4 release", 9], ["c1", "C1 trend day (Reclaim M1-M6)", null], ["bba", "Bull→Bear Asia only", 15], ["q1", "Q1 Quiet day holds Strike", 12]])],
   ["b) Event switches", "the calendar and the sessions", G("gate", [["s5a", "5a · Fed day New York", 4], ["s5b", "5b · Day after Fed", 5], ["s4", "4 · No Rebound 06:00 PKT", 3],
-    ["v1s", "V1 Shanghai volume", 10], ["nyl", "New York lock", 38], ["n1", "N1 New York lock", 11], ["gbl", "Give-back lock", 14]])],
-  ["c) Lot switches", "size only", G("lot", [["s2", "2 · Lot x1.3 aligned", 1], ["s6b", "6b · Tide 4 lot x1.13", 7], ["zl", "Reclaim lot by zone size", null], ["b24", "Bounce with the 24-hour move (on trial)", 18]])],
+    ["v1s", "V1 Shanghai volume", 10], ["nyl", "New York lock", 38], ["n1", "N1 New York lock", 11], ["gbl", "Give-back lock", 14],
+    // 24 Dec (team, Part 3 B): Golden Grid only
+    ["ss", "Side stop (a side's closed day at -$3,000 at 0.1)", 50]])],
+  ["c) Lot switches", "size only", G("lot", [["s2", "2 · Lot x1.3 aligned", 1], ["s6b", "6b · Tide 4 lot x1.13", 7], ["zl", "Reclaim lot by zone size", null], ["b24", "Bounce with the 24-hour move (on trial)", 18],
+    // 24 Dec (team, Part 3 A): Golden Grid and Golden Harvest
+    ["hl", "Hour lots (x1.25 entered 01:00-10:59 New York, else x0.75)", 49]])],
   ["Data", "rows rebuilt by the website", G("data", [["d2", "D2 · 14 M1 Bounce zones 9-13 Nov (rebuilt)", null]])],
   ["Quiet-day lines", "the Golden Map label", G("exit", [["qa", "Q1a · Reclaim Run to Strike after the trigger", 19], ["qa4", "Q1a at tide 4", 20], ["qb", "Q1b · Break Run to Strike after the trigger", 21],
     ["qc", "Q1c · Reclaim M20 / M30 Run to Strike after the trigger", 22], ["qd", "Q1d · Reclaim Strike to Run at tide 4, 04:00-12:59 UTC", 23], ["qe", "Q1e · Weak H1 ADX, day against: Run to Strike before the trigger", 24]])],
@@ -61,8 +65,8 @@ const one = (...ks: string[]): CardBox[] => ks.map((k) => ({ lines: [L(k)] }));
 export const LAYOUT: Family[] = [
   { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11") },
   { fam: "a) Dot switches", what: "the market condition", cards: one("dtp", "s3", "s6a", "t4r", "bba") },
-  { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl") },
-  { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }] },
+  { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl", "ss") },
+  { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }, ...one("hl")] },
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
   { fam: "Harvest lot plan", what: "Golden Harvest only (24 Dec)", cards: one("hp1", "hp2", "hp3", "hp4") },
   { fam: "Quiet-day lines", what: "the Golden Map label", cards: [{ title: "Quiet-day lines Q1a to Q1d", lines: ["qa", "qb", "qc", "qd"].map(L) }, ...one("qe")] },
@@ -85,9 +89,11 @@ export const PP_SW = new Set(["t2", "rm", "tg", "pp3"]);
 export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
 // 24 Dec: the Harvest lot plan switches act on Golden Harvest only
 export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4"]);
+// 24 Dec (team, Part 3 B): the side stop acts on Golden Grid only
+export const GRID_ONLY = new Set(["ss"]);
 // a switch a product does not use (not worked out there) and why
-export const notUsed = (p: CardProduct, k: string) => (p === "signals" && SIG_UNUSED.has(k)) || (p !== "harvest" && HV_ONLY.has(k));
-export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
+export const notUsed = (p: CardProduct, k: string) => (p === "signals" && SIG_UNUSED.has(k)) || (p !== "harvest" && HV_ONLY.has(k)) || (p !== "grid" && GRID_ONLY.has(k));
+export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : GRID_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (a Golden Grid switch).` : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
 
 export const PRODUCT_NAME: Record<CardProduct, string> = { grid: "Golden Grid", harvest: "Golden Harvest", signals: "Golden Signals" };
 // the switches of each product as it runs (its own board / the lists' fixed set)

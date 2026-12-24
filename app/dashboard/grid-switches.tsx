@@ -16,7 +16,7 @@ const k1 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(v / 1000).toLocaleS
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = (iso: string) => { const t = new Date(iso); return `${DOW[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]} ${t.toISOString().slice(11, 16)} UTC`; };
 // what a line counts: skipped trades (default), trades taken, a lot change, an exit / label change
-const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18]), EXIT = new Set([12, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37, 42, 43, 44]);
+const TAKE = new Set([8, 9, 16]), LOT = new Set([1, 7, 18, 49]), EXIT = new Set([12, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37, 42, 43, 44]);
 const kindOf = (k: number) => (k >= 45 && k <= 48 ? "marked" : TAKE.has(k) ? "taken" : LOT.has(k) ? "lot changed" : EXIT.has(k) ? "changed" : "skipped");
 type Agg = { n: number; usd: number; won: number; lost: number };
 

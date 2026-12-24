@@ -50,7 +50,7 @@ export const REPLAY_TOOLS = [
   {
     name: "product_switches",
     description: "Golden Dashboard, Switches tab card 'The switches of each product': every switch in the board's groups after the 22 Dec clean-up (merged pairs as one switch with their paper lines, 'Off, on paper' folded) with its state (on / off / paper / not used) on Golden Grid (its page), Golden Signals (the lists' fixed set) and Golden Harvest (its own board, acting on its Golden Grid trades), and which ones differ. "
-      + "cards=golden_grid|golden_signals|golden_harvest adds the switch cards of that product (the dashboard's cards): for each switch what it did (trades skipped / taken / changed), On and Off (total, trades, drawdown, worst day, losing days) and switch_on_makes, its paper lines, for the period from / to (default the whole record); switch='sc,bt' limits it to some switches (each switch takes one to two seconds). "
+      + "cards=golden_grid|golden_signals|golden_harvest adds the switch cards of that product (the dashboard's cards): for each switch what it did (trades skipped / taken / changed), On and Off (total, trades, drawdown - Golden Grid and Golden Harvest: the deepest equity fall with the open trades, minute by minute; Golden Signals: closed results - worst day, losing days) and switch_on_makes, its paper lines, for the period from / to (default the whole record); switch='sc,bt' limits it to some switches (each switch takes one to two seconds). "
       + "harvest_without=true adds the card 'Golden Harvest · with / without each 22 Dec change': since 26 Oct at its lot plan after cost, one change undone at a time (profit and equity drawdown with / without; takes a few seconds).",
     inputSchema: {
       type: "object",

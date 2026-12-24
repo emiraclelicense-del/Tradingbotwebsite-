@@ -19,7 +19,7 @@ const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Fe
 const dayName = (d: string) => { const t = new Date(`${d}T12:00:00Z`); return `${DOW[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]}`; };
 const hm = (iso: string) => { const t = new Date(iso); return Number.isFinite(t.getTime()) ? `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")} UTC` : ""; };
 export const DD_WHAT: Record<CardProduct, string> = {
-  grid: "drawdown = closed trades only, in the order they closed",
+  grid: "drawdown = with the open trades, minute by minute",
   harvest: "drawdown = with the open trades, minute by minute",
   signals: "drawdown = closed results only, in entry order",
 };

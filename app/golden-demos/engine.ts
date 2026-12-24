@@ -67,7 +67,7 @@ export const zoneLotOf = (entry: string, stop: string) => {
 // 24 Dec (open trades by the Golden Map exit): mo = the Golden Map exit is still running on the 1-minute candles (a second close,
 // Bounce / Reclaim target, move-day / good-morning target, Rebound 3-zone target or two-close stop that holds the trade past the
 // script's own close and has not left yet); the trade counts as open until that exit, its result stays the script's until then
-export type Row = { ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { sch2?: { from: string; lot: number; t1st: string; exit1: string; v1: number; why: string; open: boolean }; ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 // 22 Dec (decided) "New York lock": on = the lock skipped the row (off = paper, it would have); k = the ATR setting; day = the
 // trading day's closed Golden Map (lot used, after cost) at the last closed minute before the entry; dist = the entry's distance from
@@ -722,7 +722,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const hl = f.hl === true, ss = f.ss === true;
   // 24 Dec (team, message 1), off unless true: qt = Quiet Tide (gate), qtP = on paper; sch = Second chance (event; not booked yet,
   // so on = paper), schP = on paper, schH = the half lot (else the full lot), schO = the Side stop obeyed (else ignored)
-  const qt = f.qt === true, qtP = qt || f.qtP === true, schP = f.sch === true || f.schP === true, schH = f.schH === true, schO = f.schO === true;
+  const qt = f.qt === true, qtP = qt || f.qtP === true, schOn = f.sch === true, schP = schOn || f.schP === true, schH = f.schH === true, schO = f.schO === true;
   // 22 Dec part 1 (on unless false): the quiet-day lines Q1a (with its tide-4 line qa4), Q1b-Q1e; sc = second close (scT tides
   // "4" / "34", scN closes 2 / 3, sc15 the 150-pip line, scF "further against", off unless true); bt = Bounce target at tide 4 (btU $12
   // / $10, btT tides "4" / "all", btL the lock at $7). Off unless true: wsw = W (Reclaim against the daily trend 00:45-01:15 UTC skipped),
@@ -744,7 +744,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 23 Dec paper lines (off unless true; on paper on every product): t2 = T2 (a taken Reclaim against the daily label at tide 2),
   // rm = RM (while the label is up, a taken Bounce / Reclaim sell at tide 0-2), tg = TG (no new trade on a day the Turn guard light is on)
   const t2 = f.t2 === true, rm = f.rm === true, tg = f.tg === true;
-  const newKey = `|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}`;
+  const newKey = `|${+schOn}${+(schOn && schH)}${+(schOn && schO)}|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}`;
   // filters shared by everything on the page (time, chart, session, side)
   // 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const { from, to, today, dayLabel } = periodRange(days, dFrom, dTo);
@@ -1039,7 +1039,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 24 Dec (team, Part 3 A): Hour lots = that lot x the hour factor of the entry minute (New York clock), rounded to the nearest
   // 0.01, at least 0.01; the gates and locks keep reading the lot without it (lotFull)
   const lotH = (r: Row) => { const h = hourF(r); return h === 1 ? lotNoH(r) : Math.max(0.01, Math.round(lotNoH(r) * h * 100 + 1e-6) / 100); };
-  const lotPage = (r: Row) => (hl ? lotH(r) : lotNoH(r));
+  const lotPage = (r: Row) => (r.sch2 ? r.sch2.lot : hl ? lotH(r) : lotNoH(r));
   // 24 Dec (compounding option): with an account line the lot of a placed trade is that line's (the rest keep the page lot)
   const lp = f.lp ?? null;
   const lotOf = (r: Row) => { if (lp) { const v = lp.lot.get(r.tk ?? r.key); if (v != null) return v; } return lotPage(r); };
@@ -1965,7 +1965,94 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       strike: sum(closed.map((r) => r.strike)), split: sum(closed.map((r) => r.split)), hasTargets: closed.some((r) => r.strike != null || r.split != null),
       ...(() => { const g = closed.filter((r) => r.guard != null); return { gN: g.length, guard: sum(g.map((r) => r.guard ?? null)), gRun: sum(g.map((r) => r.usd)) }; })() };
   };
-  const all = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
+  // ===== 24 Dec (team, message 1): Quiet Tide and Second chance on paper =====
+  // world "act" = the page as set; world "qt" = Quiet Tide on (the Side stop worked out again on the trades it leaves, Row.qw)
+  const qtTaken = (r: Row, w: "act" | "qt") => !r.sch2 && !!r.rl && r.rl.pl != null && r.map != null && (w === "act" ? r.rl.inR : r.qw === true);
+  const dirR = (r: Row) => (r.side.toLowerCase() === "buy" ? 1 : -1), r2 = (v: number) => Math.round(v * 100) / 100;
+  const mvOf = (r: Row) => (r.map! - COST) * lotOf(r);
+  // the Side stop's own sum of a world: each trading day and side, the closed results (lot used, after cost) from their exit minute
+  const ssOf = (w: "act" | "qt", rows: Row[]) => {
+    const m = new Map<string, { e: number; v: number }[]>();
+    for (const r of rows) { if (!qtTaken(r, w)) continue; const k = `${tradingDayOf(T0(r))}|${dirR(r)}`, l = m.get(k) ?? []; l.push({ e: exitMsOf(r), v: (r.map! - COST) * lotPage(r) }); m.set(k, l); }
+    return m;
+  };
+  type ScRow = { key: string; play: number; tf: string; side: string; lot: number; lot1: number; entry: number; t1st: string; exit1: string; v1: number;
+    stop: number; target: number; t: string; t1: string; exitT: string; exitPx: number; why: string; v: number; day: string; pts: number; open: boolean };
+  // a second entry: from the minute after the first trade's exit minute, the first 1-minute candle whose low to high holds the old
+  // entry price, the same trading day, before 16:30 New York, not in the window of an on Fed switch; in at the old entry price;
+  // stop = the worst price from the first entry minute to the minute before (buy: the lowest low, sell: the highest high) 0.10
+  // further away, on touch; the first trade's first target: half out there, the stop of the rest to the entry from the next minute;
+  // the rest out at 16:45 New York (the open of that minute); inside a minute the stop first; $17 a lot
+  const scOf = (r: Row, half: boolean, ssM: Map<string, { e: number; v: number }[]> | null, live = false): ScRow | null => {
+    const e = num(r.entry), dir = dirR(r), tg = r.xp?.t1?.px ?? null;
+    if (!PX || e == null || tg == null) return null;
+    const m1 = Math.floor(T0(r) / 60000), xm = Math.floor(exitMsOf(r) / 60000), day = tradingDayOf(T0(r));
+    // before 16:30 New York (15 minutes before the day's exit; on an early close day 15 minutes before its cut)
+    const dEnd = Math.floor(dayCutMs(day) / 60000), last2 = dEnd - 15;
+    if (m1 < PX.pb) return null;
+    let worst = dir === 1 ? Infinity : -Infinity, m2 = -1;
+    const at = (q: number) => q - PX.pb;
+    for (let q = m1; q <= xm && at(q) < PX.c.length; q++) { const i = at(q); if (Number.isNaN(PX.c[i])) continue; worst = dir === 1 ? Math.min(worst, PX.l[i]) : Math.max(worst, PX.h[i]); }
+    for (let q = xm + 1; q < last2; q++) {
+      const i = at(q); if (i >= PX.c.length) return null;
+      if (Number.isNaN(PX.c[i])) continue;
+      if (PX.l[i] <= e && PX.h[i] >= e) { m2 = q; break; }
+      worst = dir === 1 ? Math.min(worst, PX.l[i]) : Math.max(worst, PX.h[i]);
+    }
+    if (m2 < 0 || !Number.isFinite(worst)) return null;
+    const fw = fedSwitchAt(m2 * 60000); if ((fw === "Fed day New York" && s5a) || (fw === "Day after Fed" && s5b)) return null;
+    if (ssM) { const l = ssM.get(`${day}|${dir}`) ?? []; if (sum(l.filter((c) => c.e < m2 * 60000).map((c) => c.v)) <= -SIDE_STOP_USD) return null; }
+    const lot1 = lotOf(r), lot = half ? Math.max(0.01, Math.round((lot1 / 2) * 100) / 100) : lot1;   // half, to the nearest 0.01 (0.145 = 0.14 as a binary number), at least 0.01
+    const stop = Math.round((worst - dir * 0.1) * 1000) / 1000;
+    let open = false, sl = stop, banked = false, t1m = -1, last = NaN, xq = dEnd, xp = NaN, why = "16:45 New York";
+    for (let q = m2 + 1; q < dEnd; q++) {
+      const i = at(q); if (i >= PX.c.length) { if (!live) return null; open = true; break; }    // still running on the newest candle (live: open)
+      const c = PX.c[i]; if (Number.isNaN(c)) continue;
+      if (banked && q > t1m) sl = e;
+      if (dir === 1 ? PX.l[i] <= sl : PX.h[i] >= sl) { xq = q; xp = sl; why = banked ? "the rest at the entry" : "stop"; break; }
+      if (!banked && (dir === 1 ? PX.h[i] >= tg : PX.l[i] <= tg)) { banked = true; t1m = q; }
+      last = c;
+    }
+    if (Number.isNaN(xp)) { if (!Number.isFinite(last)) { if (!open) return null; last = e; } xp = last; }
+    const part = banked ? 0.5 : 1, pts = 100 * dir * ((banked ? 0.5 * (tg - e) : 0) + part * (xp - e)), v = lot * (pts - COST);
+    return { key: r.tk ?? r.key, play: r.play, tf: r.tf, side: r.side, lot, lot1, entry: e, t1st: r.rl!.t0, exit1: new Date(exitMsOf(r)).toISOString(), v1: r2(mvOf(r)),
+      stop, target: tg, t: new Date(m2 * 60000).toISOString(), t1: t1m >= 0 ? new Date(t1m * 60000).toISOString() : "", exitT: open ? "" : new Date(xq * 60000).toISOString(), exitPx: Math.round(xp * 1000) / 1000, why: open ? "open" : why, v: r2(v), day, pts, open };
+  };
+  // which trades: taken in the world, H1 ADX under 20 at the entry, Golden Map before cost under 0, left before its first target
+  const scList = (w: "act" | "qt", half: boolean, obey: boolean, rows: Row[], live = false) => {
+    const ssM = obey ? ssOf(w, rows) : null, out: ScRow[] = [];
+    for (const r of rows) {
+      if (!qtTaken(r, w)) continue;
+      const a = r.h1s?.adx; if (a == null || !(a < 20) || !(r.map! < 0)) continue;
+      const t1 = r.xp?.t1; if (t1?.hit && (!t1.t || Date.parse(t1.t) <= exitMsOf(r))) continue;
+      const x = scOf(r, half, ssM, live); if (x) out.push(x);
+    }
+    return out.sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
+  };
+  // 24 Dec (team, message 1) Second chance ON: each second entry on the page's taken trades (Quiet Tide first when on) is a taken row
+  // of its own (key + "|SC", marked "Second chance"): the first trade's play, chart and side, in at the old entry at the second entry
+  // minute, its own stop and the first trade's first target, the lot chosen (Row.sch2), its exit and result; one still running is open.
+  // It is not counted in the Side stop or as an open trade for Quiet Tide (both worked out before), and gets no second entry itself.
+  const scRowOf = (rows: Row[]) => {
+    const byK = new Map(rows.map((r) => [r.tk ?? r.key, r] as const));
+    return (x: ScRow): Row | null => {
+      const r = byK.get(x.key); if (!r?.rl) return null;
+      const per = x.open ? null : Math.round((x.pts) * 1000) / 1000;
+      const res: Res = per == null ? "open" : per > 0.5 ? "win" : per < -0.5 ? "loss" : "be";
+      const b: Row = { ...r };
+      for (const k of ["t4", "n1", "q1", "sc", "bt", "rt", "rtc", "a1", "a1b", "md", "nyl", "nylP", "ssd", "qtd", "qw", "w", "gb", "nyr", "ec", "ecWas", "mo", "pp", "gdx", "spx", "es", "na", "q1", "zl"] as const) delete b[k];
+      return { ...b, key: `${r.key}|SC`, tk: `${x.key}|SC`, t: x.t, entry: String(x.entry), stop: String(x.stop), exit: x.open ? "" : `Second chance: ${x.why}`, exitSub: [],
+        usd: per, res, sel: per, selHow: "Second chance", map: per, mapHow: "Second chance", strike: null, split: null, guard: null, swTag: "Second chance", mo: x.open,
+        rl: { ...r.rl, t0: x.t, pl: per, inR: true, raw: false, marks: [], sk: null, sp: null, gd: null },
+        mx: x.open ? undefined : { t: x.exitT, px: x.exitPx, used: "Second chance" }, xp: { t1: { px: x.target, t: x.t1, hit: !!x.t1 } },
+        times: [["Second entry", x.t], ["First trade in", x.t1st], ["First trade out", x.exit1], ...(x.t1 ? [["First target", x.t1] as [string, string]] : []), ...(x.exitT ? [["Exit", x.exitT] as [string, string]] : [])],
+        details: [`Second chance of ${x.key}: first trade in ${x.t1st}, out ${x.exit1}, ${x.v1} at ${x.lot1} lot; in again ${x.t} at ${x.entry}, stop ${x.stop}, first target ${x.target}${x.open ? ", open" : `, out ${x.exitT} at ${x.exitPx} (${x.why}), ${x.v}`}`, ...r.details],
+        sch2: { from: x.key, lot: x.lot, t1st: x.t1st, exit1: x.exit1, v1: x.v1, why: x.why, open: x.open } };
+    };
+  };
+  const all0 = (strat < 0 ? [0, 1, 2, 3] : [strat]).flatMap(rowsOf);
+  const scBook = schOn ? scList("act", schH, schO, all0, true).map(scRowOf(all0)).filter((r): r is Row => r != null) : [];
+  const all = (scBook.length ? [...all0, ...scBook] : all0).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
   // "skip" = every row the rules do not take (the gate / rule skips, the same rows as the "Not traded (skips)" card)
   // "notraded" (Miss trade) = the misses only; "skip" = the gate / rule skips (every row the rules do not take, misses left out)
   const resOk = (r: Row) => res === "all" || (res === "skip" ? !!r.rl && !r.rl.inR && !r.ms : res === "notraded" ? !!r.ms || (r.res === "notraded" && !r.rl) : r.res === res);
@@ -2091,7 +2178,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const banked = f && e != null ? (t1! - e) * dir * f * lot * 100 : 0, openLot = lot * (1 - f);
       // 24 Dec (team, message 2, point 1): past the first target the rest has the stop its Golden Map exit works with then: the runner
       // stop at the entry (Bounce: entry + $1), in place of the old stop $20 away
-      const rs = f > 0 && e != null ? Math.round((r.play === 0 ? e + dir * 1 : e) * 1000) / 1000 : null;
+      const rs = f > 0 && e != null ? Math.round((r.play === 0 && !r.sch2 ? e + dir * 1 : e) * 1000) / 1000 : null;
       // the trade at a price: the part banked + the open part at that price - the cost of the whole lot
       const c = (x: number) => (e == null ? null : banked + (x - e) * dir * openLot * 100 - COST * lot);
       const tx = t1 == null ? px : px != null && (px - t1) * dir > 0 ? px : t1;
@@ -2240,71 +2327,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const charts = [...ch.entries()].sort((a, b) => Number(a[0].split("|")[0]) - Number(b[0].split("|")[0]) || Number(a[0].split("|")[1]) - Number(b[0].split("|")[1])).map(([k, o]) => [`${PLAYS[Number(k.split("|")[0])]} ${tfLabel(k.split("|")[1])}`, o] as [string, MapAgg]);
     return { weeks: [...wk.entries()].sort((a, b) => b[0].localeCompare(a[0])), plays, charts, how: [...how.entries()].sort((a, b) => a[0].localeCompare(b[0])), total, noMd };
   })();
-  // ===== 24 Dec (team, message 1): Quiet Tide and Second chance on paper =====
-  // world "act" = the page as set; world "qt" = Quiet Tide on (the Side stop worked out again on the trades it leaves, Row.qw)
-  const qtTaken = (r: Row, w: "act" | "qt") => !!r.rl && r.rl.pl != null && r.map != null && (w === "act" ? r.rl.inR : r.qw === true);
   const qtSc = (() => {
-    const dirR = (r: Row) => (r.side.toLowerCase() === "buy" ? 1 : -1), r2 = (v: number) => Math.round(v * 100) / 100;
-    const mvOf = (r: Row) => (r.map! - COST) * lotOf(r);
-    // the Side stop's own sum of a world: each trading day and side, the closed results (lot used, after cost) from their exit minute
-    const ssOf = (w: "act" | "qt") => {
-      const m = new Map<string, { e: number; v: number }[]>();
-      for (const r of all) { if (!qtTaken(r, w)) continue; const k = `${tradingDayOf(T0(r))}|${dirR(r)}`, l = m.get(k) ?? []; l.push({ e: exitMsOf(r), v: (r.map! - COST) * lotPage(r) }); m.set(k, l); }
-      return m;
-    };
-    type ScRow = { key: string; play: number; tf: string; side: string; lot: number; lot1: number; entry: number; t1st: string; exit1: string; v1: number;
-      stop: number; target: number; t: string; t1: string; exitT: string; exitPx: number; why: string; v: number; day: string };
-    // a second entry: from the minute after the first trade's exit minute, the first 1-minute candle whose low to high holds the old
-    // entry price, the same trading day, before 16:30 New York, not in the window of an on Fed switch; in at the old entry price;
-    // stop = the worst price from the first entry minute to the minute before (buy: the lowest low, sell: the highest high) 0.10
-    // further away, on touch; the first trade's first target: half out there, the stop of the rest to the entry from the next minute;
-    // the rest out at 16:45 New York (the open of that minute); inside a minute the stop first; $17 a lot
-    const scOf = (r: Row, half: boolean, ssM: Map<string, { e: number; v: number }[]> | null): ScRow | null => {
-      const e = num(r.entry), dir = dirR(r), tg = r.xp?.t1?.px ?? null;
-      if (!PX || e == null || tg == null) return null;
-      const m1 = Math.floor(T0(r) / 60000), xm = Math.floor(exitMsOf(r) / 60000), day = tradingDayOf(T0(r));
-      // before 16:30 New York (15 minutes before the day's exit; on an early close day 15 minutes before its cut)
-      const dEnd = Math.floor(dayCutMs(day) / 60000), last2 = dEnd - 15;
-      if (m1 < PX.pb) return null;
-      let worst = dir === 1 ? Infinity : -Infinity, m2 = -1;
-      const at = (q: number) => q - PX.pb;
-      for (let q = m1; q <= xm && at(q) < PX.c.length; q++) { const i = at(q); if (Number.isNaN(PX.c[i])) continue; worst = dir === 1 ? Math.min(worst, PX.l[i]) : Math.max(worst, PX.h[i]); }
-      for (let q = xm + 1; q < last2; q++) {
-        const i = at(q); if (i >= PX.c.length) return null;
-        if (Number.isNaN(PX.c[i])) continue;
-        if (PX.l[i] <= e && PX.h[i] >= e) { m2 = q; break; }
-        worst = dir === 1 ? Math.min(worst, PX.l[i]) : Math.max(worst, PX.h[i]);
-      }
-      if (m2 < 0 || !Number.isFinite(worst)) return null;
-      const fw = fedSwitchAt(m2 * 60000); if ((fw === "Fed day New York" && s5a) || (fw === "Day after Fed" && s5b)) return null;
-      if (ssM) { const l = ssM.get(`${day}|${dir}`) ?? []; if (sum(l.filter((c) => c.e < m2 * 60000).map((c) => c.v)) <= -SIDE_STOP_USD) return null; }
-      const lot1 = lotOf(r), lot = half ? Math.max(0.01, Math.round((lot1 / 2) * 100) / 100) : lot1;   // half, to the nearest 0.01 (0.145 = 0.14 as a binary number), at least 0.01
-      const stop = Math.round((worst - dir * 0.1) * 1000) / 1000;
-      let sl = stop, banked = false, t1m = -1, last = NaN, xq = dEnd, xp = NaN, why = "16:45 New York";
-      for (let q = m2 + 1; q < dEnd; q++) {
-        const i = at(q); if (i >= PX.c.length) return null;    // still running on the newest candle
-        const c = PX.c[i]; if (Number.isNaN(c)) continue;
-        if (banked && q > t1m) sl = e;
-        if (dir === 1 ? PX.l[i] <= sl : PX.h[i] >= sl) { xq = q; xp = sl; why = banked ? "the rest at the entry" : "stop"; break; }
-        if (!banked && (dir === 1 ? PX.h[i] >= tg : PX.l[i] <= tg)) { banked = true; t1m = q; }
-        last = c;
-      }
-      if (Number.isNaN(xp)) { if (!Number.isFinite(last)) return null; xp = last; }
-      const part = banked ? 0.5 : 1, v = lot * (100 * dir * ((banked ? 0.5 * (tg - e) : 0) + part * (xp - e)) - COST);
-      return { key: r.tk ?? r.key, play: r.play, tf: r.tf, side: r.side, lot, lot1, entry: e, t1st: r.rl!.t0, exit1: new Date(exitMsOf(r)).toISOString(), v1: r2(mvOf(r)),
-        stop, target: tg, t: new Date(m2 * 60000).toISOString(), t1: t1m >= 0 ? new Date(t1m * 60000).toISOString() : "", exitT: new Date(xq * 60000).toISOString(), exitPx: Math.round(xp * 1000) / 1000, why, v: r2(v), day };
-    };
-    // which trades: taken in the world, H1 ADX under 20 at the entry, Golden Map before cost under 0, left before its first target
-    const scList = (w: "act" | "qt", half: boolean, obey: boolean) => {
-      const ssM = obey ? ssOf(w) : null, out: ScRow[] = [];
-      for (const r of all) {
-        if (!qtTaken(r, w)) continue;
-        const a = r.h1s?.adx; if (a == null || !(a < 20) || !(r.map! < 0)) continue;
-        const t1 = r.xp?.t1; if (t1?.hit && (!t1.t || Date.parse(t1.t) <= exitMsOf(r))) continue;
-        const x = scOf(r, half, ssM); if (x) out.push(x);
-      }
-      return out.sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
-    };
     type Agg = { n: number; usd: number };
     const totOf = (w: "act" | "qt", sc: ScRow[]) => {
       const d = new Map<string, Agg>(), tot: Agg = { n: 0, usd: 0 };
@@ -2314,7 +2337,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       return { tot, d };
     };
     const base = totOf("act", []), qtW = totOf("qt", []);
-    const scFull = qtP || schP ? scList("qt", false, false) : [], scHalf = qtP || schP ? scList("qt", true, false) : [], scObey = qtP || schP ? scList("qt", false, true) : [];
+    const scFull = qtP || schP ? scList("qt", false, false, all) : [], scHalf = qtP || schP ? scList("qt", true, false, all) : [], scObey = qtP || schP ? scList("qt", false, true, all) : [];
     const lines = [
       { id: "qt", name: "Quiet Tide alone", sc: [] as ScRow[], ...qtW },
       { id: "full", name: "Both, full lot, Side stop ignored", sc: scFull, ...totOf("qt", scFull) },
@@ -2330,11 +2353,11 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const qtOut = all.filter((r) => qtTaken(r, "act") && !qtTaken(r, "qt")), qtAdd = all.filter((r) => qtTaken(r, "qt") && !qtTaken(r, "act"));
     const rowOf = (r: Row, how: string) => ({ key: r.tk ?? r.key, play: r.play, tf: r.tf, side: r.side, t: r.rl!.t0, adx: r.h1s?.adx ?? null, tide: r.f4?.tide?.n ?? null, lot: lotOf(r), usd: r2(mvOf(r)), how });
     // the Second chance card: on the page's own trades (world act), at the chosen lot and Side stop setting
-    const scPage = schP ? scList(qt ? "qt" : "act", schH, schO) : [], scPageT = totOf(qt ? "qt" : "act", scPage);
+    const scPage = schP ? scList(qt ? "qt" : "act", schH, schO, all) : [], scPageT = totOf(qt ? "qt" : "act", scPage);
     return {
       qt: { on: qt, paper: qtP, out: qtOut.map((r) => rowOf(r, r.qtd ? "Quiet Tide" : "Side stop (with Quiet Tide on)")), add: qtAdd.map((r) => rowOf(r, "taken: Side stop not reached with Quiet Tide on")),
         usdOut: r2(-sum(qtOut.map(mvOf))), usdAdd: r2(sum(qtAdd.map(mvOf))), total: { with: r2(qtW.tot.usd), without: r2(base.tot.usd), nWith: qtW.tot.n, nWithout: base.tot.n }, days: dayList(qtW.d), weeks: weekList(qtW.d) },
-      sc: { paper: schP, half: schH, obey: schO, rows: scPage, usd: r2(sum(scPage.map((x) => x.v))), total: { with: r2(scPageT.tot.usd), without: r2((qt ? qtW : base).tot.usd) }, days: dayList(scPageT.d), weeks: weekList(scPageT.d) },
+      sc: { on: schOn, booked: scBook.length, paper: schP, half: schH, obey: schO, rows: scPage, usd: r2(sum(scPage.map((x) => x.v))), total: { with: r2(scPageT.tot.usd), without: r2((qt ? qtW : base).tot.usd) }, days: dayList(scPageT.d), weeks: weekList(scPageT.d) },
       base: { usd: r2(base.tot.usd), n: base.tot.n },
       lines: lines.map((L) => ({ id: L.id, name: L.name, usd: r2(L.tot.usd), n: L.tot.n, sc: L.sc.length, scUsd: r2(sum(L.sc.map((x) => x.v))), days: dayList(L.d) })),
       scLines: { full: scFull, half: scHalf, obey: scObey },
@@ -2380,7 +2403,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const nr = { sc: 0, bt: 0, rt: 0, any: 0 };
     for (const r of all) {
       const x = r.rl, f = r.f4;
-      if (!x || !f || x.pl == null || r.map == null) continue;
+      if (!x || !f || x.pl == null || r.map == null || r.sch2) continue;
       const dd = tradingDayOf(Date.parse(x.t0)), w = tradingWeekOf(dd), o = wk.get(w) ?? z(), od = dy.get(dd) ?? z(); wk.set(w, o); dy.set(dd, od);
       if (x.inR && r.sc?.nr) nr.sc++;
       if (x.inR && r.bt?.nr && (btT === "all" || r.f4?.tide?.n === 4)) nr.bt++;

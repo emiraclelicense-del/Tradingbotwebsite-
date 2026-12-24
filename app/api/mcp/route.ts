@@ -26,6 +26,7 @@ const newActed = (r: GRow, b24On = true): string[] | null => { const f = r.f4, o
   if (r.gb === "hit") o.push("Give-back lock: held back");
   if (r.ssd === "hit") o.push("Side stop: held back");
   if (r.qtd === "hit") o.push("Quiet Tide: held back");
+  if (r.sch2) o.push(`Second chance of ${r.sch2.from} (first trade in ${r.sch2.t1st}, out ${r.sch2.exit1}, ${r.sch2.v1}), ${r.sch2.lot} lot${r.sch2.open ? ", open" : `: ${r.sch2.why}`}`);
   if (r.ec === "cut") o.push(`Early close: out 15 minutes before the end of trading (was ${r.ecWas ?? "open"} at 1 lot)`);
   if (r.ec === "skip") o.push("Early close: entered after the cut, not taken");
   if (r.b24 && b24On) o.push(`Bounce 24-hour move: lot x${r.b24.m}`);
@@ -236,7 +237,7 @@ const TOOLS = [
         rebound_two_close_closes: { type: "number", description: "Rebound two-close stop: M5 closes in a row 1, 2 (default) or 3" },
         rebound_two_close_emergency: { type: "number", description: "Rebound two-close stop: emergency 1.5 (default) or 2.0 x the distance from the entry to the zone stop" },
         switch_quiet_tide: { type: "string", description: "24 Dec (team, message 1) 'Quiet Tide' (gate, Golden Grid): a new trade is not taken when at its entry the row's H1 ADX (the dot's) is under 20, its tide 0 or 1 and a taken trade of the other side is open (entered in an earlier minute, Golden Map exit later); checked just before the Side stop: off, paper (default: worked out and shown, nothing booked) or on" },
-        switch_second_chance: { type: "string", description: "24 Dec (team, message 1) 'Second chance' (event, Golden Grid, paper only): a losing taken trade (H1 ADX under 20 at the entry, Golden Map before cost under 0, left before its first target) entered again at its old entry price the same trading day before 16:30 New York: paper (default) or off" },
+        switch_second_chance: { type: "string", description: "24 Dec (team, message 1) 'Second chance' (event, Golden Grid; off, paper (default) or on = the second entries booked as rows of the page): a losing taken trade (H1 ADX under 20 at the entry, Golden Map before cost under 0, left before its first target) entered again at its old entry price the same trading day before 16:30 New York: off, paper (default) or on" },
         second_chance_lot: { type: "string", description: "Second chance lot: full (default, the first trade's lot) or half (rounded to the nearest 0.01, at least 0.01)" },
         second_chance_side_stop: { type: "string", description: "Second chance and the Side stop: ignored (default) or obeyed (no second entry on a side that reached its Side stop before the second entry minute); the four paper lines show both" },
         switch_move_day: { type: "string", description: "23 Dec note 3 'Move-day targets': off, paper (default: worked out and shown, the booked exit stays) or on. At 09:00 PKT score = (last 1-minute close before 09:00 PKT - last before 05:00 PKT) x daily trend / mean high-low of the 20 trading days before; above the line = move day; then taken Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, entered 09:00 PKT to the entry line: first target $25, stop to the entry at $9" },
@@ -466,8 +467,8 @@ function goldenFilter(a: Record<string, unknown>) {
       return { md: md3 === "on", mdP: md3 !== "off", mdLn: n3(a.move_day_line, [0.1, 0.2, 0.3], GRID_SW.mdLn), mdU: n3(a.move_day_target, [20, 25, 30], GRID_SW.mdU), mdS: n3(a.move_day_step, [7, 9, 11], GRID_SW.mdS),
         mdE: n3(Number(a.move_day_entries_before_pkt) * 60 - 300, [660, 780, 900], GRID_SW.mdE), gm: gm3 === "on", gmP: gm3 !== "off", gmU: n3(a.good_morning_target, [20, 25, 30], GRID_SW.gmU), gmS: n3(a.good_morning_step, [7, 9, 11], GRID_SW.gmS) }; })(),
     // 24 Dec (team, message 1): Quiet Tide off / paper / on; Second chance paper / off with its lot and Side stop settings
-    ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, GRID_SW.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.schP ? "paper" : "off");
-      return { qt: q3 === "on", qtP: q3 !== "off", schP: s2 !== "off", schH: pick(a.second_chance_lot, ["full", "half"] as const, GRID_SW.schH ? "half" : "full") === "half", schO: pick(a.second_chance_side_stop, ["ignored", "obeyed"] as const, GRID_SW.schO ? "obeyed" : "ignored") === "obeyed" }; })(),
+    ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, GRID_SW.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.sch ? "on" : GRID_SW.schP ? "paper" : "off");
+      return { qt: q3 === "on", qtP: q3 !== "off", sch: s2 === "on", schP: s2 !== "off", schH: pick(a.second_chance_lot, ["full", "half"] as const, GRID_SW.schH ? "half" : "full") === "half", schO: pick(a.second_chance_side_stop, ["ignored", "obeyed"] as const, GRID_SW.schO ? "obeyed" : "ignored") === "obeyed" }; })(),
     rtc: oo(a.switch_rebound_two_close, dd("rtc")), rtcN: [1, 2, 3].includes(Number(a.rebound_two_close_closes)) ? Number(a.rebound_two_close_closes) : GRID_SW.rtcN, rtcE: [1.5, 2].includes(Number(a.rebound_two_close_emergency)) ? Number(a.rebound_two_close_emergency) : GRID_SW.rtcE };
   return { f, strat, demo };
 }
@@ -535,7 +536,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         new_york_lock_settings: { day_line: Number(F.nylD) * GRID_BASE_LOT, atr: F.nylK }, rebound_two_close: { on: on("rtc"), closes: F.rtcN, emergency: F.rtcE },
         move_day_targets: { mode: F.md ? "on" : F.mdP ? "paper" : "off", line: F.mdLn, target: F.mdU, step: F.mdS, entries_before_pkt: `${(Number(F.mdE) || 780) / 60 + 5}:00` },
         good_morning_bounces: { mode: F.gm ? "on" : F.gmP ? "paper" : "off", target: F.gmU, step: F.gmS },
-        quiet_tide: { mode: F.qt ? "on" : F.qtP ? "paper" : "off" }, second_chance: { mode: F.schP ? "paper" : "off", lot: F.schH ? "half" : "full", side_stop: F.schO ? "obeyed" : "ignored" },
+        quiet_tide: { mode: F.qt ? "on" : F.qtP ? "paper" : "off" }, second_chance: { mode: F.sch ? "on" : F.schP ? "paper" : "off", lot: F.schH ? "half" : "full", side_stop: F.schO ? "obeyed" : "ignored" },
         switch_log_utc: SWITCH_LOG,
         // 18 Dec reply: the go-live time of each switch on trial (UTC); rows of that trading day before it are paper for it
         live_since_utc: { "Double turn pause": SWITCH_LIVE.dtp, "Bull→Bear Asia only": SWITCH_LIVE.bba, "NY first hour release": SWITCH_LIVE.nyr, "Rebound 3-zone target": SWITCH_LIVE.a1s, "Bounce with the 24-hour move (on trial)": SWITCH_LIVE.b24 } }; })(),

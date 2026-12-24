@@ -47,10 +47,15 @@ type ListPart = { signals: Signal[]; fig: ReturnType<typeof figures>; mapFig: Re
 
 // m15 = 23 Dec "Signals M15 filter": on (default) for the Wide-tier signals; the Reclaim New York and Break M5 tests on paper
 // unless ticked. A held-back signal is only left out; Golden Harvest keeps every signal (unchanged)
-export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT, m15: M15Set = M15_DEFAULT) {
+// plan (24 Dec, compounding option): an account line's lots (Fixed / Ladder / Weekly of the Golden Signals account card) - every
+// signal and test at its lot on that line in place of its tier / test lot; the ones the line does not place are left out (the
+// one-lot figures stay one lot)
+export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT, m15: M15Set = M15_DEFAULT, plan: { lot: Map<string, number> } | null = null) {
   const rows = goldenRows(data);
   const br = rows.filter((r) => r.play === 0 || r.play === 2);
-  const { signals } = buildSignals(br, lots);
+  const onPlan = <T extends { key: string; net: number | null; mapNet: number | null }>(xs: T[], set: (x: T, L: number) => T) => (plan ? xs.flatMap((x) => { const L = plan.lot.get(x.key); return L == null ? [] : [set(x, L)]; }) : xs);
+  const sigL = (x: Signal, L: number): Signal => ({ ...x, tierLot: L, tierNet: x.net == null ? null : x.net * L, mapTierNet: x.mapNet == null ? null : x.mapNet * L });
+  const signals = onPlan(buildSignals(br, lots).signals, sigL);
   const inP = (s: { min: number }) => s.min * 60000 >= fromMs && s.min * 60000 < toMs;
   const keepW = (s: Signal) => !(m15.wide && m15Held(s));
   const shownAll = signals.filter(inP), shown = shownAll.filter(keepW);
@@ -59,22 +64,22 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const firstMs = rows.reduce((m, r) => { const t = Date.parse(r.rl?.t0 ?? r.t); return Number.isFinite(t) && t < m ? t : m; }, Infinity);
   const period = periodOf(Math.max(fromMs, Number.isFinite(firstMs) ? tradingDayStart(tradingDayOf(firstMs)) : fromMs), Math.min(toMs, Date.now()));
   // the lists (Early + Community = the signal hours, as before) and each time section on its own; the Night is data only
-  const night = buildSignals(br, lots, true).signals.filter((s) => s.section === "Night" && inP(s) && keepW(s));
+  const night = onPlan(buildSignals(br, lots, true).signals, sigL).filter((s) => s.section === "Night" && inP(s) && keepW(s));
   const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);
     const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period), mapFig: figures(ys, (i) => ys[i].mapNet, period) }]; })) as Record<Section, ListPart>;
     return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), mapFig: figures(xs, (i) => xs[i].mapNet, period), sec }]; })) as Record<ListName, ListPart & { sec: Record<Section, ListPart> }>;
   // the Community view (15 Dec): Core signals 09:00-17:59 PKT, labelled at the signal: Top · Confirmed (a live double),
   // Top (M20+), Core; one lot and the tier lot (Top lots.top, Core lots.core); no daily cap
-  const community = lists.Core.sec.Community.signals.map((s) => { const label = s.double ? "Top · Confirmed" : s.tf >= 20 ? "Top" : "Core", lot = label === "Core" ? lots.core : lots.top;
+  const community = lists.Core.sec.Community.signals.map((s) => { const label = s.double ? "Top · Confirmed" : s.tf >= 20 ? "Top" : "Core", lot = plan ? s.tierLot : label === "Core" ? lots.core : lots.top;
     return { ...s, label, lot, lotNet: s.net == null ? null : s.net * lot, mapLotNet: s.mapNet == null ? null : s.mapNet * lot }; });
   const communityFig = { oneLot: figures(community, (i) => community[i].net, period), tierLot: figures(community, (i) => community[i].lotNet, period),
     mapOneLot: figures(community, (i) => community[i].mapNet, period), mapTierLot: figures(community, (i) => community[i].mapLotNet, period) };
   // 23 Dec Community view (the team's note): Top and the Reclaim M5-M6 line, 10:00-17:59 PKT; one lot and the tier lot (Top
   // lots.top, the Reclaim line the Core lot lots.core); totals, days and weeks on the Golden Map exit. The old view (Core
   // 09:00-17:59, above) stays beside it. The Reclaim line comes from the Golden Grid rows (its switches on).
-  const recAll = buildReclaimLine(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW, ...NOT_ON_SIGNALS } as unknown as GoldenFilters)).filter(inP);
-  const vTop = (lo: number) => lists.Top.signals.filter((s) => umOf(s.min) >= lo && umOf(s.min) < VIEW_HOURS.to).map((s) => viewOf(s, "Top", lots.top));
-  const vRec = (lo: number) => recAll.filter((t) => umOf(t.min) >= lo && umOf(t.min) < VIEW_HOURS.to).map((t) => viewOf(t, "Reclaim M5-M6", lots.core));
+  const recAll = buildReclaimLine(goldenRows(data, { ...ALL_FILTERS, ...GRID_SW, ...NOT_ON_SIGNALS } as unknown as GoldenFilters)).filter(inP).filter((t) => !plan || plan.lot.has(t.key));
+  const vTop = (lo: number) => lists.Top.signals.filter((s) => umOf(s.min) >= lo && umOf(s.min) < VIEW_HOURS.to).map((s) => viewOf(s, "Top", plan ? s.tierLot : lots.top));
+  const vRec = (lo: number) => recAll.filter((t) => umOf(t.min) >= lo && umOf(t.min) < VIEW_HOURS.to).map((t) => viewOf(t, "Reclaim M5-M6", plan?.lot.get(t.key) ?? lots.core));
   const byMin = (a: ViewSig, b: ViewSig) => a.min - b.min || (a.line === b.line ? b.tf - a.tf : a.line === "Top" ? -1 : 1);
   const vf = (xs: ViewSig[]) => ({ one: figures(xs, (i) => xs[i].mapNet, period), tier: figures(xs, (i) => xs[i].mapLotNet, period) });
   const vT = vTop(VIEW_HOURS.from), vR = vRec(VIEW_HOURS.from), vB = [...vT, ...vR].sort(byMin);
@@ -102,7 +107,8 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const ggMapOne = figures(gg, (i) => (gg[i].map == null ? null : gg[i].map! - COST), period);
   const ggMapLot = figures(gg, (i) => (gg[i].map == null ? null : (gg[i].map! - COST) * gg[i].lot), period);
   // 15 Dec: the three tagged tests (Reclaim M5-M6, Reclaim New York, Break M5), apart from the signals, 1 lot and 0.5 lot
-  const built = buildTests(rows, lots);
+  const built0 = buildTests(rows, lots);
+  const built = (plan ? Object.fromEntries(Object.entries(built0).map(([k, xs]) => [k, onPlan(xs, (x, L) => ({ ...x, lot: L, lotNet: x.net == null ? null : x.net * L, mapLotNet: x.mapNet == null ? null : x.mapNet * L }))])) : built0) as typeof built0;
   const testOf = (T: (typeof TESTS)[number]) => { const all = built[T.name].filter(inP), mk = M15_TESTS[T.name], xs = mk && m15[mk] ? all.filter((x) => !x.m15x) : all;
     // 23 Dec: the M15 filter on the Reclaim New York / Break M5 test (paper unless ticked): with and without, at the test lot
     const m15T = mk ? { on: m15[mk], held: all.filter((x) => x.m15x), withF: (() => { const ys = all.filter((x) => !x.m15x); return figures(ys, (i) => ys[i].mapLotNet, period); })(), without: figures(all, (i) => all[i].mapLotNet, period) } : null;
@@ -117,8 +123,9 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const wOnly = wide.filter((s) => s.tier === "Wide").map((s) => { const gd = gdOf.get(`${s.key}|${s.min}`) ?? null; return { ...s, gdNet: gd == null ? null : gd - COST, gdLotNet: gd == null ? null : (gd - COST) * s.tierLot }; });
   const wideGuard = { n: wOnly.length, signals: wOnly, oneLot: figures(wOnly, (i) => wOnly[i].gdNet, period), tierLot: figures(wOnly, (i) => wOnly[i].gdLotNet, period), mapOneLot: figures(wOnly, (i) => wOnly[i].mapNet, period) };
   // "All signals and tests together": the Bounce and Rebound signals (the Wide list, at their tier lot) and the three tests (0.5 lot)
-  const comb = [...wide.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, mv: s.mapTierNet, mone: s.mapNet, lot: s.tierLot })),
-    ...tests.flatMap((t) => t.signals.map((s) => ({ min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: s.lot })))];
+  const comb = [...wide.map((s) => ({ key: s.key, min: s.min, exitMin: s.exitMin, play: s.play, v: s.tierNet, one: s.net, mv: s.mapTierNet, mone: s.mapNet, lot: s.tierLot })),
+    ...tests.flatMap((t) => t.signals.map((s) => ({ key: s.key, min: s.min, exitMin: s.exitMin, play: s.play, v: s.lotNet, one: s.net, mv: s.mapLotNet, mone: s.mapNet, lot: s.lot })))];
+  if (plan) { const seen = new Map<string, number>(); comb.forEach((c, i) => seen.set(c.key, i)); for (let i = comb.length - 1; i >= 0; i--) if (seen.get(comb[i].key) !== i) comb.splice(i, 1); }
   const together = { atLot: figures(comb, (i) => comb[i].v, period), oneLot: figures(comb, (i) => comb[i].one, period), open: concurrency(comb),
     mapAtLot: figures(comb, (i) => comb[i].mv, period), mapOneLot: figures(comb, (i) => comb[i].mone, period) };
   // Golden Harvest (demo account 7): every Golden Gate trade at 0.05; a trade that is a signal or a test once, at its Harvest lot

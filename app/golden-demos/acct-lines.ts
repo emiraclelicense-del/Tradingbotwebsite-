@@ -7,12 +7,13 @@
 //   Weekly = at each trading-week start (Sunday 17:00 New York) Fixed x closed balance / start balance, at most 2 x plan.
 // Then the 3% cap where the account has it (3% of the balance used for the lots at the stop distance of the trade), rounded
 // down to 0.01, at least 0.01. Account stop on equity (worst price inside the minute): the higher of the floor and pct under the
-// highest closed balance (a check: the figures run on).
+// highest closed balance; 24 Dec (compounding option): once it is reached the line places no more trades in the period (the
+// trades entered from that minute on are "Account stop").
 // 24 Dec (new Harvest lot plan, item 6): the limit of every account card - the money at the stops of one side at most 7% of the
 // closed balance at the start of the trading day. Before each new trade: lot x (|entry - stop| x 100 + $17) summed over the same
 // side's open trades not yet at their first target, plus the new trade; the stop is the one of the Open now card's Risk at stops;
 // trades of the same minute are checked in order. A trade over the limit is not placed; a trade with no stop is never placed.
-import { COST, type Row } from "./engine";
+import { COST, type LotPlan, type Row } from "./engine";
 import { lotDown, type FourData } from "./four";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
 import { tradingDayStart, tradingWeekOf } from "../trading-day";
@@ -61,6 +62,11 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     const st: STrade = { ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct };
     T.push(st); if (st.x > st.s0) open.push(st);
   }
+  // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
+  const stopped: STrade[] = [];
+  { const e0 = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
+    if (e0.stopHit) { const sm = Math.floor(Date.parse(e0.stopHit) / 60000); for (let i = T.length - 1; i >= 0; i--) if (T[i].s0 >= sm) stopped.unshift(...T.splice(i, 1)); } }
+  const eq = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
   // the weeks: balance at the start, the factor(s) used, trades, lots, profit (and in % of the start balance), worst day
   const wk = new Map<string, AcctWeek & { dm: Map<string, number> }>();
   for (const t of T) {
@@ -76,13 +82,50 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
   const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
   const wd = [...day].sort((a, b) => a[1] - b[1])[0];
   const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
-  const eq = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
   // the factor for a trade now (the next day / week, from the closed balance at the end)
   const end = A + profit, fNow = mode === "ladder" ? ladderStep(end, A) : mode === "weekly" ? end / A : 1;
-  return { mode, spec, n: T.length, lots, profit, end, fNow, steps: [...steps].sort((a, b) => a[0] - b[0]), weeks, capped, cut, refused, noStop,
+  return { mode, spec, T, stopped, n: T.length, lots, profit, end, fNow, steps: [...steps].sort((a, b) => a[0] - b[0]), weeks, capped, cut, refused, noStop,
     worstDay: wd && wd[1] < 0 ? { day: wd[0], usd: wd[1] } : null, losingDays: [...day.values()].filter((v) => v < 0).length, days: day.size,
     losingWeeks: weeks.filter((w) => w.usd < 0).length, eq, stopLine: Math.max(spec.floor, (1 - spec.stopPct) * (A + eq.cHi)) };
 }
+// 24 Dec (compounding option): the lots of one line for the whole page - the line's lot of every placed trade, and the trades it
+// does not place with their reason. P = the page's trades at the plan lot (closed, and the open ones with x = now and no result)
+export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, id: string): LotPlan & { line: AcctOut } {
+  const L = acctLine(P, spec, mode, four), lot = new Map<string, number>(), skip = new Map<string, string>();
+  for (const t of L.T) lot.set(t.key, t.lotS);
+  for (const x of L.refused) skip.set(x.t.key, "7% side limit");
+  for (const t of L.noStop) skip.set(t.key, "7% side limit");
+  for (const t of L.stopped) skip.set(t.key, "Account stop");
+  return { id, mode, acct: spec.acct, lot, skip, line: L };
+}
+// an open trade for the plan: its lot and stop now, open until the minute now, no result yet
+export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
+  if (!r.rl) return null;
+  const t = ptOf({ ...r, rl: { ...r.rl, pl: 0 } } as Row, lot, 0);
+  return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined } : null;
+}
+// the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
+export function gridPlanTrades(rows: Row[], lot: (r: Row) => number) {
+  const T = gridAcctTrades(rows, lot);
+  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) T.push(t); }
+  return T;
+}
+// the connector's lots choice (24 Dec): page (null) / fixed / ladder / weekly
+export const lotsArg = (v: unknown): AcctMode | null => { const s = String(v ?? "").trim().toLowerCase(); return s === "fixed" || s === "ladder" || s === "weekly" ? s : null; };
+export const LOTS_ARG_DESC = "24 Dec compounding option: page (default) = the lots as the page shows them; fixed, ladder or weekly = every figure at that line of the product's account card (Golden Grid $100,000, Golden Harvest and Golden Signals $50,000; the Ladder step, the Weekly factor with its 2 x cap, the rounding, the 7% side limit and the account stop; the account starts at the start of the period). A trade the line does not place is skipped with its reason (7% side limit / Account stop); lots_line gives the line's total in dollars and in % of the account";
+// the connector's summary of a plan: the line, its account, the line's total and the trades it did not place
+export function lotsJson(lp: (LotPlan & { line: AcctOut }) | null | undefined) {
+  if (!lp) return "page";
+  const m2 = (v: number) => Math.round(v * 100) / 100, L = lp.line, A = lp.acct, pc = (v: number) => Math.round((v / A) * 10000) / 100;
+  const np = (t: PTrade, why: string) => ({ key: t.key, entry_utc: new Date(t.s0 * 60000).toISOString(), side: t.dir === 1 ? "buy" : "sell", reason: why });
+  return { line: lp.mode, account: A, trades: L.n, lots: m2(L.lots), total_usd: m2(L.profit), total_pct_of_account: pc(L.profit), end_balance: m2(L.end),
+    deepest_fall_with_open_trades: L.eq.peak.usd < 0 ? { usd: m2(L.eq.peak.usd), pct_of_account: pc(L.eq.peak.usd), utc: L.eq.peak.t } : null,
+    worst_day: L.worstDay ? { day: L.worstDay.day, usd: m2(L.worstDay.usd), pct_of_account: pc(L.worstDay.usd) } : null, account_stop_reached_utc: L.eq.stopHit || null,
+    not_placed: [...L.refused.map((x) => np(x.t, "7% side limit")), ...L.noStop.map((t) => np(t, "7% side limit (no stop)")), ...L.stopped.map((t) => np(t, "Account stop"))],
+    note: "every figure of this answer is at the line's lots; dollar figures / account = their part of the account" };
+}
+// a short id of a plan's inputs (for the engine's cache)
+export const planId = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length.toString(36); };
 export const acctLines = (P: PTrade[], spec: AcctSpec, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) =>
   ACCT_MODES.map(([m]) => acctLine(P, spec, m, four, limit));
 

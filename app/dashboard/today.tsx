@@ -6,6 +6,7 @@ import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type 
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
 import LiveChart from "./live-chart";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, oneName, type CT, type Filters, type Prod, type Product } from "./model";
+import { setPctAcct } from "./ui-text";
 import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
@@ -72,7 +73,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
 
     {/* 6. the three products */}
     <div className="gd-prod3">
-      {PRODUCTS.map(([k, name]) => { const d = days[k], q = prods[k];
+      {PRODUCTS.map(([k, name]) => { const d = days[k], q = prods[k]; setPctAcct(q?.plan?.acct ?? 0);   // 24 Dec: each card in % of its own account
         const sub = k === "grid" ? "every trade at the lot used" : k === "signals" ? "every signal at its tier lot" : "its own lots · not compared with the Grid";
         if (!d || !q) return <div key={k} className="gd-pcard"><b className="gd-pcard-t">{name}</b><small className="gd-sub">{sub}</small><p className="gd-empty">Working out…</p></div>;
         const b = d.bk, t = todayTiles(d);
@@ -83,7 +84,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
           <KV l="At first targets" v={b.n ? t.tgt : 0} />
           {k === "signals" && (b.rows.length === 0 ? <small className="gd-sub">No signal open now.</small> : <div className="gd-mini">{b.rows.map((x) => <p key={x.r.tk ?? x.r.key}>
             <i className="gd-sq" style={{ background: PLAY_COL[x.r.play] }} />{SHORT[x.r.play]} {tfName(x.r.tf)} {x.r.side.toLowerCase()} · {q.tier.get(x.r.tk ?? x.r.key)} · lot {lots(x.lot)} · sent {when(Date.parse(x.r.rl!.t0), utc)}</p>)}</div>)}
-        </div>; })}
+        </div>; })}{(() => { setPctAcct(prods[f.product]?.plan?.acct ?? 0); return null; })()}
     </div>
 
     {/* 7. open profit by the minute, lots open, today's closed trades */}

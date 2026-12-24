@@ -2,9 +2,10 @@
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
+import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines";
 import { goldenForTools } from "../../golden-snapshot";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
@@ -48,6 +49,7 @@ export const DASH_TOOL = {
     properties: {
       section: { type: "string", description: `${SECTIONS.join(", ")} (default today; ready: ${READY.join(", ")})` },
       product: { type: "string", description: "golden_grid (default), golden_signals or golden_harvest" },
+      lots: { type: "string", description: LOTS_ARG_DESC + ". The period of the line: the section's period (today for today)" },
       days: { type: "string", description: "results / timeframes: the period - today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth or all (default); or give from / to" },
       from: { type: "string", description: "results: first trading day YYYY-MM-DD" },
       to: { type: "string", description: "results: last trading day YYYY-MM-DD" },
@@ -122,16 +124,20 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const f = filtersOf(a);
   const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
-  const grid = gridOf(data, false), p = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
+  const grid = gridOf(data, false), p0 = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
+  // 24 Dec (compounding option): lots = fixed / ladder / weekly - the product at that line of its account card for the section's period
+  const lm = lotsArg(a.lots), lper = (() => { const dF = ymd(a.from), dT = ymd(a.to); return periodRange(section === "today" ? "today" : dF || dT ? "custom" : pick(a.days, DAYS, "all"), dF, dT); })();
+  const planAll = (P: Partial<Record<Product, ReturnType<typeof productOf>>>) => (lm ? { ...P, ...planProds(P, data, lm, lper.from, lper.to, {}, false) } : P);
+  const p = lm ? planAll({ [f.product]: p0 })[f.product]! : p0;
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",
     exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost" };
-  const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters,
+  const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters, lots_line: lotsJson(p.plan),
     // 23 Dec (base lot note): the Golden Grid figures are at the base lot 0.1 (its one-lot view at a flat 0.1); Signals and Harvest keep their own lots
     base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan" } };
 
   if (section === "today") {
     const live = await liveToday(pub), d0 = todayStart();
-    const prods = { [f.product]: p, ...Object.fromEntries((["grid", "signals", "harvest"] as Product[]).filter((k) => k !== f.product).map((k) => [k, productOf(k, data, grid, false)])) };
+    const prods = { [f.product]: p, ...planAll(Object.fromEntries((["grid", "signals", "harvest"] as Product[]).filter((k) => k !== f.product).map((k) => [k, productOf(k, data, grid, false)]))) };
     const days = todayData(prods, f, live, d0), D = days[f.product]!, T = todayTiles(D), bk = D.bk, adj = D.adj;
     const closedJson = (t: ReturnType<typeof todayTiles>, d: (typeof days)[Product]) => ({ usd: m2(t.closed), fully_closed: { trades: t.fullN, won: d!.won, lost: d!.lost, usd: m2(t.fullUsd) }, part_closed: { trades: t.partN, usd: m2(t.partUsd) } });
     const card = (k: Product) => { const d = days[k]!, b = d.bk, q = prods[k]!, t = todayTiles(d), parts: Record<string, number> = {};

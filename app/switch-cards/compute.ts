@@ -8,6 +8,8 @@
 // One run with every day; a period is then a cut of that run (the same as the page's own period, checked 23 Dec).
 import { computeGolden, COST, rowMapExitMs, type GoldenData, type GoldenFilters } from "../golden-demos/engine";
 import { planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { acctLine, GRID_SPEC, HV_SPEC, SG_LOTS, SG_SPEC } from "../golden-demos/acct-lines";
+import type { LotsMode } from "../golden-demos/lots-bar";
 import { HV_ACCT, hvGolden, hvRecord, hvTier, type HvSw } from "../golden-harvest/harvest";
 import { goldenRows, planSources } from "../golden-signals/report";
 import { buildSignals, figures, listOf, m15Held, M15_DEFAULT } from "../golden-signals/signals";
@@ -39,7 +41,10 @@ export function runOf(p: CardProduct, data: GoldenData, f: Record<string, unknow
   if (p === "signals") {
     const rows = goldenRows(data, { ...(f as unknown as GoldenFilters), ...DAYS_ALL });
     const sig = buildSignals(rows.filter((r) => r.play === 0 || r.play === 2)).signals.filter((s) => !(M15_DEFAULT.wide && m15Held(s)));
-    return { p, t: listOf(sig, "Wide").map((s) => ({ k: `${s.key}|${s.min}`, m: s.min, e: s.min, v: s.mapTierNet, d: tradingDayOf(s.min * 60000) })) };
+    // q = the signal at its account-card lot (a quarter of the page lot), for Lots = Fixed / Ladder / Weekly
+    const by = new Map(rows.map((r) => [r.tk ?? r.key, r])), TL = { Top: SG_LOTS.top, Core: SG_LOTS.core, Wide: SG_LOTS.wide };
+    return { p, t: listOf(sig, "Wide").map((s) => { const r = by.get(s.key), q = r ? ptOf(r, TL[s.tier], s.mapNet) : null;
+      return { k: `${s.key}|${s.min}`, m: s.min, e: s.min, v: s.mapTierNet, d: tradingDayOf(s.min * 60000), ...(q ? { q } : {}) }; }) };
   }
   const g = computeGolden(data, { ...BASE, ...(f as unknown as GoldenFilters), ...DAYS_ALL });
   const t: T[] = [];
@@ -58,10 +63,20 @@ const ZERO: Fig = { total: 0, n: 0, dd: 0, worst: null, losing: 0, days: 0 };
 // the five figures of one period [from, to) (ms); kept per run and period (the board's own run is in every flip's pair, and the
 // equity with the open trades takes some time)
 const FIG = new WeakMap<Run, Map<string, Fig>>();
-export function figOf(run: Run, data: GoldenData, from: number, to: number): Fig {
+// 24 Dec (compounding option): lots = Fixed / Ladder / Weekly - the period's trades on that line of the product's account card
+// (its account from the start of the period, the 7% side limit and the account stop; drawdown = equity with the open trades)
+const SPEC = { grid: GRID_SPEC, harvest: HV_SPEC, signals: SG_SPEC };
+export function figOf(run: Run, data: GoldenData, from: number, to: number, lots: LotsMode = "page"): Fig {
   let m = FIG.get(run); if (!m) { m = new Map(); FIG.set(run, m); }
-  const key = `${from}|${to}`, hit = m.get(key); if (hit) return hit;
-  const f = figOfRun(run, data, from, to); m.set(key, f); return f;
+  const key = `${from}|${to}|${lots}`, hit = m.get(key); if (hit) return hit;
+  const f = lots === "page" ? figOfRun(run, data, from, to) : figOfLine(run, data, from, to, lots); m.set(key, f); return f;
+}
+function figOfLine(run: Run, data: GoldenData, from: number, to: number, lots: Exclude<LotsMode, "page">): Fig {
+  const a = from / 60000, b = to / 60000;
+  const P = run.p === "harvest" ? run.t.filter((x) => x.s0 >= a && x.s0 < b) : run.t.flatMap((x) => (x.m >= a && x.m < b && x.q ? [x.q] : []));
+  if (!P.length) return ZERO;
+  const L = acctLine(P, SPEC[run.p], lots, data.four);
+  return { total: L.profit, n: L.n, dd: L.eq.peak.usd, worst: L.worstDay, losing: L.losingDays, days: L.days };
 }
 function figOfRun(run: Run, data: GoldenData, from: number, to: number): Fig {
   const a = from / 60000, b = to / 60000;

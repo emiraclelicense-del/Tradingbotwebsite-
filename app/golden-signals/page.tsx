@@ -4,7 +4,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
-import { SG_LOTS, SG_SPEC, signalsAcctTrades } from "../golden-demos/acct-lines";
+import { SG_LOTS, SG_SPEC, lotPlan, signalsAcctTrades } from "../golden-demos/acct-lines";
+import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar";
 import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
 import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "../golden-demos/engine";
@@ -20,7 +21,9 @@ import { dayOf, figures, LISTS, M15_DEFAULT, TIER_LOTS_DEFAULT, SECTIONS, SECTIO
 
 type PeriodMode = "check" | "week" | "since" | "all" | "custom";
 const PERIODS: [PeriodMode, string][] = [["check", "Check period (1 Nov – 11 Dec)"], ["week", "This week"], ["since", "Since 1 Nov 22:00"], ["all", "All time"], ["custom", "Date range"]];
-const usd = (v: number | null | undefined) => (v == null ? "—" : `${v < 0 ? "-" : "+"}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`);
+// 24 Dec (compounding option): with Lots = Fixed / Ladder / Weekly each dollar figure also in % of the account (set at each render)
+let pctAcct = 0;
+const usd = (v: number | null | undefined) => (v == null ? "—" : `${v < 0 ? "-" : "+"}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}${pctAcct > 0 ? ` (${pctOf(v, pctAcct)})` : ""}`);
 const cls = (v: number | null | undefined) => (v == null ? "" : v > 0 ? "positive" : v < 0 ? "negative" : "");
 const utc = (iso: string) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") : iso || "—");
 const pkt = (iso: string) => new Date(Date.parse(iso) + 5 * 3600000).toISOString().slice(0, 16).replace("T", " ");
@@ -62,10 +65,15 @@ export default function GoldenSignalsPage() {
 
   const [fromMs, toMs] = mode === "check" ? [CHECK_FROM, CHECK_TO] : mode === "week" ? [weekStart(), Infinity] : mode === "since" ? [CHECK_FROM, Infinity] : mode === "all" ? [0, Infinity]
     : [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity];
-  const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots, m15)), [data, loading, fromMs, toMs, lots, m15]);
   // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots (the period above), with or without the tests
   const [acTests, setAcTests] = useState(true);
   const acT = useMemo(() => (loading ? [] : signalsAcctTrades(planSources(data), acTests).filter((x) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000)), [data, loading, acTests, fromMs, toMs]);
+  // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every signal and test at its lot on that line of the account
+  // card (its trades: the Wide list once a signal, with the tests as the card's tests choice)
+  const [lotsM, setLotsM] = useState<LotsMode>("page");
+  const plan = useMemo(() => (lotsM === "page" || loading ? null : lotPlan(acT, SG_SPEC, lotsM, data.four, lotsM)), [lotsM, loading, acT, data.four]);
+  pctAcct = plan ? SG_SPEC.acct : 0;
+  const rep = useMemo(() => (loading ? null : signalsReport(data, fromMs, Number.isFinite(toMs) ? toMs : Date.now() + 86400000, lots, m15, plan)), [data, loading, fromMs, toMs, lots, m15, plan]);
   const sigOf = (l: ListName): Signal[] => (!rep ? [] : sec === "Total" ? rep.lists[l].signals : rep.lists[l].sec[sec].signals);
   const figOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].fig : rep.lists[l].sec[sec].fig);
   const mapFigOf = (l: ListName): Figures | undefined => (!rep ? undefined : sec === "Total" ? rep.lists[l].mapFig : rep.lists[l].sec[sec].mapFig);
@@ -174,7 +182,7 @@ export default function GoldenSignalsPage() {
     a.click();
   }
 
-  return <main className="dark-theme gs-wide">
+  return <LotsCtx.Provider value={{ lots: plan ? lotsM : "page", acct: plan ? SG_SPEC.acct : 0 }}><main className="dark-theme gs-wide">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · SIGNALS (KAISER&apos;S NOTE V9)</p><h1>Golden <span>Signals</span></h1>
       <p className="subhead">A record beside the Golden Gate demo script: no extra orders. Only Bounce and Rebound trades the script really took (all rules, the clear-15-minute-trend skip ignored), touched or triggered 00:00–12:59 UTC (05:00–17:59 PKT: the Early and Community sections; the Night section 00:00–02:59 PKT is shown on its own, data only), one lot after the $17 cost. A block = same play and side, 5 minutes or less apart: one signal a block. Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double (another block on the same side had a Core trade 1–14 minutes before). Confirmed: a signal with a double while no signal with the same label is open. Result = Run (the play&apos;s own exit); the Golden Map result of the same signals is shown beside it (Bounce M5–M6: Strike after a quiet day, else Guard; Reclaim M10–M15: Strike; Reclaim M5–M6: Strike after a quiet day with H1 ADX 15–25; everything else and moving-day trades: Run).</p></div></section>
@@ -182,6 +190,8 @@ export default function GoldenSignalsPage() {
     {error && <p className="notice">{error}</p>}
 
     <section className="history-filters" aria-label="Period and lots">
+      <LotsBar value={lotsM} onChange={setLotsM} acct={SG_SPEC.acct} name="Golden Signals" skipped={plan?.skip.size} />
+      {plan && <p className="gs-note">Lots {lotsM}: every signal and test at its lot on that line ({acTests ? "with" : "without"} the three tests, as the account card below); the one-lot columns stay one lot. The line&apos;s total = &quot;All signals and tests together&quot; at its lot{acTests ? "" : " (Wide tier lot without the tests)"}.</p>}
       <fieldset className="time-filter"><legend>Period</legend><div className="time-filter-buttons">
         {PERIODS.map(([v, label]) => <button key={v} type="button" className={mode === v ? "active" : ""} aria-pressed={mode === v} onClick={() => setMode(v)}>{label}</button>)}
         {mode === "custom" && <span className="tv-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}
@@ -336,5 +346,5 @@ export default function GoldenSignalsPage() {
           {list === "Wide" && <><td>{s.tier}</td><td>{s.tierLot}</td><td className={cls(s.tierNet)}>{usd(s.tierNet)}</td><td className={cls(s.mapTierNet)}>{usd(s.mapTierNet)}</td></>}</tr>)}
         </tbody></table></div>
     </section>
-  </main>;
+  </main></LotsCtx.Provider>;
 }

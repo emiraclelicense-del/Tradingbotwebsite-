@@ -1,10 +1,11 @@
 // Golden Dashboard (18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
 // Golden Harvest), each at its own lots and its own exit, from the same engine as its own page; the filters of Part 1 act on
 // every product the same way.
-import { ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Session } from "../golden-demos/engine";
+import { ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
-import { signalsAcctTrades } from "../golden-demos/acct-lines";
+import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, signalsAcctTrades, type AcctMode, type AcctOut } from "../golden-demos/acct-lines";
+import type { LotPlan } from "../golden-demos/engine";
 import { HV_ACCT, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -31,7 +32,30 @@ export const DEFAULT_FILTERS: Filters = { product: "grid", play: -1, tf: [], sid
 // the engine runs of the three products (the switches of their own pages)
 const BASE = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false };
 // sw: the switches turned the other way on the dashboard's Switches tab (user 22 Dec; a what-if for this page only, not saved)
-export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}) => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw });
+export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}, lp: LotPlan | null = null) => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw, lp });
+// 24 Dec (team, compounding option): the products at an account line's lots (Fixed / Ladder / Weekly) for the period [from, to):
+// the trades of each product's account card (Golden Grid with its open trades; Golden Signals the Wide list without the tests, as
+// the dashboard's Golden Signals); a trade the line does not place is skipped with its reason
+const ACC_SPEC = { grid: GRID_SPEC, signals: SG_SPEC, harvest: HV_SPEC };
+let planN = 0;
+function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
+  // Golden Signals / Golden Harvest: the product is its list of trades - the line's placed trades, each with the card's Golden Map
+  // result and exit (the trades it does not place are left out)
+  if (p.rowOf) { const rows: Row[] = [], mapNet = new Map<string, number>(), mapX = new Map<string, number>();
+    for (const t of lp.line.T) { const r = p.rowOf.get(t.key); if (!r) continue; rows.push(r); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); }
+    return { ...p, rows, mapNet, mapX, lotOf: (r) => lp.lot.get(keyOf(r)) ?? 0, plan: lp }; }
+  const rows = p.rows.map((r) => { const why = r.rl?.inR ? lp.skip.get(keyOf(r)) : undefined; return why ? { ...r, rl: { ...r.rl!, marks: [...r.rl!.marks, why as Rule], inR: false, inS: false, lh: false } } : r; });
+  return { ...p, rows, lotOf: (r) => lp.lot.get(keyOf(r)) ?? p.lotOf(r), plan: lp };
+}
+export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean): Partial<Record<Product, Prod>> {
+  const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
+  const out: Partial<Record<Product, Prod>> = {};
+  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf).filter(inP), ACC_SPEC.grid, mode, data.four, id());
+    out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp), loading), plan: lp }; }
+  if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan(P.signals.acctNoTests.filter(inP), ACC_SPEC.signals, mode, data.four, id()));
+  if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan(P.harvest.acct.filter(inP), ACC_SPEC.harvest, mode, data.four, id()));
+  return out;
+}
 export type G = ReturnType<typeof gridOf>;
 
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row
@@ -39,7 +63,7 @@ export type G = ReturnType<typeof gridOf>;
 // one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
 // acct / acctNoTests (24 Dec, the account cards on the dashboard): the trades of the product's Fixed / Ladder / Weekly card, as on
 // its own page (Golden Signals: with and without the three tests; Golden Grid: worked out from g)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[] };
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row> };
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, one: ONE_LOT, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used (base lot 0.1)" };
@@ -48,7 +72,7 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     // Golden Signals: every signal of the Wide list (Top and Core are inside it) at its tier lot
     const rows: Row[] = [];
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
-    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false) };
+    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", rowOf: new Map(rows.map((r) => [keyOf(r), r])), acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false) };
   }
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
@@ -69,7 +93,7 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     if (!(l > 0)) continue;
     rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
   }
-  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, rowOf: by, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)

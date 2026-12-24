@@ -2,7 +2,11 @@
 import { PKT } from "../golden-demos/engine";
 
 // 21 Dec: the minus sign (−), and zero shown as $0 without a sign
-export const usd0 = (v: number) => { const r = Math.round(Math.abs(v)); return `${v < 0 && r > 0 ? "−" : ""}$${r.toLocaleString("en-US")}`; };
+// 24 Dec (compounding option): with Lots = Fixed / Ladder / Weekly the dashboard sets the account of the line, and each dollar
+// figure also shows its part of it (the page only; the connector never sets it)
+let PCT_ACCT = 0;
+export const setPctAcct = (a: number) => { PCT_ACCT = a > 0 ? a : 0; };
+export const usd0 = (v: number) => { const r = Math.round(Math.abs(v)); return `${v < 0 && r > 0 ? "−" : ""}$${r.toLocaleString("en-US")}${PCT_ACCT > 0 && Number.isFinite(v) ? ` (${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / PCT_ACCT) * 100).toFixed(2)}%)` : ""}`; };
 export const sg0 = (v: number) => `${Math.round(v) > 0 ? "+" : ""}${usd0(v)}`;
 export const tone = (v: number) => (v > 0 ? "gd-pos" : v < 0 ? "gd-neg" : "");
 export const lots = (v: number) => v.toFixed(2);

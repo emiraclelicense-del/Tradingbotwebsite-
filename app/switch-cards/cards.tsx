@@ -3,7 +3,8 @@
 // Grid page: On / Off, what it did in the period, the five figures with it on and with it off, "Switch on makes" (On minus Off),
 // the paper lines, and the six years. Golden Grid, Golden Harvest (its own board) or Golden Signals (a what-if only: the lists
 // keep their fixed set). Two cards a row on a wide screen, one on a narrow phone.
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useContext, useMemo, type ReactNode } from "react";
+import { LotsCtx, pctOf } from "../golden-demos/lots-bar";
 import type { GoldenData } from "../golden-demos/engine";
 import type { Fig } from "./compute";
 import type { FlipRes } from "./flips.worker";
@@ -27,8 +28,10 @@ const UNIT: Record<CardProduct, string> = { grid: "trades", harvest: "trades", s
 
 // one line of figures: total · trades · drawdown · worst day · losing days
 export function FigLine({ f, p }: { f: Fig; p: CardProduct }) {
+  // 24 Dec (compounding option): with Lots = Fixed / Ladder / Weekly each dollar figure also in % of the account
+  const { acct } = useContext(LotsCtx), u = (v: number) => `${usd0(v)}${acct > 0 ? ` (${pctOf(v, acct)})` : ""}`;
   if (!f.n) return <>{usd0(0)} · no trade</>;
-  return <><b className={tone(f.total)}>{usd0(f.total)}</b> · {f.n.toLocaleString("en-US")} {UNIT[p]} · drawdown {f.dd < -0.5 ? usd0(f.dd) : "none"} · worst day {f.worst ? <>{dayName(f.worst.day)} {usd0(f.worst.usd)}</> : "none"} · {f.losing} losing {f.losing === 1 ? "day" : "days"}</>;
+  return <><b className={tone(f.total)}>{u(f.total)}</b> · {f.n.toLocaleString("en-US")} {UNIT[p]} · drawdown {f.dd < -0.5 ? u(f.dd) : "none"} · worst day {f.worst ? <>{dayName(f.worst.day)} {u(f.worst.usd)}</> : "none"} · {f.losing} losing {f.losing === 1 ? "day" : "days"}</>;
 }
 
 export type SwitchCardsProps = {
@@ -57,7 +60,8 @@ export default function SwitchCards({ p, data, loading, from, to, label, chg, on
   const f = useMemo(() => swOf(p, chg), [p, chg]), f0 = useMemo(() => swOf(p), [p]);
   // the lot switches are not used on the signals: not worked out there
   const keys = useMemo(() => cardKeys(p, f), [p, f]);
-  const F = useFlips(p, data, loading, f, keys, from, to, run);
+  const { lots } = useContext(LotsCtx);
+  const F = useFlips(p, data, loading, f, keys, from, to, run, lots);
   const nChg = LINES.filter((l) => lineOn(f, l) !== lineOn(f0, l)).length, name = PRODUCT_NAME[p];
   const whatIf = nChg > 0 ? <span className="swc-whatif">What-if: {nChg} {nChg === 1 ? "switch" : "switches"} changed <button type="button" onClick={onReset}>Reset</button></span> : null;
   const lineEl = (l: Line, multi: boolean) => {

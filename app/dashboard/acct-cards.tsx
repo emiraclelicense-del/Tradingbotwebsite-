@@ -8,8 +8,9 @@ import type { FourData } from "../golden-demos/four";
 import type { PTrade } from "../golden-demos/planner";
 import type { Prod, Product } from "./model";
 
-export default function AcctCards({ prods, four, from, to, label, loading }: { prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; from: number; to: number; label: string; loading: boolean }) {
-  const [tests, setTests] = useState(true);
+// tests0: the Golden Signals card with the three tests at first (the dashboard: without, as its Golden Signals product)
+export default function AcctCards({ prods, four, from, to, label, loading, tests0 = false }: { prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; from: number; to: number; label: string; loading: boolean; tests0?: boolean }) {
+  const [tests, setTests] = useState(tests0);
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b;
   const g = prods.grid, s = prods.signals, h = prods.harvest;
   const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotOf).filter(inP) : []), [g, loading, a, b]);

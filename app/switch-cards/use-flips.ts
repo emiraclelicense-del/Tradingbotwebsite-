@@ -4,6 +4,7 @@
 // at once (kept in this browser) until the new ones come. Newer rows are sent when the worker has finished (at most every 2
 // minutes), so a round is never cut off by the next minute's rows; the figures stay on the cards while they are worked out again.
 import { useEffect, useRef, useState } from "react";
+import type { LotsMode } from "../golden-demos/lots-bar";
 import type { GoldenData } from "../golden-demos/engine";
 import type { Fig } from "./compute";
 import type { FlipMsg, FlipOut, FlipRes } from "./flips.worker";
@@ -14,7 +15,7 @@ const EMPTY: Flips = { base: null, res: {}, done: 0, total: 0, at: "", old: fals
 const RESEND_MS = 2 * 60_000;
 const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 
-export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: Record<string, unknown>, keys: string[], from: number, to: number, on = true): Flips {
+export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: Record<string, unknown>, keys: string[], from: number, to: number, on = true, lots: LotsMode = "page"): Flips {
   const wk = useRef<Worker | null>(null), sent = useRef<{ at: number; data: GoldenData | null }>({ at: 0, data: null });
   // the newest data not sent yet, and whether the worker is still on a round
   const pend = useRef<GoldenData | null>(null), busy = useRef(false), tmr = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -29,7 +30,7 @@ export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: 
     pend.current = null; sent.current = { at: Date.now(), data: d }; busy.current = true;
     w.postMessage({ type: "data", data: d } satisfies FlipMsg);
   };
-  const jobKey = JSON.stringify([p, f, keys]), per = `${from}|${to}`, store = `swc:${hash(`${jobKey}|${per}`)}`;
+  const jobKey = JSON.stringify([p, f, keys]), per = `${from}|${to}|${lots}`, store = `swc:${hash(`${jobKey}|${per}`)}`;
   const [st, setSt] = useState<{ job: string; per: string; v: Flips }>({ job: "", per: "", v: EMPTY });
   const cur = useRef({ job: jobKey, per });
   cur.current = { job: jobKey, per };
@@ -77,7 +78,7 @@ export function useFlips(p: CardProduct, data: GoldenData, loading: boolean, f: 
     if (!w || !on) return;
     w.postMessage({ type: "job", job: { key: jobKey, p, f, keys } } satisfies FlipMsg);
     if (sent.current.data) busy.current = true;   // a new job starts a round
-    w.postMessage({ type: "per", from, to } satisfies FlipMsg);
+    w.postMessage({ type: "per", from, to, lots } satisfies FlipMsg);
     setSt((o) => {
       if (o.job === jobKey && o.per === per) return o;
       try { const s = localStorage.getItem(store); if (s) return { job: jobKey, per, v: { ...(JSON.parse(s) as Flips), old: true } }; } catch { /* no storage */ }

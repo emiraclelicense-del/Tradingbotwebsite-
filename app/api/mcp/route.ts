@@ -45,7 +45,7 @@ import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
-import { acctLinesJson, gridAcctTrades, GRID_SPEC, HV_SPEC, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
+import { acctLinesJson, gridAcctTrades, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
@@ -179,6 +179,7 @@ const TOOLS = [
       type: "object",
       properties: {
         strategy: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
+        lots: { type: "string", description: LOTS_ARG_DESC },
         source: { type: "string", description: "script (default: the TradingView script, with the rules) or demo (the MT5 demo account EA)" },
         days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth, year, lastyear or since (2 Nov); or give from / to" },
         from: { type: "string", description: "First Pakistan date YYYY-MM-DD (date range)" },
@@ -344,6 +345,7 @@ const TOOLS = [
       type: "object",
       properties: {
         period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
+        lots: { type: "string", description: LOTS_ARG_DESC },
         from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
         to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
         switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") + " (hp1-hp4 = the 24 Dec new lot plan items 1-4)" },
@@ -358,6 +360,8 @@ const TOOLS = [
       type: "object",
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
+        lots: { type: "string", description: LOTS_ARG_DESC + ". Golden Signals: the line of the card with the three tests (lots_tests=no: without); the one-lot figures stay one lot; the line's total = together.golden_map_at_lot (with the tests) / wide_tier_lot Golden Map (without)" },
+        lots_tests: { type: "string", description: "with lots = fixed / ladder / weekly: yes (default) = the card's line with the three tests, no = without" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
         list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view: Top + Reclaim M5-M6, 10:00-17:59 PKT), Old community (the old view, Core 09:00-17:59 PKT), the Reclaim M5-M6 list (22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
         section: { type: "string", description: "Rows of one time section only: Early (05:00-08:59 PKT), Community (09:00-17:59 PKT) or Night (00:00-02:59 PKT, data only)" },
@@ -462,7 +466,11 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f, strat, demo } = goldenFilter(a);
   const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
-  const g = computeGolden(data, f);
+  const g0 = computeGolden(data, f);
+  // 24 Dec (compounding option): lots = fixed / ladder / weekly - every figure at that line of the account card (the card itself
+  // keeps the page lots)
+  const lm = demo ? null : lotsArg(a.lots), plan = lm ? lotPlan(gridPlanTrades(g0.shown, g0.lotOf), GRID_SPEC, lm, data.four, `${lm}|mcp|${Date.now()}`) : null;
+  const g = plan ? computeGolden(data, { ...f, lp: plan }) : g0;
   // 18 Dec (open trades window): today's 1-minute candles, for the open P/L at the last close
   const live = await liveToday(pub);
   const bk = g.book(g.all, live);
@@ -500,7 +508,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   // 23 Dec (base lot note): the equity of the period at the base lot 0.1, worked out once (beside the totals, the 100,000 account)
   const geqAll = demo ? null : gridEquity(g.shown, g.lotOf, data.four);
   return {
-    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)",
+    page: "Golden Grid (/golden-demos, formerly Golden Gate Updated)", lots_line: lotsJson(plan),
     // 23 Dec (base lot note): every lot and dollar figure of this answer is at the base lot 0.1 (the lot by the rules x 0.1, rounded down to 0.01, at least 0.01); the "_0_1_lot" figures = every trade at a flat 0.1; before 23 Dec the base was 1
     base_lot: GRID_BASE_LOT, base_lot_note: "the lot of a trade = its lot by the rules x 0.1, rounded down to 0.01 (at least 0.01); one-lot figures are at a flat 0.1 lot; the lock lines are divided by ten (New York lock day line 6,000, old N1 10,000, Give-back 3,000) and read the day before that rounding, so they stop the same trades; gold-price distances do not change", filters: { strategy: strat < 0 ? "all four" : GOLDEN_PLAYS[strat], source: demo ? "demo account (EA)" : "script (TradingView)", time: g.dayLabel, charts: f.tf.length ? f.tf.map(gTf) : "all", session: f.session, side: f.side, result: f.res, golden_flow_v1: f.v1 ? "on" : "off", new_switches: f.sw ? "on" : "off", zone_lot: f.zl ? "on" : "off", c1_trend_day: f.c1 ? "on" : "off", switch_reclaim_h1h4: f.s1 ? "on" : "off", switch_aligned: f.s2 ? "on" : "off", switch_pause: f.s3 ? "on" : "off", switch_rebound_0100: f.s4 ? "on" : "off", switch_fed_day: f.s5a ? "on" : "off", switch_day_after_fed: f.s5b ? "on" : "off", switch_tide0_reclaim: f.s6a ? "on" : "off", switch_tide4_lot: f.s6b ? "on" : "off", switch_tide0_against: f.s6c ? "on" : "off", switch_tide4_release: f.t4r ? "on" : "off", switch_v1_shanghai: f.v1s ? "on" : "off", switch_n1_ny_lock: f.n1 ? "on" : "off", switch_q1_quiet_strike: f.q1 ? "on" : "off", switch_double_turn: f.dtp ? "on" : "off", double_turn_candles: f.dtN, double_turn_length: f.dtm === "4h" ? "4_hours" : "until_clear", switch_give_back: f.gbl ? "on" : "off", switch_bull_bear_asia: f.bba ? "on" : "off", switch_ny_first_hour_release: f.nyr ? "on" : "off", switch_rebound_3zone: f.a1s ? "on" : "off", switch_bounce_24h: f.b24 ? "on" : "off", switch_d2_rebuilt: f.d2 ? "on" : "off", switch_q1a: f.qa ? "on" : "off", switch_q1a_tide4: f.qa4 ? "on" : "off", switch_q1b: f.qb ? "on" : "off", switch_q1c: f.qc ? "on" : "off", switch_q1d: f.qd ? "on" : "off", switch_q1e: f.qe ? "on" : "off", switch_second_close: f.sc ? "on" : "off", second_close_scope: f.scT === "ball" ? "bounces_all_tides" : f.scT === "t4" ? "tide4" : "item1", second_close_closes: f.scN, switch_second_close_15: f.sc15 ? "on" : "off", switch_second_close_further: f.scF ? "on" : "off", switch_bounce_target: f.bt ? "on" : "off", bounce_target_usd: f.btU, bounce_target_tides: f.btT, switch_bounce_lock: f.btL ? "on" : "off", switch_w_against_daily: f.wsw ? "on" : "off", switch_na11: f.na11 ? "on" : "off" },
     // 18 Dec (E1): the switch board as the page groups it - gate, three families (dot / event / lot), the exit switch under the Golden Map
@@ -567,7 +575,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
     // 24 Dec (account option note): the $100,000 account card, Fixed / Ladder / Weekly from the period start (in place of the
     // weekly compounding view)
-    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g.shown, g.lotOf), GRID_SPEC, data.four),
+    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g0.shown, g0.lotOf), GRID_SPEC, data.four),
     drawdown: demo ? null : (() => { const dd = (s: typeof g.stDD) => ({ trades: s.n, profit_lot_used: r2(s.profit), profit_0_1_lot: r2(s.profit1), worst_drawdown_lot_used: { usd: r2(s.dd.usd), peak_utc: s.dd.peak || null, bottom_utc: s.dd.bottom || null }, worst_drawdown_0_1_lot: { usd: r2(s.dd1.usd), peak_utc: s.dd1.peak || null, bottom_utc: s.dd1.bottom || null }, worst_day: s.worstDay ? { day: s.worstDay.day, usd: r2(s.worstDay.usd) } : null, losing_days: s.losingDays, trading_days: s.days, profit_over_drawdown: s.ratio == null ? null : Math.round(s.ratio * 10) / 10, profit_over_drawdown_0_1_lot: s.ratio1 == null ? null : Math.round(s.ratio1 * 10) / 10 });
       return { basis: "Golden Map after the $17 cost; trades added in the order they closed on the Golden Map (golden_map_exit_utc; else exit_utc; no exit time = its day's 16:45 New York); worst day = trading day by entry (to 17:00 New York)", total: dd(g.stDD), equity: (() => { const e = gridEquity(g.shown, g.lotOf, data.four), x = (d: typeof e.peak) => d.usd < 0 ? { usd: r2(d.usd), from_utc: d.from, low_utc: d.t } : null;
         return e.priced ? { note: "18 Dec (D4): the same trades at the lot used after cost, open trades marked at every 1-minute close and at the worst price inside the minute (low for a buy, high for a sell); the part out at the first target (Golden Map Run / Split 50 %, Guard 30 %) closed at that minute; cost charged at entry. closed = the closed balance's fall from its high; below_best_balance = equity under the highest closed balance so far; equity_peak_to_low = equity's fall from its own high", closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: Math.round(e.mostLots * 100) / 100, most_lots_utc: e.mostLotsT || null } : { note: "no 1-minute candles read" }; })(),
@@ -943,7 +951,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const ymd = (v: unknown, d: string) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : d);
     const g = hvGolden(data, sw, days, ymd(a.from, "2026-10-26"), ymd(a.to, new Date().toISOString().slice(0, 10)));
     const src = planSources(data), tier = hvTier(src), rec = hvRecord(g, src, sw);
-    const per = rec.filter((x) => x.s0 >= g.from / 60000 && x.s0 < g.to / 60000), hv = hvStats(per, data.four, tier);
+    const lm = lotsArg(a.lots), per = rec.filter((x) => x.s0 >= g.from / 60000 && x.s0 < g.to / 60000), hv = hvStats(per, data.four, tier, lm ?? "page");
     const m2 = (v: number) => Math.round(v * 100) / 100;
     const eq = (e: NonNullable<typeof hv>["st"]["eq"]) => { const x = (d: typeof e.peak) => (d.usd < 0 ? { usd: m2(d.usd), from_utc: d.from, low_utc: d.t } : null);
       return { closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: m2(e.mostLots), most_lots_utc: e.mostLotsT || null }; };
@@ -951,6 +959,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       worst_day: x.worstDay ? { day: x.worstDay.day, usd: m2(x.worstDay.usd) } : null, losing_days: x.losingDays, trading_days: x.days, cut_by_3pct: x.cut, not_placed: x.skipped, drawdowns: eq(x.eq) });
     return {
       page: "Golden Harvest (/golden-harvest)", period: g.dayLabel, calculated_at: new Date().toISOString(),
+      lots_line: hv?.line ? lotsJson({ id: "", mode: hv.line.mode, acct: HV_SPEC.acct, lot: new Map(), skip: new Map(), line: hv.line }) : "page",
       basis: "Golden Map exit, after $17 a lot round trip; trades by entry; equity = closed balance + open trades at every 1-minute close and at the worst price inside the minute; the part out at the first target (Run / Split 50 %, Guard 30 %) closed at that minute",
       lot_plan: { golden_grid_base: HV_LOTS.gate, top: sw.hp1 ? HV_NEW.top : HV_LOTS.top, core: HV_LOTS.core, wide: HV_LOTS.wide, test: HV_LOTS.test, max_risk_a_trade_pct: 3,
         new_plan_24dec: { item1_top_at_0_25: sw.hp1, item2_reclaim_m5_m6_line_at_0_3: sw.hp2, item3_reclaim_new_york_no_extra_lot: sw.hp3, item4_signal_steers_120_min: sw.hp4, hour_lots_24dec: sw.hl,
@@ -977,7 +986,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const fromMs = f ? Date.parse(f) : CHECK_FROM, toMs = t ? Date.parse(t) : CHECK_TO;
     // 23 Dec: the M15 filter as the page opens (M15_DEFAULT: on for the Wide tier, the two tests on paper)
     const m15 = { wide: oo(a.switch_m15_wide, M15_DEFAULT.wide ? "on" : "off"), rny: oo(a.switch_m15_reclaim_ny, M15_DEFAULT.rny ? "on" : "off"), bm5: oo(a.switch_m15_break_m5, M15_DEFAULT.bm5 ? "on" : "off") };
-    const rep = signalsReport(data, fromMs, toMs, undefined, m15);
+    // 24 Dec (compounding option): lots = fixed / ladder / weekly - every signal and test at its lot on that line of the account card
+    const sgSrc = planSources(data), inSg = (x: { s0: number }) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000;
+    const lm = lotsArg(a.lots), sgPlan = lm ? lotPlan(signalsAcctTrades(sgSrc, String(a.lots_tests ?? "yes").trim().toLowerCase() !== "no").filter(inSg), SG_SPEC, lm, data.four, lm) : null;
+    const rep = signalsReport(data, fromMs, toMs, undefined, m15, sgPlan);
     const fig = (x: ReturnType<typeof signalsReport>["wideTier"]) => ({ ...x, weeks: { ...x.weeks } });
     const want = typeof a.list === "string" ? LISTS.find((l) => l.toLowerCase() === a.list!.toString().trim().toLowerCase()) : undefined;
     const wantCommunity = typeof a.list === "string" && a.list.trim().toLowerCase() === "old community";
@@ -991,9 +1003,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const listRows = want ? (sec ? rep.lists[want].sec[sec].signals : rep.lists[want].signals) : [];
     const wantTest = typeof a.list === "string" ? [...rep.tests, ...rep.paper].find((x) => x.name.toLowerCase() === String(a.list).trim().toLowerCase()) : undefined;
     // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots, with and without the three tests
-    const sgSrc = planSources(data), inSg = (x: { s0: number }) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000;
     const sgAcct = (tests: boolean) => { const T = signalsAcctTrades(sgSrc, tests).filter(inSg); return T.length ? acctLinesJson(T, SG_SPEC, data.four) : null; };
-    return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, tier_lots: rep.lots,
+    return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, lots_line: lotsJson(sgPlan), tier_lots: rep.lots,
       account_lines: { lots: "a quarter of the page lots: Top 0.5, Core 0.25, Wide 0.12; tests Reclaim M5-M6 0.25, Reclaim New York and Break M5 0.12", with_tests: sgAcct(true), without_tests: sgAcct(false) },
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,

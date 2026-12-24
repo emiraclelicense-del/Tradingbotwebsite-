@@ -10,6 +10,7 @@ import { watchTvSync } from "../golden-demos/tvwatch";
 import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } from "../golden-demos/engine";
 import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
+import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
 import { HV_SPEC } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
@@ -21,7 +22,9 @@ import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW a
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
-const usd0 = (v: number) => `${v < 0 ? "-" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}`;
+// 24 Dec (compounding option): with Lots = Fixed / Ladder / Weekly each dollar figure also in % of the account (set at each render)
+let pctAcct = 0;
+const usd0 = (v: number) => `${v < 0 ? "-" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}${pctAcct > 0 && Number.isFinite(v) ? ` (${pctOf(v, pctAcct)})` : ""}`;
 const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
 const cls = (v: number) => (v > 0 ? "positive" : v < 0 ? "negative" : "");
 const pct = (v: number, b: number) => (b > 0 ? `${((v / b) * 100).toFixed(1)}%` : "—");
@@ -55,19 +58,22 @@ export default function GoldenHarvestPage() {
   // 23 Dec paper lines T2 / RM / TG on Harvest's own trades (its lots), the marks and the state of the day from its engine run
   const hvPP = useMemo(() => { const at = new Map(g.recRows().map((r) => [r.tk ?? r.key, r]));
     return ppFigures(per.map((t) => { const r = at.get(t.key); return { key: t.key, t: t.s0 * 60000, play: t.play, tf: r?.tf ?? "", side: r?.side ?? "", v: t.v1 * t.lot, pp: r?.pp }; }), g.ppDays, g.from, g.to); }, [g, per]);
-  const hv = useMemo(() => hvStats(per, data.four, tier), [per, data.four, tier]);
+  // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every figure at that line of the Harvest account card
+  const [lots, setLots] = useState<LotsMode>("page");
+  pctAcct = lots === "page" ? 0 : ACCT;
+  const hv = useMemo(() => hvStats(per, data.four, tier, lots), [per, data.four, tier, lots]);
   const st = hv?.st ?? null, acc = hv?.acc ?? null, parts = hv?.parts ?? [], weeks = hv?.weeks ?? [], won = hv?.won ?? 0, stop = hv?.stop;
-  const full = useMemo(() => hvStats(rec, data.four, tier), [rec, data.four, tier]);
+  const full = useMemo(() => hvStats(rec, data.four, tier, lots), [rec, data.four, tier, lots]);
   // 22 Dec item 18: Harvest since 26 Oct with each change of items 14-16 undone, worked out one at a time on request
   const [wo, setWo] = useState<{ key: string; base: { profit: number; dd: number } | null; v: Record<string, { profit: number; dd: number; n: number } | null> }>({ key: "", base: null, v: {} });
   // kept until a switch changes (the page reads the newest rows every minute; that does not wipe the table, "Work out" again refreshes it)
-  const woKey = JSON.stringify(sw);
+  const woKey = JSON.stringify([sw, lots]);
   const runWo = () => {
     if (!src || !full) return;
     const base = { profit: full.st.profit, dd: full.st.eq.peak.usd };   // "with" from the same data as the "without" lines
     const out: Record<string, { profit: number; dd: number; n: number } | null> = {};
     setWo({ key: woKey, base, v: {} });
-    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, sw, c, false, g); const h = R ? hvStats(R, data.four, tier) : null;
+    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, sw, c, false, g); const h = R ? hvStats(R, data.four, tier, lots) : null;
       out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd, n: h.st.n } : null; setWo({ key: woKey, base, v: { ...out } }); } })();
   };
   // 24 Dec new lot plan: item 4 in numbers, and item 7 on paper (since 26 Oct, worked out on request: the two-close stop is an
@@ -78,17 +84,18 @@ export default function GoldenHarvestPage() {
     if (!src) return;
     const out: Record<string, ReturnType<typeof hvStats>> = {};
     setPap({ key: woKey, v: {} });
-    (async () => { for (const q of HV_PAPER) { await new Promise((r) => setTimeout(r, 30)); out[q.k] = hvStats(hvPaperRun(data, src, sw, q.k, g), data.four, tier); setPap({ key: woKey, v: { ...out } }); } })();
+    (async () => { for (const q of HV_PAPER) { await new Promise((r) => setTimeout(r, 30)); out[q.k] = hvStats(hvPaperRun(data, src, sw, q.k, g), data.four, tier, lots); setPap({ key: woKey, v: { ...out } }); } })();
   };
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
   // the switches turned the other way from the Harvest board (a what-if on this page)
   const chg = useMemo(() => Object.fromEntries(Object.entries(sw as Record<string, boolean>).filter(([k, v]) => v !== isOn(SW, k))), [sw]);
 
-  return <main className="dark-theme gm-page gm-hv">
+  return <LotsCtx.Provider value={{ lots, acct: lots === "page" ? 0 : ACCT }}><main className="dark-theme gm-page gm-hv">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN HARVEST · THE HARVEST DEMO ACCOUNT</p><h1>Golden <span>Harvest</span></h1>
       <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance), x1.3 aligned), a signal once at its signal lot (Top {sw.hp1 ? HV_NEW.top : HV_LOTS.top}; Core {HV_LOTS.core} when entered 05:00-08:59 PKT, else the base {HV_LOTS.gate} x1.3 when aligned; Wide the base {HV_LOTS.gate} x1.3 when aligned), {sw.hp2 ? `the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${HV_NEW.rm} or its Golden Grid lot if larger` : "the Reclaim M5-M6 list at 0.2"}, {sw.hp3 ? "Reclaim New York only as a Golden Grid trade" : `Reclaim New York at ${HV_LOTS.test}`}, Break M5 at {HV_LOTS.test}{sw.hp4 ? `; a Community view signal (Top or the Reclaim M5-M6 line) steers every other trade for ${HV_NEW.steerMin} minutes after its entry minute: same side x${HV_NEW.same}, against x${HV_NEW.against} (the latest signal only)` : ""}; no trade twice; the factors multiplied, lots rounded down once to 0.01 (at least 0.01) and cut to 3% of the starting balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
 
+    <LotsBar value={lots} onChange={setLots} acct={ACCT} name="Golden Harvest" skipped={hv?.line ? hv.line.refused.length + hv.line.noStop.length + hv.line.stopped.length : undefined} />
     <fieldset className="time-filter gm-timebar" aria-label="Period"><legend>Period</legend><div className="time-filter-buttons gm-time-buttons">
       {TOP_DAYS.map(([v, l]) => <button key={v} type="button" className={days === v ? "active" : ""} aria-pressed={days === v} onClick={() => setDays(v)}>{l}</button>)}</div>
       {days === "custom" && <span className="tv-dates gm-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}
@@ -191,5 +198,5 @@ export default function GoldenHarvestPage() {
         <tbody>{weeks.map((w) => <tr key={w.k}><td><b>{w.k}</b></td><td>{w.n}</td><td>{w.lots.toFixed(2)}</td><td className={cls(w.usd)}>{sg0(w.usd)}</td><td className={cls(w.worst)}>{sg0(w.worst)}{w.worstDay ? <small className="gm-wd"> {w.worstDay}</small> : null}</td></tr>)}
           {st && <tr className="gm-book-all"><td><b>TOTAL</b></td><td>{st.n}</td><td>{st.lots.toFixed(2)}</td><td className={cls(st.profit)}>{sg0(st.profit)}</td><td className={st.worstDay ? "negative" : ""}>{st.worstDay ? usd0(st.worstDay.usd) : "none"}</td></tr>}</tbody></table></div>
       <p className="gm-plan-note gm-hv-note">Cost $17 a lot, round trip ({usd0(COST)}), inside every figure. Past weeks only; the next drawdown can be deeper.</p></section>}
-  </main>;
+  </main></LotsCtx.Provider>;
 }

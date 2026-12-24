@@ -4,6 +4,7 @@
 // Golden Grid trades only; the signal and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account.
 import { computeGolden, COST, hourF, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
 import { HV_LOTS, hvSigLot, hvTestLot, planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { acctLine, HV_SPEC, type AcctMode } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
 
@@ -173,9 +174,13 @@ export const hvTier = (src: HvSrc) => {
 };
 
 // the figures of a period's trades: at the lot plan (1 x) and the $50,000 account at 1.25 x (both from the period start)
-export function hvStats(per: PTrade[], four: GoldenData["four"], tier: Map<string, number>) {
+// lots (24 Dec, compounding option): "page" = the Harvest lot plan (3 % cut) as before; fixed / ladder / weekly = that line of the
+// Harvest account card (its account from the start of the period, 7% side limit, account stop; "acc" is then the same line)
+export function hvStats(per: PTrade[], four: GoldenData["four"], tier: Map<string, number>, lots: "page" | AcctMode = "page") {
   if (!per.length) return null;
-  const S = sizeTrades(per, 1, HV_ACCT, "none", true), st = planStats(S, four, HV_ACCT), acc = planStats(sizeTrades(per, HV_X, HV_ACCT, "none", true), four, HV_ACCT);
+  const L = lots === "page" ? null : acctLine(per, HV_SPEC, lots, four);
+  const S = L ? { T: L.T, capped: L.capped, cut: L.cut, skipped: L.refused.length + L.noStop.length + L.stopped.length } : sizeTrades(per, 1, HV_ACCT, "none", true);
+  const st = planStats(S, four, HV_ACCT), acc = L ? st : planStats(sizeTrades(per, HV_X, HV_ACCT, "none", true), four, HV_ACCT);
   const parts = HV_PART.map((_, k) => { const x = S.T.filter((t) => (tier.get(t.key) ?? 0) === k); return { n: x.length, lots: x.reduce((a, t) => a + t.lotS, 0), usd: x.reduce((a, t) => a + t.v, 0), won: x.filter((t) => t.v > 0).length }; });
   const wm = new Map<string, { n: number; usd: number; lots: number; day: Map<string, number> }>();
   for (const t of S.T) { const k = nyWeekOf(t.day), o = wm.get(k) ?? { n: 0, usd: 0, lots: 0, day: new Map() }; o.n++; o.usd += t.v; o.lots += t.lotS; o.day.set(t.day, (o.day.get(t.day) ?? 0) + t.v); wm.set(k, o); }
@@ -185,5 +190,5 @@ export function hvStats(per: PTrade[], four: GoldenData["four"], tier: Map<strin
   const hi = HV_ACCT + acc.eq.cHi, now = HV_ACCT + acc.profit;
   const stop = { hi, floor: HV_FLOOR, floorAway: now - HV_FLOOR, ten: 0.9 * hi, tenAway: now - 0.9 * hi, now, lowest: HV_ACCT + acc.eq.lowest, lowestT: acc.eq.lowestT,
     near10: acc.eq.near10, touched: HV_ACCT + acc.eq.lowest <= HV_FLOOR || acc.eq.near10.usd <= 0 };
-  return { st, acc, parts, weeks, won, stop };
+  return { st, acc, parts, weeks, won, stop, line: L };
 }

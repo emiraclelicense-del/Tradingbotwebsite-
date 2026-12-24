@@ -166,7 +166,9 @@ export default function GoldenDashboard() {
     if (loading) return;
     // one at a time, each in its own task, so a click (a tab, Replay) gets through between them
     let id2: ReturnType<typeof setTimeout> | undefined;
-    const id = setTimeout(() => { const signals = productOf("signals", data, grid0, false); setExtra({ signals });
+    // 24 Dec (user: the live chart was gone at times): the product shown keeps its old copy until the new one is ready (before,
+    // a new read left Golden Harvest out for the seconds its engine run takes, so its page showed "No data" and lost the chart)
+    const id = setTimeout(() => { const signals = productOf("signals", data, grid0, false); setExtra((o) => ({ ...o, signals }));
       id2 = setTimeout(() => setExtra({ signals, harvest: productOf("harvest", data, grid0, false) }), 60); }, 120);
     return () => { clearTimeout(id); if (id2) clearTimeout(id2); };
   }, [data, grid0, loading]);

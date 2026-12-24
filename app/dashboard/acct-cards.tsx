@@ -1,6 +1,6 @@
 "use client";
 // 24 Dec (user): the Fixed / Ladder / Weekly account cards of the three products on the dashboard too (Results, under the product
-// cards), the same cards and trades as on each product's own page, for the period of the dashboard
+// cards), the same cards and trades as on each product's own page, for the period of the dashboard; closed at first (user 24 Dec)
 import { useMemo, useState } from "react";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
 import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_SPEC, gridAcctTrades } from "../golden-demos/acct-lines";
@@ -17,10 +17,10 @@ export default function AcctCards({ prods, four, from, to, label, loading, tests
   const sigT = useMemo(() => ((tests ? s?.acct : s?.acctNoTests) ?? []).filter(inP), [s, tests, a, b]);
   const hvT = useMemo(() => (h?.acct ?? []).filter(inP), [h, a, b]);
   return <>
-    <AcctLinesCard spec={GRID_SPEC} trades={gridT} four={four} period={label} loading={loading || !g} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />
-    <AcctLinesCard spec={SG_SPEC} trades={sigT} four={four} period={label} loading={loading || !s}
+    <AcctLinesCard open0={false} spec={GRID_SPEC} trades={gridT} four={four} period={label} loading={loading || !g} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />
+    <AcctLinesCard open0={false} spec={SG_SPEC} trades={sigT} four={four} period={label} loading={loading || !s}
       planTxt={`Plan = a quarter of the page lots: the Wide list once a signal at its tier lot (Top ${SG_LOTS.top}, Core ${SG_LOTS.core}, Wide ${SG_LOTS.wide})${tests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
       extra={<>Tests: <button type="button" className={`gm-link${tests ? " positive" : ""}`} aria-pressed={tests} onClick={() => setTests(!tests)}>{tests ? "with the three tests" : "without the tests"}</button></>} />
-    <AcctLinesCard spec={HV_SPEC} trades={hvT} four={four} period={label} loading={loading || !h} planTxt="Plan = each trade at its Harvest lot plan (1 x); Fixed = 1.25 x the plan." />
+    <AcctLinesCard open0={false} spec={HV_SPEC} trades={hvT} four={four} period={label} loading={loading || !h} planTxt="Plan = each trade at its Harvest lot plan (1 x); Fixed = 1.25 x the plan." />
   </>;
 }

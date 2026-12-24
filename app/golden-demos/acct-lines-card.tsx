@@ -18,8 +18,9 @@ const fx = (f: number) => (Math.abs(f - Math.round(f * 100) / 100) < 1e-9 ? f.to
 const LIMITS: [number | null, string][] = [[SIDE_LIMIT, "7%"], [0.08, "8%"], [0.06, "6%"], [null, "no limit"]];
 const minIso = (m: number) => new Date(m * 60000).toISOString();
 
-export default function AcctLinesCard({ spec, trades, four, period, loading, planTxt, extra }: { spec: AcctSpec; trades: PTrade[]; four: FourData | null | undefined; period: string; loading: boolean; planTxt: string; extra?: ReactNode }) {
-  const [open, setOpen] = useState(true);
+// open0 = shown open at first (24 Dec, user: the dashboard's cards start closed; the product pages open)
+export default function AcctLinesCard({ spec, trades, four, period, loading, planTxt, extra, open0 = true }: { spec: AcctSpec; trades: PTrade[]; four: FourData | null | undefined; period: string; loading: boolean; planTxt: string; extra?: ReactNode; open0?: boolean }) {
+  const [open, setOpen] = useState(open0);
   const [lim, setLim] = useState<number | null>(SIDE_LIMIT);
   const L = useMemo(() => (open && !loading && trades.length ? acctLines(trades, spec, four, lim) : null), [open, loading, trades, spec, four, lim]);
   const A = spec.acct;

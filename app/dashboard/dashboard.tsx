@@ -233,7 +233,8 @@ export default function GoldenDashboard() {
         {nSw > 0 && isGrid && <span className="gd-tag-sw">{nSw} Golden Grid switch{nSw > 1 ? "es" : ""} changed · what-if, not saved <button type="button" className="gd-tag-btn" onClick={() => setGsw({})}>Reset</button></span>}
       </p>
       {!present && <>
-        <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
+        {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}
+        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
         {/* 24 Dec (team, compounding option): Lots next to the product choice */}
         <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000, breakout: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} className="gd-lotsbar" dash />
         {isGrid && <VersionRow ver={ver} setVer={setVer} src={src} setSrc={(x) => { setSrc(x); if (x === "bt" && sec !== "results" && sec !== "switches") setSec("results"); }} />}

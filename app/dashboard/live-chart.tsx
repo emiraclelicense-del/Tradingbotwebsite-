@@ -187,7 +187,14 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       const d = p.seriesData.get(cs) as LC.CandlestickData | undefined, pr = cs.coordinateToPrice(p.point.y);
       if (d) setHover({ t: (Number(p.time) - PKT * 60) * 1000, o: d.open, h: d.high, l: d.low, c: d.close, v: 0, p: pr ?? d.close });
     });
-    return () => { chart.remove(); api.current = null; };
+    // 24 Dec (user: the live chart was gone at times): the browser can clear a canvas while the tab is in the background or short of
+    // memory (its drawing context is lost); the chart only draws again on a change, so it is drawn again when the tab comes back,
+    // the window gets the focus or a canvas gets its context back
+    const redraw = () => { if (document.visibilityState === "visible") { try { chart.applyOptions({}); } catch { /* removed */ } } };
+    document.addEventListener("visibilitychange", redraw); window.addEventListener("focus", redraw); window.addEventListener("pageshow", redraw);
+    const cvs = [...(el.current?.querySelectorAll("canvas") ?? [])]; for (const c of cvs) c.addEventListener("contextrestored", redraw);
+    return () => { document.removeEventListener("visibilitychange", redraw); window.removeEventListener("focus", redraw); window.removeEventListener("pageshow", redraw);
+      for (const c of cvs) c.removeEventListener("contextrestored", redraw); chart.remove(); api.current = null; };
   }, []);
 
   // the tools: a click places the ruler's points or a horizontal line

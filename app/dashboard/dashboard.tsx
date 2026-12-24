@@ -32,6 +32,7 @@ import Exits from "./exits";
 import Zones from "./zones";
 import Signals from "./signals";
 import AcctCards from "./acct-cards";
+import Breakouts from "./breakouts";
 import LotsBar, { LotsCtx, type LotsMode } from "../golden-demos/lots-bar";
 import { setPctAcct } from "./ui-text";
 import { testsProd } from "./data-signals";
@@ -174,7 +175,9 @@ export default function GoldenDashboard() {
   }, [data, grid0, loading]);
   const d0 = todayStart(readAt || Date.now());
   const per = useMemo(() => periodRange(days, dFrom, dTo), [days, dFrom, dTo, d0]);
-  const prods0 = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra }), [data, grid, loading, extra]);
+  // 24 Dec Golden Breakout: its Golden Grid point from Golden Grid as it runs (grid0)
+  const boP = useMemo(() => (loading ? undefined : productOf("breakout", data, grid0, false)), [data, grid0, loading]);
+  const prods0 = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra, ...(boP ? { breakout: boP } : {}) }), [data, grid, loading, extra, boP]);
   // 24 Dec (team, compounding option): Lots = Page / Fixed / Ladder / Weekly for every figure of the dashboard (the account cards
   // keep the page lots: prods0)
   const [lotsM, setLotsM] = useState<LotsMode>("page");
@@ -232,7 +235,7 @@ export default function GoldenDashboard() {
       {!present && <>
         <div className="gd-products" role="group" aria-label="Product">{PRODUCTS.map(([k, name, short]) => <button key={k} type="button" className={f.product === k ? "on" : ""} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
         {/* 24 Dec (team, compounding option): Lots next to the product choice */}
-        <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} className="gd-lotsbar" dash />
+        <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000, breakout: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} className="gd-lotsbar" dash />
         {isGrid && <VersionRow ver={ver} setVer={setVer} src={src} setSrc={(x) => { setSrc(x); if (x === "bt" && sec !== "results" && sec !== "switches") setSec("results"); }} />}
         {bt ? <YearRow year={btYear} setYear={setBtYear} /> : <>
         <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.slice(0, 4).some((p) => p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { pickDays(v); setMore(false); } }}>{l}</button>)}</div>
@@ -241,7 +244,7 @@ export default function GoldenDashboard() {
         </>}
         <button type="button" className="gd-filters-btn" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>Filters{nSet ? ` · ${nSet} set` : ""} {filtersOpen ? "▴" : "▾"}</button>
         <div className={`gd-boxes ${filtersOpen ? "open" : ""}`}>
-          {box("Play", f.play < 0 ? "All" : SHORT[f.play], <>{opt(f.play, -1, "All", (v) => set("play", v))}{SHORT.map((s, i) => opt(f.play, i, s, (v) => set("play", v)))}</>)}
+          {box("Play", f.play < 0 ? "All" : SHORT[f.play], <>{opt(f.play, -1, "All", (v) => set("play", v))}{SHORT.map((s, i) => (i === 4) === (f.product === "breakout") ? opt(f.play, i, s, (v) => set("play", v)) : null)}</>)}
           {box("Charts", f.tf.length ? f.tf.map(tfName).join(", ") : "All", <><button type="button" className={f.tf.length === 0 ? "on" : ""} onClick={() => set("tf", [])}>All</button>{ALL_TFS.map((v) => <button key={v} type="button" className={f.tf.includes(v) ? "on" : ""} aria-pressed={f.tf.includes(v)} onClick={() => toggleTf(v)}>{tfName(v)}</button>)}</>)}
           {box("Side", f.side === "all" ? "All" : f.side === "buy" ? "Buy" : "Sell", <>{(["all", "buy", "sell"] as const).map((v) => opt<Filters["side"]>(f.side, v, v === "all" ? "All" : v === "buy" ? "Buy" : "Sell", (x) => set("side", x)))}</>)}
           {box("Session", sessionName, <>{opt<Filters["session"]>(f.session, "all", "All", (v) => set("session", v))}{(["asian", "london", "newyork"] as const).map((s) => opt<Filters["session"]>(f.session, s, SESSION_LABELS[s], (v) => set("session", v)))}
@@ -265,7 +268,7 @@ export default function GoldenDashboard() {
               {/* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */}
               {prods[f.product] && <DayMinuteCard f={f} p={prods[f.product]!} four={data.four} utc={utc} high={high} period={{ from: per.from, to: per.to }} />}
               <AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
-            : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} high={high} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ /><AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
+            : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} high={high} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />{f.product === "breakout" && <Breakouts rows={prods.breakout?.bo} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />}<AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
             : s.k === "switches" && isGrid ? (<><GridSwitches g={prods.grid?.g ?? grid} product="grid" data={data} loading={loading} fromMs={per.from} toMs={per.to} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} /><SwitchLog />{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)
             : s.k === "switches" ? <><GridSwitches g={grid0} product={f.product} data={data} loading={loading} fromMs={per.from} toMs={per.to} onSw={flipSw} onReset={() => setGsw({})} from="" to="" label={per.dayLabel} /><ProductSwitches product={f.product} data={data} loading={loading} /><SwitchLog /></>
             : s.k === "replay" ? <ReplayView />

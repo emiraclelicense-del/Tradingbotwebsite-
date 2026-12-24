@@ -1,16 +1,17 @@
 // Golden Dashboard (18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
 // Golden Harvest), each at its own lots and its own exit, from the same engine as its own page; the filters of Part 1 act on
 // every product the same way.
-import { ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
+import { BLANK, ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
-import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, signalsAcctTrades, type AcctMode, type AcctOut } from "../golden-demos/acct-lines";
+import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
 import { HV_ACCT, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
+import { BO_COST, BO_LEVELS, boLot, boRows, type BoRow } from "../golden-breakout/breakout";
 
-export type Product = "grid" | "signals" | "harvest";
-export const PRODUCTS: [Product, string, string][] = [["grid", "Golden Grid", "Grid"], ["signals", "Golden Signals", "Signals"], ["harvest", "Golden Harvest", "Harvest"]];
+export type Product = "grid" | "signals" | "harvest" | "breakout";
+export const PRODUCTS: [Product, string, string][] = [["grid", "Golden Grid", "Grid"], ["signals", "Golden Signals", "Signals"], ["harvest", "Golden Harvest", "Harvest"], ["breakout", "Golden Breakout", "Breakout"]];
 export type ExitK = "map" | "run" | "strike" | "split" | "guard";
 export const EXITS: [ExitK, string][] = [["map", "Golden Map"], ["run", "Run"], ["strike", "Strike"], ["split", "Split"], ["guard", "Guard"]];
 export type Which = "rules" | "traded" | "paper";
@@ -20,9 +21,10 @@ export type Part = "night" | "early" | "community" | "evening";
 export const PARTS: [Part, string, number, number][] = [["night", "Night", 0, 5], ["early", "Early", 5, 9], ["community", "Community", 9, 18], ["evening", "Evening", 18, 24]];
 export const partOf = (ms: number): Part => { const h = new Date(ms + PKT).getUTCHours(); return h < 5 ? "night" : h < 9 ? "early" : h < 18 ? "community" : "evening"; };
 export const DOTS = ["Bull", "Bear", "Range", "Bull→Bear", "Bull→Range", "Bear→Bull", "Bear→Range", "Range→Bull", "Range→Bear"];
-export const SHORT = ["Bounce", "Break", "Rebound", "Reclaim"];
+// 24 Dec: Golden Breakout trades are play 4 (a product of its own, not the Break play)
+export const SHORT = ["Bounce", "Break", "Rebound", "Reclaim", "Breakout"];
 // one colour per play everywhere (18 Dec, Part 4); sides
-export const PLAY_COL = ["#338ced", "#e76624", "#00a888", "#d28e05"];
+export const PLAY_COL = ["#338ced", "#e76624", "#00a888", "#d28e05", "#8a63d2"];
 // the side colours (21 Dec, Today design): buy blue, sell orange (never green or red)
 export const BUY_COL = "var(--gd-buy)", SELL_COL = "var(--gd-sell)";
 
@@ -36,7 +38,11 @@ export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, bo
 // 24 Dec (team, compounding option): the products at an account line's lots (Fixed / Ladder / Weekly) for the period [from, to):
 // the trades of each product's account card (Golden Grid with its open trades; Golden Signals the Wide list without the tests, as
 // the dashboard's Golden Signals); a trade the line does not place is skipped with its reason
-const ACC_SPEC = { grid: GRID_SPEC, signals: SG_SPEC, harvest: HV_SPEC };
+// Golden Breakout (24 Dec): $50,000, the same card as Golden Signals (account stop at the higher of $45,000 and 10% under the best
+// closed balance); its plan lot = $500 at the first stop at step 1
+export const BO_SPEC: AcctSpec = { name: "Golden Breakout", acct: 50000, x: 1, floor: 45000, stopPct: 0.1, cap3: false };
+export const BO_RISK = 500, BO_HV_RISK = 300;
+const ACC_SPEC = { grid: GRID_SPEC, signals: SG_SPEC, harvest: HV_SPEC, breakout: BO_SPEC };
 let planN = 0;
 function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
   // Golden Signals / Golden Harvest: the product is its list of trades - the line's placed trades, each with the card's Golden Map
@@ -54,6 +60,7 @@ export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, m
     out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp), loading), plan: lp }; }
   if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan(P.signals.acctNoTests.filter(inP), ACC_SPEC.signals, mode, data.four, id()));
   if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan(P.harvest.acct.filter(inP), ACC_SPEC.harvest, mode, data.four, id()));
+  if (P.breakout?.acct) out.breakout = withPlan(P.breakout, lotPlan(P.breakout.acct.filter(inP), ACC_SPEC.breakout, mode, data.four, id()));
   return out;
 }
 export type G = ReturnType<typeof gridOf>;
@@ -63,9 +70,10 @@ export type G = ReturnType<typeof gridOf>;
 // one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
 // acct / acctNoTests (24 Dec, the account cards on the dashboard): the trades of the product's Fixed / Ladder / Weekly card, as on
 // its own page (Golden Signals: with and without the three tests; Golden Grid: worked out from g)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row> };
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row>; bo?: BoRow[] };
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
+  if (product === "breakout") return breakoutProd(data, grid);
   if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, one: ONE_LOT, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used (base lot 0.1)" };
   const src = planSources(data), tier = new Map<string, string>(), lot = new Map<string, number>();
   if (product === "signals") {
@@ -180,3 +188,38 @@ export const FEW = 30;   // 18 Dec, Part 0.5: under 30 trades = "few trades"
 
 // the name of the flat lot of the "one lot" view of a product (Golden Grid: 0.1 lot)
 export const oneName = (product: Product) => (product === "grid" ? `${ONE_LOT} lot` : "1 lot");
+
+// ---- Golden Breakout (24 Dec note): the breakouts of /api/day-ranges "bo" with the Golden Grid point from the taken Golden Grid
+// trades (Golden Grid as it runs, all four plays). Each taken breakout is a row of the product (play 4, chart = its level), at
+// $500 at the first stop (lot = 500 / (100 x distance), rounded down to 0.01, at least 0.01), its own exit under every exit choice
+// (stop or 16:45); open until its exit. bo = every breakout, also the ones not taken, for the rows table.
+export const gridTakenOf = (g: G): [number, number][] => g.all.filter((r) => r.rl?.inR && Number.isFinite(Date.parse(r.rl.t0))).map((r) => [Math.floor(Date.parse(r.rl!.t0) / 1000), r.side.toLowerCase() === "buy" ? 1 : -1]);
+export const BO_TF = ["Day", "NY", "4H"];
+export const boRowOf = (b: BoRow): Row => {
+  const iso = new Date(b.t * 1000).toISOString(), v1 = b.xp == null || b.e == null ? null : (b.xp - b.e) * b.s * 100 - BO_COST;
+  return { ...BLANK, key: b.key, tk: b.key, play: 4, tf: BO_TF[b.lv], side: b.s === 1 ? "Buy" : "Sell", t: iso, res: v1 == null ? "open" : v1 > 0 ? "win" : v1 < 0 ? "loss" : "be", usd: v1, map: v1,
+    entry: b.e == null ? "" : String(b.e), stop: (b.x == null ? b.sn : b.st).toFixed(2), exit: b.x == null ? "" : b.xw === "end" ? "16:45" : "Stop", other: [], move: "", tps: [],
+    tLabel: "Entry", details: [`${BO_LEVELS[b.lv]} level ${b.lo.toFixed(2)}-${b.up.toFixed(2)}`, `points ${b.pts} (marks ${b.pts - b.gp}, Golden Grid ${b.gp >= 0 ? "+" : ""}${b.gp})`],
+    rl: { lh: true, inS: true, inR: true, raw: true, pl: v1, marks: [], t0: iso, sk: null, sp: null, gd: null, k: null } } as Row;
+};
+// a breakout for the account lines at a risk: plan lot = risk / (100 x distance) (the line rounds it down), its result at one lot
+export function boPT(b: BoRow, risk: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
+  if (!b.taken || b.e == null || !b.dist) return null;
+  const s0 = Math.floor(b.t / 60), open = b.x == null || b.xp == null;
+  return { key: b.key, play: 4, s0, x: open ? Math.max(s0 + 1, nowMin) : Math.max(s0, Math.floor(b.x! / 60)), e: b.e, dir: b.s, lot: risk / (100 * b.dist), v1: open ? 0 : (b.xp! - b.e) * b.s * 100 - BO_COST,
+    stopD: b.dist, day: tradingDayOf(b.t * 1000), rs: b.dist };
+}
+function breakoutProd(data: GoldenData, grid: G): Prod {
+  const all = data.bo?.length ? boRows(data.bo, gridTakenOf(grid)) : [];
+  const rows: Row[] = [], lot = new Map<string, number>(), tier = new Map<string, string>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
+  for (const b of all) {
+    if (!b.taken || b.dist == null) continue;
+    const r = boRowOf(b); rows.push(r); lot.set(b.key, boLot(BO_RISK, b.dist)); tier.set(b.key, BO_LEVELS[b.lv]);
+    if (r.rl!.pl != null) { mapNet.set(b.key, r.rl!.pl); mapX.set(b.key, b.x! * 1000); }
+  }
+  // every exit choice is the breakout's own exit; open trades have none yet
+  const g = { ...grid, exVal: (r: Row) => { const v = mapNet.get(keyOf(r)); return v == null ? null : v + COST; }, exMs: (r: Row) => mapX.get(keyOf(r)) ?? Infinity } as unknown as G;
+  const acct = all.map((b) => boPT(b, BO_RISK)).filter((t): t is PTrade => !!t);
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g, mapNet, mapX, acct, rowOf: new Map(rows.map((r) => [keyOf(r), r])), bo: all,
+    note: "every Golden Breakout taken with the rules, at $500 at the first stop (lot = 500 / (100 x distance), rounded down to 0.01), its own exit (stop or 16:45)" };
+}

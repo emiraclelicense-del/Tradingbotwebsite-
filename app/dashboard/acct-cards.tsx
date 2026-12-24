@@ -6,7 +6,7 @@ import AcctLinesCard from "../golden-demos/acct-lines-card";
 import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_SPEC, gridAcctTrades } from "../golden-demos/acct-lines";
 import type { FourData } from "../golden-demos/four";
 import type { PTrade } from "../golden-demos/planner";
-import type { Prod, Product } from "./model";
+import { BO_SPEC, type Prod, type Product } from "./model";
 
 // tests0: the Golden Signals card with the three tests at first (the dashboard: without, as its Golden Signals product)
 export default function AcctCards({ prods, four, from, to, label, loading, tests0 = false }: { prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; from: number; to: number; label: string; loading: boolean; tests0?: boolean }) {
@@ -16,11 +16,13 @@ export default function AcctCards({ prods, four, from, to, label, loading, tests
   const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotOf).filter(inP) : []), [g, loading, a, b]);
   const sigT = useMemo(() => ((tests ? s?.acct : s?.acctNoTests) ?? []).filter(inP), [s, tests, a, b]);
   const hvT = useMemo(() => (h?.acct ?? []).filter(inP), [h, a, b]);
+  const bo = prods.breakout, boT = useMemo(() => (bo?.acct ?? []).filter(inP), [bo, a, b]);
   return <>
     <AcctLinesCard open0={false} spec={GRID_SPEC} trades={gridT} four={four} period={label} loading={loading || !g} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />
     <AcctLinesCard open0={false} spec={SG_SPEC} trades={sigT} four={four} period={label} loading={loading || !s}
       planTxt={`Plan = a quarter of the page lots: the Wide list once a signal at its tier lot (Top ${SG_LOTS.top}, Core ${SG_LOTS.core}, Wide ${SG_LOTS.wide})${tests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
       extra={<>Tests: <button type="button" className={`gm-link${tests ? " positive" : ""}`} aria-pressed={tests} onClick={() => setTests(!tests)}>{tests ? "with the three tests" : "without the tests"}</button></>} />
     <AcctLinesCard open0={false} spec={HV_SPEC} trades={hvT} four={four} period={label} loading={loading || !h} planTxt="Plan = each trade at its Harvest lot plan (1 x); Fixed = 1.25 x the plan." />
+    <AcctLinesCard open0={false} spec={BO_SPEC} trades={boT} four={four} period={label} loading={loading || !bo} planTxt="Plan = each Golden Breakout at $500 at its first stop (lot = 500 / (100 x distance)); the line rounds it down to 0.01, at least 0.01." />
   </>;
 }

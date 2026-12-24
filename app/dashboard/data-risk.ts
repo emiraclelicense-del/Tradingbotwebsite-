@@ -68,12 +68,14 @@ function runsOf(ts: CT[], byDay: Map<string, number>) {
 // Core 0.2, Wide 0.1, a test 0.1), Golden Harvest = account 7 (the product's own lots); a script trade at the account's lot =
 // its result a lot x that lot. The gap (demo - script) = slippage and fills (the same trades at the demo's own lots) + lot (the demo's
 // lots against the account's lots) - missed (script trades the demo has not) + extra (demo trades the script has not).
-const ACCT_OF: Record<Product, number> = { grid: 5, signals: 6, harvest: 7 };
+// Golden Breakout: no demo account yet (24 Dec)
+const ACCT_OF: Partial<Record<Product, number>> = { grid: 5, signals: 6, harvest: 7 };
 const SIG_LOT: Record<string, number> = { Top: 0.4, Core: 0.2, Wide: 0.1, Test: 0.1 };
 const sKey = (r: CT["r"]) => { const p = (r.tk ?? r.key).split("|"); return p.length >= 4 ? `${r.play}|${p[2]}|${p[3]}` : ""; };
 export type GapRow = { k: string; demo: number; script: number; slip: number; lot: number; missed: number; extra: number; dn: number; sn: number; missedN: number; extraN: number };
 export function demoGap(product: Product, p: Prod, rows: EntryRow[], from: number, to: number) {
-  const acct = ACCOUNTS.find((a) => a.n === ACCT_OF[product])!;
+  const acct = ACCOUNTS.find((a) => a.n === ACCT_OF[product]);
+  if (!acct) return null;
   const all = rows.map(parseDemo).filter((t): t is DemoTrade => !!t && t.acct === acct.n);
   const script = closedOf(p, { ...DEFAULT_FILTERS, product }, from, to, false);
   const accLot = (t: CT) => (product === "grid" ? 0.2 * t.lot : product === "signals" ? (SIG_LOT[t.tier] ?? 0.1) * (t.r.play === 3 ? t.r.zl?.lot ?? 1 : 1) : t.lot);

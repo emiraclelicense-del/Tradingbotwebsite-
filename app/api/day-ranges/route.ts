@@ -17,6 +17,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { beforeDayOpen, tradingDayOf } from "../../trading-day";
 import { buildFour } from "../../golden-demos/four";
+import { buildBreakouts } from "../../golden-breakout/breakout";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -130,7 +131,9 @@ export async function GET() {
     // Friday) from the same 1-minute candles: d1[day] = [open, high, low, close]; the day still running is the last
     const d1: Record<string, [number, number, number, number]> = {};
     for (const d of list) { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w >= 1 && w <= 5) d1[d] = [op.get(d)!, hi.get(d)!, lo.get(d)!, cl.get(d)!]; }
-    return Response.json({ days, h4, c1, four, sh, d1 }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
+    // 24 Dec Golden Breakout: every breakout signal from 26 Oct with its points a-f, trend, entry, stop and exit (golden-breakout/breakout.ts)
+    const bo = buildBreakouts(T, O, H, L, C);
+    return Response.json({ days, h4, c1, four, sh, d1, bo }, { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600" } });
   } catch (e) {
     return Response.json({ days: {}, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

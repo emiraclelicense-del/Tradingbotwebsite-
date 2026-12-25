@@ -58,6 +58,7 @@ import { planSources } from "../../golden-signals/report";
 import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, HV_X, hvGolden, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
+import { MT5_TOOL, mt5Read } from "./mt5";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 // News: where a row came from / where its actual came from, in words (18 Dec)
 const ROW_FROM: Record<string, string> = { feed: "ForexFactory calendar", manual: "added by hand", import: "calendar file" };
@@ -100,6 +101,7 @@ const lim = (v: unknown, def: number, max: number) => {
 
 const TOOLS = [
   DASH_TOOL,
+  MT5_TOOL,
   ...REPLAY_TOOLS,
   {
     name: "demo_accounts",
@@ -1074,6 +1076,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   if (name === "replay" || name === "product_switches") return await replayTool(name, a, pub);   // prices kept at 3 places, as the replay page
   if (name === "history_page") return r2(await historyTool(pub, a));
   if (name === "zones") return zonesTool(db, pub, a);
+  if (name === "mt5_account") return mt5Read(a);
   throw new Error(`unknown tool: ${name}`);
 }
 
@@ -1090,7 +1093,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "initialize": {
       const asked = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL;
       return ok({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: "tradingbotwebsite", version: "1.0.0" },
-        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) and the Tick Data table (tick_summary: one row per minute summing up the ticks, per symbol, e.g. XAUUSD_DUKA) and the Golden Replay page (replay: days, a day's trades, a trade with its 1-minute candles) and the dashboard's switches of each product (product_switches) - the same figures the pages show. Times are UTC." });
+        instructions: "Read-only data of the trading website: M1 candles, Pine script trades (Golden Bounce / Break / Rebound / Reclaim) and MT5 EA trades, Alexior Research strategies (name, YouTube link, explanation), and the computed numbers of the Golden Gate Updated page (golden_demos) of the history pages such as Touch & Go (history_page), and the economic calendar of the News page (news), and the Golden Signals lists and figures (golden_signals) and the Data Series table (data_series: yields, COT, China gold and every other non-candle series, with the time each number became public) and the Tick Data table (tick_summary: one row per minute summing up the ticks, per symbol, e.g. XAUUSD_DUKA) and the Golden Replay page (replay: days, a day's trades, a trade with its 1-minute candles) and the dashboard's switches of each product (product_switches) - the same figures the pages show - and a read-only live view of the MT5 account on the VPS (mt5_account: balance, positions, deals; it can not trade). Times are UTC." });
     }
     case "ping":
       return ok({});

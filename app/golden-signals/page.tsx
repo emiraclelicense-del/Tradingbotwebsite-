@@ -1,10 +1,10 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
-import { SG_LOTS, SG_SPEC, lotPlan, signalsAcctTrades } from "../golden-demos/acct-lines";
+import { SG_LOTS, SG_PAPER, SG_RULE, SG_SPEC, acctLine, lotPlan, signalsAcctTrades } from "../golden-demos/acct-lines";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar";
 import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
@@ -67,7 +67,13 @@ export default function GoldenSignalsPage() {
     : [dFrom ? tradingDayStart(dFrom) : 0, dTo ? tradingDayStart(addDay(dTo, 1)) : Infinity];
   // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots (the period above), with or without the tests
   const [acTests, setAcTests] = useState(true);
-  const acT = useMemo(() => (loading ? [] : signalsAcctTrades(planSources(data), acTests).filter((x) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000)), [data, loading, acTests, fromMs, toMs]);
+  // 28 Dec setup (point 5): the account's rule (Top 0.66 from H1 ADX 20, Core 05:00-08:59 PKT, Wide outside), or one of its paper lines
+  const [acRule, setAcRule] = useState("");
+  const rule = SG_PAPER.find((x) => x.k === acRule)?.rule ?? SG_RULE;
+  const acT = useMemo(() => (loading ? [] : signalsAcctTrades(planSources(data), acTests, rule).filter((x) => x.s0 >= fromMs / 60000 && x.s0 < toMs / 60000)), [data, loading, acTests, fromMs, toMs, rule]);
+  // the paper lines beside the account (Fixed and Ladder of each, same period and tests choice)
+  const paperT = useMemo(() => (loading ? [] : SG_PAPER.map((x) => { const T = signalsAcctTrades(planSources(data), acTests, x.rule).filter((t) => t.s0 >= fromMs / 60000 && t.s0 < toMs / 60000);
+    return { ...x, f: acctLine(T, SG_SPEC, "fixed", data.four), l: acctLine(T, SG_SPEC, "ladder", data.four) }; })), [data, loading, acTests, fromMs, toMs]);
   // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every signal and test at its lot on that line of the account
   // card (its trades: the Wide list once a signal, with the tests as the card's tests choice)
   const [lotsM, setLotsM] = useState<LotsMode>("page");
@@ -213,8 +219,10 @@ export default function GoldenSignalsPage() {
     {/* 18 Dec (C1): the account planner for Golden Signals on its own page (Top / Core / Wide, whole record since 26 Oct) */}
     <PlanBox data={data} loading={loading} only="signals" />
     <AcctLinesCard spec={SG_SPEC} trades={acT} four={data.four} period={PERIODS.find(([m]) => m === mode)?.[1] ?? ""} loading={loading}
-      planTxt={`Plan = a quarter of the page lots: the Wide list once a signal at its tier lot (Top ${SG_LOTS.top}, Core ${SG_LOTS.core}, Wide ${SG_LOTS.wide})${acTests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
-      extra={<>Tests: <button type="button" className={`gm-link${acTests ? " positive" : ""}`} aria-pressed={acTests} onClick={() => setAcTests(!acTests)}>{acTests ? "with the three tests" : "without the tests"}</button></>} />
+      planTxt={`Plan = the Wide list once a signal at its account lot (${acRule ? SG_PAPER.find((x) => x.k === acRule)?.label + ", on paper" : `28 Dec: Top ${SG_RULE.top} when the H1 ADX is ${SG_RULE.adx} or more at the entry, under it not taken; Core ${SG_LOTS.core} only 05:00-08:59 PKT; Wide ${SG_LOTS.wide} only outside it`}; the lists below keep every signal)${acTests ? `, and the tests: Reclaim M5-M6 ${SG_LOTS.rm56}, Reclaim New York and Break M5 ${SG_LOTS.test} (a trade once)` : ", without the tests"}.`}
+      extra={<>Tests: <button type="button" className={`gm-link${acTests ? " positive" : ""}`} aria-pressed={acTests} onClick={() => setAcTests(!acTests)}>{acTests ? "with the three tests" : "without the tests"}</button>
+        {" · "}Rule: {[{ k: "", label: "the account (28 Dec)" }, ...SG_PAPER].map((x) => <button key={x.k} type="button" className={`gm-link${acRule === x.k ? " positive" : ""}`} aria-pressed={acRule === x.k} onClick={() => setAcRule(x.k)}>{acRule === x.k ? "✓ " : ""}{x.k ? `paper: ${x.label}` : x.label}</button>).reduce<ReactNode[]>((a, b, i) => (i ? [...a, " · ", b] : [b]), [])}
+        {paperT.length > 0 && <small className="entry-sub">On paper beside the account: {paperT.map((x) => `${x.label}: Fixed ${usd(x.f.profit)} (${x.f.n}), Ladder ${usd(x.l.profit)} (${x.l.n})`).join(" · ")}</small>}</>} />
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>

@@ -2,7 +2,7 @@
 // connector's golden_harvest tool (the same code, the same numbers). Harvest = every Golden Grid trade at its base lot, a signal
 // once at its signal lot (Top / Core / Wide), the test trades; Golden Map exit, after the $17 cost. Its own switches act on its
 // Golden Grid trades only; the signal and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account.
-import { computeGolden, COST, hourF, nyWeekOf, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
+import { computeGolden, COST, hourF, nyWeekOf, PKT, type DayMode, type GoldenData, type Row } from "../golden-demos/engine";
 import { HV_LOTS, hvSigLot, hvTestLot, planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { acctLine, HV_SPEC, type AcctMode } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
@@ -16,9 +16,12 @@ export const HV_SW = {
   v1: true, sw: true, s1: true, nyr: true,
   dtp: true, s3: true, s6a: true, s6c: true, t4r: true, c1: false, bba: true, q1: false,
   s5a: true, s5b: true, s4: true, v1s: false, n1: false, gbl: false,
-  s2: true, s6b: false, zl: true, b24: false,
+  // 28 Dec setup (team, point 4a): Reclaim lot by zone size off (on paper)
+  s2: true, s6b: false, zl: false, b24: false,
   a1s: true,
   qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, bt: true, rt: true, wsw: true, na11: false,
+  // 28 Dec setup (4b): the Bounce target at tide 4 stays on, its $7 lock off (the form with the lock on paper)
+  btL: false,
   // 22 Dec (decided) New York lock: on, as on the Golden Grid (its day line = the Golden Grid figure of the same trades)
   nyl: true,
   // 23 Dec paper lines T2 / RM / TG: on paper only (worked out on Harvest's own trades, no trade changes)
@@ -31,21 +34,27 @@ export const HV_SW = {
   hl: true,
   // 24 Dec (team, Golden Breakout B2): the Golden Breakouts at $300 at the first stop (step 1), inside Harvest's card and lines
   hbo: true,
+  // 28 Dec setup (team, point 4): c) Two breakouts open and Afternoon lots on its Golden Grid trades only (not signals, tests or
+  // breakouts); d) htop = Top 0.33 when the row's H1 ADX is 20 or more at the entry, under 20 not taken; e) hcw = Core only when
+  // entered 05:00-08:59 PKT, Wide only outside it; f) a signal left out by d / e is not taken at all (also not as a Golden Grid
+  // trade), a Top left out still steers the lots (item 4). Paper (point 7): hrm45 = the Reclaim M5-M6 line at 0.45, hbo5 = the
+  // breakouts at $500 (off on the board)
+  bo2: true, af: true, htop: true, hcw: true, hrm45: false, hbo5: false,
 };
 // 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
-export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false, hl: false };
+export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false, hl: false, bo2: false, af: false, htop: false, hcw: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean>;
 export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["Gate", "the entry filter", [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["s1", "1 · No Reclaim H1-H4"], ["nyr", "NY first hour release"]]],
   ["a) Dot switches", "the market condition", [["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
   ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "Old N1 lock (10k)"], ["gbl", "Give-back lock"]]],
-  ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"], ["hl", "Hour lots (24 Dec)"]]],
+  ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"], ["hl", "Hour lots (24 Dec)"], ["bo2", "Two breakouts open (28 Dec)"], ["af", "Afternoon lots (28 Dec)"]]],
   ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 on paper, New York lock on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"], ["nyl", "New York lock"]]],
   ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
-  ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["rt", "Reclaim target at tide 4"]]],
-  ["Harvest lot plan (24 Dec)", "Golden Harvest's own lots", [["hp1", "1 · Top signals at 0.25"], ["hp2", "2 · Reclaim M5-M6 line at 0.3"], ["hp3", "3 · Reclaim New York: no extra lot"], ["hp4", "4 · A signal steers the lots for 120 minutes"]]],
-  ["Golden Breakout (24 Dec)", "the breakouts of the Golden Breakout product", [["hbo", "Golden Breakouts at $300 at the first stop"]]],
+  ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["btL", "Bounce target: the $7 lock"], ["rt", "Reclaim target at tide 4"]]],
+  ["Harvest lot plan (24 Dec)", "Golden Harvest's own lots", [["hp1", "1 · Top signals at 0.25"], ["hp2", "2 · Reclaim M5-M6 line at 0.3"], ["hp3", "3 · Reclaim New York: no extra lot"], ["hp4", "4 · A signal steers the lots for 120 minutes"], ["htop", "Top 0.33 from H1 ADX 20 (28 Dec)"], ["hcw", "Core 05:00-08:59 PKT, Wide outside (28 Dec)"], ["hrm45", "Reclaim M5-M6 line at 0.45 (paper)"]]],
+  ["Golden Breakout (24 Dec)", "the breakouts of the Golden Breakout product", [["hbo", "Golden Breakouts at $300 at the first stop"], ["hbo5", "Golden Breakouts at $500 (paper)"]]],
 ];
 export const HV_ACCT = 50000, HV_X = 1.25, HV_FLOOR = 45000, HV_FROM = "2026-10-26";   // 17 Dec part 2
 export const HV_PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal", "Test", "Golden Breakout"] as const;
@@ -72,9 +81,9 @@ export const hvMul = (sw: HvSw) => (r: Row) => (r.play === 3 ? (sw.zl && r.zl ? 
 //   Item 5: the factors multiplied, rounded down once to 0.01 (sizeTrades), at least 0.01; the 3% cap on the starting balance.
 // paper (item 7): "b0" Bounces at tide 0 at half lot; "t01" trades at tide 0 / 1 with no trade of the same side in the 60
 // minutes before at half lot (the Rebound two-close stop is a run of the engine with rtc on, hvPaperRun)
-export const HV_NEW = { top: 0.25, rm: 0.3, steerMin: 120, same: 1.5, against: 0.5 };
+export const HV_NEW = { top: 0.25, rm: 0.3, steerMin: 120, same: 1.5, against: 0.5, top33: 0.33, topAdx: 20, rm45: 0.45, early: [5, 9] as const };
 export type HvKind = "Grid" | "Top" | "Core" | "Wide" | "Test" | "Reclaim line";
-export type HvPick = { r: Row; lot: number; v1: number | null; kind: HvKind; steer: number };
+export type HvPick = { r: Row; lot: number; v1: number | null; kind: HvKind; steer: number; af?: number };
 export type HvOld = { oldSig?: boolean; oldTest?: boolean; paper?: "b0" | "t01" };
 const keyOf = (r: Row) => r.tk ?? r.key;
 const zlOf = (r: Row) => (r.play === 3 ? r.zl?.lot ?? r.rl?.k?.lot ?? 1 : 1);
@@ -82,18 +91,25 @@ const minOf = (r: Row) => Math.floor(Date.parse(r.rl?.t0 ?? "") / 60000);
 export function hvPicks(g: HvG, src: HvSrc, sw: HvSw, old: HvOld = {}) {
   const mul = hvMul(sw), m = new Map<string, HvPick>(), v1Of = (r: Row) => (r.map == null ? null : r.map - COST), raw = sw.hp4;
   for (const r of g.recRows()) if (r.rl?.inR) m.set(keyOf(r), { r, lot: HV_LOTS.gate * mul(r), v1: v1Of(r), kind: "Grid", steer: 1 });
+  // 28 Dec setup (4d-4f): the signals left out (not taken at all, also not as the Golden Grid trade of the same key)
+  const left = new Set<string>(), pktH = (r: Row) => new Date(Date.parse(r.rl?.t0 ?? "") + PKT).getUTCHours();
+  const early = (r: Row) => { const h = pktH(r); return h >= HV_NEW.early[0] && h < HV_NEW.early[1]; };
   for (const s of src.wide) {
-    const lot = old.oldSig ? (s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide) : s.tier === "Top" && sw.hp1 ? HV_NEW.top : hvSigLot(s.r, s.tier, raw);
+    if (!old.oldSig && ((sw.htop && s.tier === "Top" && !((s.r.h1s?.adx ?? -1) >= HV_NEW.topAdx)) || (sw.hcw && s.tier === "Core" && !early(s.r)) || (sw.hcw && s.tier === "Wide" && early(s.r)))) {
+      left.add(keyOf(s.r)); m.delete(keyOf(s.r)); continue; }
+    const lot = old.oldSig ? (s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide) : s.tier === "Top" && sw.htop ? HV_NEW.top33 : s.tier === "Top" && sw.hp1 ? HV_NEW.top : hvSigLot(s.r, s.tier, raw);
     m.set(keyOf(s.r), { r: s.r, lot, v1: s.v1, kind: s.tier, steer: 1 });
   }
   for (const s of src.tests) {
+    if (left.has(keyOf(s.r))) continue;
     if ((sw.hp2 && s.test === "Reclaim M5-M6") || (sw.hp3 && s.test === "Reclaim New York")) continue;
     m.set(keyOf(s.r), { r: s.r, lot: old.oldTest ? HV_LOTS.test * zlOf(s.r) : hvTestLot(s.test, zlOf(s.r)), v1: s.v1, kind: "Test", steer: 1 });
   }
   const view = sw.hp2 || sw.hp4 ? src.view() : null;
   if (sw.hp2 && view) for (const { t, r: r0 } of view.rec) {
+    if (left.has(t.key)) continue;
     const h = m.get(t.key), r = h?.kind === "Grid" ? h.r : r0;
-    m.set(t.key, { r, lot: Math.max(HV_NEW.rm, HV_LOTS.gate * mul(r)), v1: v1Of(r), kind: "Reclaim line", steer: 1 });
+    m.set(t.key, { r, lot: Math.max(sw.hrm45 ? HV_NEW.rm45 : HV_NEW.rm, HV_LOTS.gate * mul(r)), v1: v1Of(r), kind: "Reclaim line", steer: 1 });
   }
   if (sw.hp4 && view) {
     const sig = [...view.top.map(({ s }) => ({ m: s.min, d: s.side === "sell" ? -1 : 1 })), ...view.rec.map(({ t }) => ({ m: t.min, d: t.side === "sell" ? -1 : 1 }))].sort((a, b) => a.m - b.m);
@@ -107,6 +123,9 @@ export function hvPicks(g: HvG, src: HvSrc, sw: HvSw, old: HvOld = {}) {
   }
   // 24 Dec (team, Part 3 A): the hour factor on every trade but Top (Golden Break x1), before the one rounding down
   if (sw.hl) for (const p of m.values()) if (p.kind !== "Top") p.lot *= hourF(p.r);
+  // 28 Dec setup (4c): Two breakouts open and the Afternoon lots on the Golden Grid trades only, before the one rounding down
+  // (af = the Afternoon factor, which the 7% side limit does not read)
+  if (sw.bo2 || sw.af) for (const p of m.values()) if (p.kind === "Grid") { if (sw.bo2) p.lot *= g.boRaw(p.r); if (sw.af) { p.af = g.afRaw(p.r); p.lot *= p.af; } }
   if (old.paper) {
     const all = [...m.values()].sort((a, b) => minOf(a.r) - minOf(b.r));
     for (const p of all) {
@@ -124,9 +143,9 @@ export function hvPicks(g: HvG, src: HvSrc, sw: HvSw, old: HvOld = {}) {
 // the whole record since 26 Oct (closed trades)
 export const hvRecord = (g: HvG, src: HvSrc, sw: HvSw, old: HvOld = {}): PTrade[] => {
   const from = Math.floor(tradingDayStart(HV_FROM) / 60000), out: PTrade[] = [];
-  for (const p of hvPicks(g, src, sw, old).values()) { if (p.v1 == null) continue; const t = ptOf(p.r, p.lot, p.v1); if (t && t.s0 >= from) out.push(t); }
-  // 24 Dec: the closed Golden Breakouts at $300 (plan lot = 300 / (100 x distance), rounded down with the plan)
-  if (sw.hbo) for (const b of src.bo()) if (b.taken && b.x != null) { const t = boPT(b, HV_BO_RISK); if (t && t.s0 >= from) out.push(t); }
+  for (const p of hvPicks(g, src, sw, old).values()) { if (p.v1 == null) continue; const t = ptOf(p.r, p.lot, p.v1); if (t && t.s0 >= from) { if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; out.push(t); } }
+  // 24 Dec: the closed Golden Breakouts at $300 (plan lot = 300 / (100 x distance), rounded down with the plan); paper hbo5 = $500
+  if (sw.hbo) for (const b of src.bo()) if (b.taken && b.x != null) { const t = boPT(b, sw.hbo5 ? 500 : HV_BO_RISK); if (t && t.s0 >= from) out.push(t); }
   return out;
 };
 // item 4 in numbers: the signals of the view and the trades it made larger / smaller (closed, since 26 Oct)
@@ -164,12 +183,21 @@ export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: {
   { k: "hp4", label: "A signal steers the lots for 120 minutes (24 Dec item 4)", sw: { hp4: false } },
   { k: "hl", label: "Hour lots (24 Dec; without = no hour factor)", sw: { hl: false } },
   { k: "hbo", label: "Golden Breakouts at $300 (24 Dec; without = no breakouts)", sw: { hbo: false } },
+  // 28 Dec setup (point 4, and its paper lines of point 7)
+  { k: "htop", label: "Top 0.33 from H1 ADX 20 (28 Dec; without = Top at 0.25 for every Top signal)", sw: { htop: false } },
+  { k: "hcw", label: "Core 05:00-08:59 PKT, Wide outside it (28 Dec; without = both at every hour)", sw: { hcw: false } },
+  { k: "bo2", label: "Two breakouts open (28 Dec; without = no factor)", sw: { bo2: false } },
+  { k: "af", label: "Afternoon lots (28 Dec; without = the account without the Afternoon lots)", sw: { af: false } },
+  { k: "hrm45", label: "Reclaim M5-M6 line at 0.45 (paper; the board has 0.3)", sw: { hrm45: true } },
+  { k: "hbo5", label: "Golden Breakouts at $500 (paper; the board has $300)", sw: { hbo5: true } },
+  { k: "zl", label: "Reclaim lot by zone size (paper; off on the board from 28 Dec)", sw: { zl: true } },
+  { k: "btL", label: "Bounce target with the $7 lock (paper; off on the board from 28 Dec)", sw: { btL: true } },
 ];
 export function hvWithout(data: GoldenData, src: HvSrc, sw: HvSw, c: (typeof HV_CHANGES)[number], loading = false, g0?: HvG) {
   const sw2 = { ...sw, ...(c.sw ?? {}) }, same = Object.keys(c.sw ?? {}).every((k) => sw[k as HvKey] === sw2[k as HvKey]);
   if (c.sw && same) return null;   // that change is already off on the board
   // a change of the lot plan only (24 Dec items 1-4, items 15-16) needs no new engine run: the same rows (g0, whole record)
-  const lotOnly = Object.keys(c.sw ?? {}).every((k) => k.startsWith("hp") || k === "hl" || k === "hbo");
+  const lotOnly = Object.keys(c.sw ?? {}).every((k) => k.startsWith("hp") || ["hl", "hbo", "hbo5", "htop", "hcw", "bo2", "af", "hrm45", "zl"].includes(k));
   const g = lotOnly && g0 ? g0 : hvGolden(data, sw2, "all", HV_FROM, "", loading);
   return hvRecord(g, src, sw2, c.old ?? {});
 }

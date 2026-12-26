@@ -51,7 +51,7 @@ import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
 import { acctLinesJson, gridAcctTrades, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
-import { tradingDayEnd, tradingDayStart } from "../../trading-day";
+import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
@@ -257,6 +257,8 @@ const TOOLS = [
         double_turn_candles: { type: "number", description: "18 Dec: N, the H1 candles of the Double turn pause structure (default 8); the answer also gives the pause on paper with 10 and 12" },
         switch_hour_lots: { type: "string", description: "24 Dec 'Hour lots' (lot switch, on by default; Golden Grid and Golden Harvest): entry minute 01:00-10:59 New York = lot x1.25, any other minute x0.75, Golden Break unchanged; on top of every other lot rule (the final lot x the factor, rounded to the nearest 0.01, at least 0.01): on or off" },
         switch_side_stop: { type: "string", description: "24 Dec 'Side stop' (event switch, on by default; Golden Grid only): per trading day and side, the closed Golden Map results (after cost, lot used, with Hour lots when on) of the taken trades of that side entered that day, each from its final exit minute; at -$3,000 or below (base lot 0.1) a new trade of that side is not taken, and no more on that side that day; checked last, skip reason 'Side stop': on or off" },
+        switch_two_breakouts: { type: "string", description: "28 Dec setup 2A 'Two breakouts open' (lot switch, on by default; Golden Grid and the Golden Grid trades of Golden Harvest): the lot x1.25 when at its entry minute two or more taken Golden Breakouts on the same side are open (entered in an earlier minute, exit later); every lot factor multiplied first, then rounded to the nearest 0.01. on / off" },
+        switch_afternoon_lots: { type: "string", description: "28 Dec setup 2B 'Afternoon lots' (lot switch, on by default; Golden Grid and the Golden Grid trades of Golden Harvest): from 13:00 PKT to the end of the trading day the lot x1.5 when the day's five readings at 13:00 PKT (price vs 05:00 PKT, vs H1 EMA 200, vs daily EMA 20, vs the 1,440-minute middle, the taken trades 05:00-12:59 PKT) all point to the trade's side, else x0.75; the 7% side limit reads the lot without it. on / off" },
         switch_give_back: { type: "string", description: "18 Dec 'Give-back lock': the trading day's closed Golden Map result (lot used, after cost, closed by the entry minute) $30,000 or more below its high (from 0) = no new entry until the next trading day: on or off (default)" },
         switch_day_after_fed: { type: "string", description: "17 Dec switch 5b 'Day after Fed' (the day after an FOMC decision: no new entry, all four plays, from 17:00 New York on the Fed day to 08:00 New York; skip reason Day after Fed): on (default) or off" },
         zone_lot: { type: "string", description: "DEMO V1 addendum (16 Dec) 'Reclaim lot by zone size' (5.42 / stop distance, max 3, demo accounts 4-7): on (default) or off (Reclaims at the lot used, as in DEMO V1)" },
@@ -453,7 +455,7 @@ function goldenFilter(a: Record<string, unknown>) {
     s6c: oo(a.switch_tide0_against, dd("s6c")), t4r: oo(a.switch_tide4_release, dd("t4r")), v1s: oo(a.switch_v1_shanghai, dd("v1s")),
     n1: oo(a.switch_n1_ny_lock, dd("n1")), q1: oo(a.switch_q1_quiet_strike, dd("q1")),
     dtp: oo(a.switch_double_turn, dd("dtp")), dtN: Number.isFinite(Number(a.double_turn_candles)) && Number(a.double_turn_candles) >= 2 ? Math.min(48, Math.round(Number(a.double_turn_candles))) : GRID_SW.dtN,
-    gbl: oo(a.switch_give_back, dd("gbl")), hl: oo(a.switch_hour_lots, dd("hl")), ss: oo(a.switch_side_stop, dd("ss")),
+    gbl: oo(a.switch_give_back, dd("gbl")), hl: oo(a.switch_hour_lots, dd("hl")), ss: oo(a.switch_side_stop, dd("ss")), bo2: oo(a.switch_two_breakouts, dd("bo2")), af: oo(a.switch_afternoon_lots, dd("af")),
     dtm: (pick(a.double_turn_length, ["until_clear", "4_hours"] as const, (GRID_SW.dtm as string) === "4h" ? "4_hours" : "until_clear") === "4_hours" ? "4h" : "clear") as "4h" | "clear",
     bba: oo(a.switch_bull_bear_asia, dd("bba")), nyr: oo(a.switch_ny_first_hour_release, dd("nyr")), a1s: oo(a.switch_rebound_3zone, dd("a1s")), b24: oo(a.switch_bounce_24h, dd("b24")),
     d2: oo(a.switch_d2_rebuilt, dd("d2")),
@@ -482,7 +484,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const g0 = computeGolden(data, f);
   // 24 Dec (compounding option): lots = fixed / ladder / weekly - every figure at that line of the account card (the card itself
   // keeps the page lots)
-  const lm = demo ? null : lotsArg(a.lots), plan = lm ? lotPlan(gridPlanTrades(g0.shown, g0.lotOf), GRID_SPEC, lm, data.four, `${lm}|mcp|${Date.now()}`) : null;
+  const lm = demo ? null : lotsArg(a.lots), plan = lm ? lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc), GRID_SPEC, lm, data.four, `${lm}|mcp|${Date.now()}`) : null;
   const g = plan ? computeGolden(data, { ...f, lp: plan }) : g0;
   // 18 Dec (open trades window): today's 1-minute candles, for the open P/L at the last close
   const live = await liveToday(pub);
@@ -600,7 +602,12 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
     // 24 Dec (account option note): the $100,000 account card, Fixed / Ladder / Weekly from the period start (in place of the
     // weekly compounding view)
-    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g0.shown, g0.lotOf), GRID_SPEC, data.four),
+    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g0.shown, g0.lotOf, g0.lotLc), GRID_SPEC, data.four),
+    // 28 Dec setup (2B d): the five Afternoon readings of the last 10 trading days (13:00 PKT), newest first
+    afternoon_readings: demo ? null : (() => { const days = [...new Set(g.all.filter((r) => r.rl?.inR).map((r) => tradingDayOf(Date.parse(r.rl!.t0))))].sort().reverse().slice(0, 10);
+      const nm = ["vs_0500_pkt", "vs_h1_ema200", "vs_daily_ema20", "vs_1440_minute_middle", "taken_trades_0500_1259_pkt"], w = (v: number) => (v > 0 ? "buy" : v < 0 ? "sell" : "nothing");
+      return { switch_on: g.afOn, rule: "from 13:00 PKT to the day's end x1.5 when all five point to the trade's side, else x0.75", days: days.map((d) => { const x = g.afDayOf(d);
+        return { day: d, read_at_utc: x.at, price: x.px, ...Object.fromEntries(nm.map((k, i) => [k, w(x.r[i])])), levels: { close_0500_pkt: x.vals[0], h1_ema200: x.vals[1], daily_ema20: x.vals[2], middle_1440: x.vals[3] }, buys: x.buys, sells: x.sells, all_five: x.dir === 0 ? "no" : w(x.dir) }; }) }; })(),
     drawdown: demo ? null : (() => { const dd = (s: typeof g.stDD) => ({ trades: s.n, profit_lot_used: r2(s.profit), profit_0_1_lot: r2(s.profit1), worst_drawdown_lot_used: { usd: r2(s.dd.usd), peak_utc: s.dd.peak || null, bottom_utc: s.dd.bottom || null }, worst_drawdown_0_1_lot: { usd: r2(s.dd1.usd), peak_utc: s.dd1.peak || null, bottom_utc: s.dd1.bottom || null }, worst_day: s.worstDay ? { day: s.worstDay.day, usd: r2(s.worstDay.usd) } : null, losing_days: s.losingDays, trading_days: s.days, profit_over_drawdown: s.ratio == null ? null : Math.round(s.ratio * 10) / 10, profit_over_drawdown_0_1_lot: s.ratio1 == null ? null : Math.round(s.ratio1 * 10) / 10 });
       return { basis: "Golden Map after the $17 cost; trades added in the order they closed on the Golden Map (golden_map_exit_utc; else exit_utc; no exit time = its day's 16:45 New York); worst day = trading day by entry (to 17:00 New York)", total: dd(g.stDD), equity: (() => { const e = gridEquity(g.shown, g.lotOf, data.four), x = (d: typeof e.peak) => d.usd < 0 ? { usd: r2(d.usd), from_utc: d.from, low_utc: d.t } : null;
         return e.priced ? { note: "18 Dec (D4): the same trades at the lot used after cost, open trades marked at every 1-minute close and at the worst price inside the minute (low for a buy, high for a sell); the part out at the first target (Golden Map Run / Split 50 %, Guard 30 %) closed at that minute; cost charged at entry. closed = the closed balance's fall from its high; below_best_balance = equity under the highest closed balance so far; equity_peak_to_low = equity's fall from its own high", closed: x(e.closed), below_best_balance: x(e.below), below_best_balance_inside_minute: x(e.belowIn), equity_peak_to_low: x(e.peak), equity_peak_to_low_inside_minute: x(e.peakIn), most_lots_open_at_once: Math.round(e.mostLots * 100) / 100, most_lots_utc: e.mostLotsT || null } : { note: "no 1-minute candles read" }; })(),
@@ -996,7 +1003,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,
       by_week: hv ? [...hv.weeks.map((w) => ({ week_of: w.k, trades: w.n, lots: m2(w.lots), profit_after_cost: m2(w.usd), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })),
         { week_of: "TOTAL", trades: hv.st.n, lots: m2(hv.st.lots), profit_after_cost: m2(hv.st.profit), worst_day: hv.st.worstDay ? { day: hv.st.worstDay.day, usd: m2(hv.st.worstDay.usd) } : null }] : [],
-      account_50000: hv ? { note: "17 Dec part 2: $50,000 at 1.25 x the lot plan from the period start, no compounding; 1.25 x each trade's plan lot rounded down to 0.01 (e.g. Golden Grid 0.06, aligned 0.08; Top 0.31 with the 24 Dec item 1, else 0.62; Core 05:00-08:59 PKT 0.25), tests 0.12; account stop on equity: close all, cancel pending orders, stop the bot, alert (the EA part is not built yet; these are the figures on the record)",
+      account_50000: hv ? { note: "17 Dec part 2: $50,000 at 1.25 x the lot plan from the period start, no compounding; 1.25 x each trade's plan lot rounded down to 0.01 (e.g. Golden Grid 0.06, aligned 0.08; Top 0.31 with the 24 Dec item 1, else 0.62; Core 05:00-08:59 PKT 0.25), tests 0.12; account stop on equity: close all, cancel pending orders, stop the bot, alert (the demo account EA does it itself from 28 Dec, also the day-end close at 16:45 New York, on an early-close day 15 minutes before the end of trading; these are the figures on the record)",
         account: HV_ACCT, multiplier: HV_X, ...sum(hv.acc), stop: { highest_closed_balance: m2(hv.stop.hi), closed_balance_now: m2(hv.stop.now), floor: hv.stop.floor, floor_away: m2(hv.stop.floorAway), ten_pct_level: m2(hv.stop.ten), ten_pct_away: m2(hv.stop.tenAway),
           lowest_equity: m2(hv.stop.lowest), lowest_equity_utc: hv.stop.lowestT || null, closest_to_ten_pct_stop: { usd_above: m2(hv.stop.near10.usd), utc: hv.stop.near10.t || null, highest_closed_then: m2(hv.stop.near10.hi) }, touched: hv.stop.touched } } : null,
       // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start

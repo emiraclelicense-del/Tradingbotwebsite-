@@ -4,7 +4,7 @@
 import { BLANK, ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
-import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_SPEC, gridPlanTrades, lotPlan, openPT, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
+import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
 import { HV_ACCT, HV_BO_RISK, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
@@ -57,7 +57,7 @@ function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
 export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean): Partial<Record<Product, Prod>> {
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
   const out: Partial<Record<Product, Prod>> = {};
-  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf).filter(inP), ACC_SPEC.grid, mode, data.four, id());
+  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc).filter(inP), ACC_SPEC.grid, mode, data.four, id());
     out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp), loading), plan: lp }; }
   // 24 Dec (demo accounts): the open trades too (acctOpen, at their plan lot, open to the minute now), as Golden Grid's
   if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), ACC_SPEC.signals, mode, data.four, id()));
@@ -82,9 +82,10 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
     // Golden Signals: every signal of the Wide list (Top and Core are inside it) at its tier lot
     const rows: Row[] = [];
     for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
-    // the signals still open at their account plan lot (Top / Core / Wide of SG_LOTS, as signalsAcctTrades)
-    const TL = { Top: SG_LOTS.top, Core: SG_LOTS.core, Wide: SG_LOTS.wide }, acctOpen: PTrade[] = [], seen = new Set<string>();
-    for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (seen.has(k) || !r.rl || r.rl.pl != null) continue; seen.add(k); const t = openPT(r, TL[s.tier]); if (t) acctOpen.push(t); }
+    // the signals still open at their account plan lot (28 Dec rule of the account, as signalsAcctTrades; a signal the account
+    // does not take is not open on it)
+    const acctOpen: PTrade[] = [], seen = new Set<string>();
+    for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (seen.has(k) || !r.rl || r.rl.pl != null) continue; seen.add(k); const l = sgLot(s.tier, r); if (l == null) continue; const t = openPT(r, l); if (t) acctOpen.push(t); }
     return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", rowOf: new Map(rows.map((r) => [keyOf(r), r])), acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false), acctOpen };
   }
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x

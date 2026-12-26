@@ -20,7 +20,9 @@ export const PLAN = {
 // rs = the distance from entry to the stop the Open now card's Risk at stops uses (stop-of.ts; null = no stop), t1m = the minute
 // the first target was reached (the account cards' 7% limit counts an open trade until then)
 export type PTrade = { key: string; play: number; s0: number; x: number; e: number; dir: number; lot: number; v1: number; stopD: number | null; day: string; p?: { m: number; f: number; px: number };
-  rs?: number | null; t1m?: number };
+  rs?: number | null; t1m?: number;
+  // 28 Dec setup: the plan lot the 7% side limit reads when it differs from lot (Golden Grid: without the Afternoon lots)
+  lc?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -39,7 +41,7 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - CO
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
 // starting lot); harvest: rounded down to 0.01 and cut to the 3 % risk of the balance; a trade at 0 lots is not placed
 export type Comp = "none" | "daily" | "weekly";
-export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean };
+export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number };
 export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp = "none", harvest = false, capX = PLAN.capX) {
   const ts = [...T].sort((a, b) => a.s0 - b.s0), out: STrade[] = [];
   const keyOf = (t: PTrade) => (comp === "weekly" ? tradingWeekOf(t.day) : t.day);

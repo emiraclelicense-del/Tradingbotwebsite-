@@ -157,7 +157,7 @@ export default function GoldenHarvestPage() {
           <div><dt>Closed balance now</dt><dd>{usd0(stop!.now)}</dd></div>
           <div><dt>Lowest equity</dt><dd className={stop!.lowest <= stop!.floor ? "negative" : ""}>{usd0(stop!.lowest)} · {when(stop!.lowestT)}</dd></div>
           <div><dt>Closest to the 10% stop</dt><dd className={stop!.near10.usd <= 0 ? "negative" : ""}>{stop!.near10.usd <= 0 ? "TOUCHED" : `${usd0(stop!.near10.usd)} above`} · {when(stop!.near10.t)}</dd></div>
-        </dl><small className="gm-sub">At a stop: close all positions, cancel all pending orders, stop the bot (on again only by hand) and send an alert. {stop!.touched ? "Touched in this period." : "Not touched in this period."} The live account values come when the Harvest EA sends its equity.</small></article>
+        </dl><small className="gm-sub">At a stop: close all positions, cancel all pending orders, stop the bot (on again only by hand) and send an alert. {stop!.touched ? "Touched in this period." : "Not touched in this period."} The demo account bot does this itself from 28 Dec, also the day-end close (16:45 New York; on an early-close day 15 minutes before the end of trading). The live account values come when the account bot sends its equity.</small></article>
         <article><h3>Result at 1.25 x</h3><dl>
           <div><dt>Profit after cost</dt><dd className={cls(acc.profit)}>{usd0(acc.profit)} ({pct(acc.profit, ACCT)})</dd></div>
           {(["peak", "below", "closed"] as Basis[]).map((b) => <div key={b}><dt>{BASIS_LABEL[b]}</dt><dd className={acc.eq[b].usd < 0 ? "negative" : ""}>{acc.eq[b].usd < 0 ? `${usd0(acc.eq[b].usd)} (${pct(acc.eq[b].usd, ACCT)})` : "none"}</dd></div>)}

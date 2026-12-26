@@ -50,16 +50,20 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
     l = Math.max(0.01, lotDown(l));
+    // 28 Dec setup: the side limit reads the lot without the Afternoon lots (lc), at the same step
+    let lC = l;
+    if (t.lc != null && t.lc !== plan) { let c = mode === "ladder" ? t.lc * f : t.lc * spec.x * f; if (mode === "weekly" && c > WEEKLY_MAX * t.lc) c = WEEKLY_MAX * t.lc;
+      if (spec.cap3 && t.stopD != null && t.stopD > 0) c = Math.min(c, 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100)); lC = Math.max(0.01, lotDown(c)); }
     if (limit != null) {
       if (t.rs == null) { noStop.push(t); continue; }
       const m = t.s0, line = limit * dayBal;
-      let sum = l * (t.rs * 100 + COST);
+      let sum = lC * (t.rs * 100 + COST);
       open = open.filter((o) => o.x > m);
-      for (const o of open) if (o.dir === t.dir && o.s0 <= m && o.x > m && !(o.t1m != null && o.t1m <= m) && o.rs != null) sum += o.lotS * (o.rs * 100 + COST);
+      for (const o of open) if (o.dir === t.dir && o.s0 <= m && o.x > m && !(o.t1m != null && o.t1m <= m) && o.rs != null) sum += (o.lotC ?? o.lotS) * (o.rs * 100 + COST);
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
-    const st: STrade = { ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct };
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}) };
     T.push(st); if (st.x > st.s0) open.push(st);
   }
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
@@ -105,9 +109,9 @@ export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 600
   return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined } : null;
 }
 // the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
-export function gridPlanTrades(rows: Row[], lot: (r: Row) => number) {
-  const T = gridAcctTrades(rows, lot);
-  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) T.push(t); }
+export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {
+  const T = gridAcctTrades(rows, lot, lc);
+  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } T.push(t); } }
   return T;
 }
 // the connector's lots choice (24 Dec): page (null) / fixed / ladder / weekly
@@ -137,17 +141,35 @@ export const SG_SPEC: AcctSpec = { name: "Golden Signals", acct: 50000, x: 1, fl
 export const SG_LOTS = { top: 0.5, core: 0.25, wide: 0.12, rm56: 0.25, test: 0.12 };
 
 // Golden Grid: every trade taken with the rules that has a Golden Map result, at its lot (base lot 0.1)
-export function gridAcctTrades(rows: Row[], lot: (r: Row) => number) {
+// lc (28 Dec setup): the lot the 7% side limit reads (Golden Grid: without the Afternoon lots)
+export function gridAcctTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {
   const T: PTrade[] = [];
-  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) T.push(t); }
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } T.push(t); } }
   return T;
 }
 // Golden Signals: the Wide list (Top / Core / Wide, each signal once at its tier lot) and, with tests, the three test lists
 // (Reclaim M5-M6, Reclaim New York, Break M5); a trade once (a test that is also a signal at its test lot)
 type Src = { list: (n: "Top" | "Core" | "Wide") => { s: { tier: "Top" | "Core" | "Wide"; mapNet: number | null }; r: Row }[]; tests: { r: Row; v1: number | null; test: string }[] };
-export function signalsAcctTrades(src: Src, withTests: boolean) {
-  const m = new Map<string, PTrade>(), TL = { Top: SG_LOTS.top, Core: SG_LOTS.core, Wide: SG_LOTS.wide };
-  for (const { s, r } of src.list("Wide")) { const t = ptOf(r, TL[s.tier], s.mapNet); if (t) m.set(t.key, t); }
+// 28 Dec setup (team, point 5, the account only; the page lists and what is sent to the community do not change): Top at 0.66
+// when the row's H1 ADX (h1_adx_dot) is 20 or more at the entry, under 20 not taken; Core only when entered 05:00-08:59 PKT, Wide
+// only outside it; lots otherwise as before. Paper (point 7): Top 0.5 for every Top signal, and Top 0.5 from ADX 20
+export type SgRule = { top: number; adx: number | null; cw: boolean };
+export const SG_RULE: SgRule = { top: 0.66, adx: 20, cw: true };
+export const SG_PAPER: { k: string; label: string; rule: SgRule }[] = [
+  { k: "top05", label: "Top 0.5 for every Top signal", rule: { top: 0.5, adx: null, cw: true } },
+  { k: "top05adx", label: "Top 0.5 from H1 ADX 20", rule: { top: 0.5, adx: 20, cw: true } },
+  { k: "before", label: "As before 28 Dec (Top 0.5 for every Top signal, Core and Wide at every hour)", rule: { top: 0.5, adx: null, cw: false } }];
+const pktHour = (r: Row) => new Date(Date.parse(r.rl?.t0 ?? "") + 5 * 3600000).getUTCHours();
+// the account's lot of a signal under a rule, or null when the account does not take it
+export function sgLot(tier: "Top" | "Core" | "Wide", r: Row, rule: SgRule = SG_RULE): number | null {
+  const early = pktHour(r) >= 5 && pktHour(r) < 9;
+  if (tier === "Top") return rule.adx != null && !((r.h1s?.adx ?? -1) >= rule.adx) ? null : rule.top;
+  if (rule.cw && (tier === "Core" ? !early : early)) return null;
+  return tier === "Core" ? SG_LOTS.core : SG_LOTS.wide;
+}
+export function signalsAcctTrades(src: Src, withTests: boolean, rule: SgRule = SG_RULE) {
+  const m = new Map<string, PTrade>();
+  for (const { s, r } of src.list("Wide")) { const l = sgLot(s.tier, r, rule); if (l == null) continue; const t = ptOf(r, l, s.mapNet); if (t) m.set(t.key, t); }
   if (withTests) for (const s of src.tests) { const t = ptOf(s.r, s.test === "Reclaim M5-M6" ? SG_LOTS.rm56 : SG_LOTS.test, s.v1); if (t) m.set(t.key, t); }
   return [...m.values()];
 }

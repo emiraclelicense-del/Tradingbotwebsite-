@@ -24,7 +24,9 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
     ["sch", "Second chance · a losing quiet-market trade entered again (paper)", 52]])],
   ["c) Lot switches", "size only", G("lot", [["s2", "2 · Lot x1.3 aligned", 1], ["s6b", "6b · Tide 4 lot x1.13", 7], ["zl", "Reclaim lot by zone size", null], ["b24", "Bounce with the 24-hour move (on trial)", 18],
     // 24 Dec (team, Part 3 A): Golden Grid and Golden Harvest
-    ["hl", "Hour lots (x1.25 entered 01:00-10:59 New York, else x0.75)", 49]])],
+    ["hl", "Hour lots (x1.25 entered 01:00-10:59 New York, else x0.75)", 49],
+    // 28 Dec setup (2A / 2B): Golden Grid and the Golden Grid trades of Golden Harvest
+    ["bo2", "Two breakouts open (x1.25)", 53], ["af", "Afternoon lots (from 13:00 PKT x1.5 with the five readings, else x0.75)", 54]])],
   ["Data", "rows rebuilt by the website", G("data", [["d2", "D2 · 14 M1 Bounce zones 9-13 Nov (rebuilt)", null]])],
   ["Quiet-day lines", "the Golden Map label", G("exit", [["qa", "Q1a · Reclaim Run to Strike after the trigger", 19], ["qa4", "Q1a at tide 4", 20], ["qb", "Q1b · Break Run to Strike after the trigger", 21],
     ["qc", "Q1c · Reclaim M20 / M30 Run to Strike after the trigger", 22], ["qd", "Q1d · Reclaim Strike to Run at tide 4, 04:00-12:59 UTC", 23], ["qe", "Q1e · Weak H1 ADX, day against: Run to Strike before the trigger", 24]])],
@@ -32,7 +34,9 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
     ["bt", "Bounce target at tide 4", 27], ["rt", "Reclaim target at tide 4", 35], ["btL", "Bounce target · the $7 lock", null], ["rtc", "Rebound two-close stop", 42], ["md", "Move-day targets", 43],
     ["gm", "Good-morning Bounces", 44], ["a1s", "Rebound 3-zone target", 17]])],
   // 24 Dec new Harvest lot plan: Golden Harvest only (its own lots)
-  ["Harvest lot plan", "Golden Harvest only", G("lot", [["hp1", "1 · Top signals at 0.25", null], ["hp2", "2 · Reclaim M5-M6 line at 0.3", null], ["hp3", "3 · Reclaim New York: no extra lot", null], ["hp4", "4 · A signal steers the lots for 120 minutes", null]])],
+  ["Harvest lot plan", "Golden Harvest only", G("lot", [["hp1", "1 · Top signals at 0.25", null], ["hp2", "2 · Reclaim M5-M6 line at 0.3", null], ["hp3", "3 · Reclaim New York: no extra lot", null], ["hp4", "4 · A signal steers the lots for 120 minutes", null],
+    // 28 Dec setup (4d / 4e)
+    ["htop", "Top 0.33 from H1 ADX 20 (under 20 not taken)", null], ["hcw", "Core 05:00-08:59 PKT, Wide outside it", null]])],
   // 23 Dec paper lines (Golden Grid and Golden Harvest, on paper only; pp3 = the three together, a trade once)
   ["Paper lines", "on paper only, no trade changes", G("gate", [["t2", "T2 · Reclaim against the daily trend at tide 2", 45], ["rm", "RM · Rising market", 46], ["tg", "TG · Turn guard", 47], ["pp3", "All three together", 48]])],
 ];
@@ -47,7 +51,8 @@ export const MERGES: Merge[] = [
   { k: "s6a", label: "No Reclaim at tide 0", main: ["s6a"], cond: ["s6c"], li: [6, 8], paper: [["tide 0 without the 2 ATR condition", { s6a: true, s6c: false }]] },
   { k: "qa", label: "Q1a quiet day", main: ["qa"], cond: ["qa4"], li: [19, 20], paper: [["Q1a without tide 4", { qa: true, qa4: false }]] },
   { k: "sc", label: "Second close", main: ["sc"], cond: ["sc15"], li: [25], paper: [["the second close without the $15 line", { sc: true, sc15: false }]] },
-  { k: "bt", label: "Bounce target at tide 4", main: ["bt"], cond: ["btL"], li: [27], paper: [["the Bounce target without the $7 lock", { bt: true, btL: false }]] },
+  // 28 Dec setup (3c / 4b): the $7 lock off on the board; the form with the lock on paper
+  { k: "bt", label: "Bounce target at tide 4", main: ["bt"], cond: [], li: [27], paper: [["the Bounce target with the $7 lock", { bt: true, btL: true }]] },
   { k: "s5a", label: "Fed", main: ["s5a", "s5b"], cond: [], li: [4, 5], paper: [["the Fed day alone", { s5a: true, s5b: false }], ["the day after alone", { s5a: false, s5b: true }]] },
   // 23 Dec paper lines: "all three together" = T2, RM and TG at once (a trade marked by more than one is left out once)
   { k: "pp3", label: "All three together (T2 + RM + TG, a trade once)", main: ["t2", "rm", "tg"], cond: [], li: [48], paper: [] },
@@ -70,9 +75,9 @@ export const LAYOUT: Family[] = [
   { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11", "qt") },
   { fam: "a) Dot switches", what: "the market condition", cards: one("dtp", "s3", "s6a", "t4r", "bba") },
   { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl", "ss", "sch") },
-  { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }, ...one("hl")] },
+  { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }, ...one("hl", "bo2", "af")] },
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
-  { fam: "Harvest lot plan", what: "Golden Harvest only (24 Dec)", cards: one("hp1", "hp2", "hp3", "hp4") },
+  { fam: "Harvest lot plan", what: "Golden Harvest only (24 Dec)", cards: one("hp1", "hp2", "hp3", "hp4", "htop", "hcw") },
   { fam: "Quiet-day lines", what: "the Golden Map label", cards: [{ title: "Quiet-day lines Q1a to Q1d", lines: ["qa", "qb", "qc", "qd"].map(L) }, ...one("qe")] },
   { fam: "Exit", what: "Golden Map, with its exit switch", cards: one("sc", "scF", "bt", "rt", "rtc", "md", "gm", "a1s") },
   { fam: "Off, on paper", what: "off on the board, worked out on paper every day", fold: true, cards: [...one("gbl", "n1", "c1", "q1"),
@@ -92,7 +97,7 @@ export const LOT_KEYS = new Set(CARD_FAMILIES.flatMap(([, , l]) => l.filter((s) 
 export const PP_SW = new Set(["t2", "rm", "tg", "pp3"]);
 export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
 // 24 Dec: the Harvest lot plan switches act on Golden Harvest only
-export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4"]);
+export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4", "htop", "hcw"]);
 // 24 Dec (team, Part 3 B): the side stop acts on Golden Grid only
 export const GRID_ONLY = new Set(["ss", "qt", "sch"]);
 // 24 Dec (team, message 1): Second chance is worked out on paper only (no trade is booked), so it has no on / off what-if

@@ -2,6 +2,8 @@
 // GoldenDemoFeed bundles this file from the running site's folder and runs the products side by side every minute). Reads the
 // Golden data from the site (/api/golden-data), works out the product's open and closed trades at the account card's line from each
 // start day given, and writes <out>/<product>_<from>.txt; /api/demo-feed serves it (format in app/api/demo-feed/route.ts).
+// 28 Dec (faster): the VPS runner (C:\sites\demofeed\run.ps1) checks the TradingView rows every 5 seconds (/api/tv-sync) and, when
+// their mark changes, runs this at once with the data url .../api/golden-data?v=<mark> (a copy read for that mark); else every minute.
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url]
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
@@ -27,4 +29,4 @@ for (const from of froms) {
   writeFileSync(tmp, text); renameSync(tmp, file);
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);
 }
-console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""}, ${Math.round((Date.now() - t0) / 1000)} s`);
+console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""} mark ${res.headers.get("x-mark") || "-"}, ${Math.round((Date.now() - t0) / 1000)} s`);

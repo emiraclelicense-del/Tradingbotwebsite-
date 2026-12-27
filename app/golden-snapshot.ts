@@ -29,7 +29,7 @@ function boKeep(d: GoldenData, gt: [number, number][] | undefined): BoKeep | und
 
 /** gz = gzip of the JSON; br = brotli of the same JSON (about 30 % smaller), made in the background after the copy is read */
 export type Snap = { at: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
-type Store = { last: Snap | null; building: Promise<Snap> | null; brBusy: boolean };
+type Store = { last: Snap | null; building: Promise<Snap> | null; buildingV?: string; brBusy: boolean };
 const store: Store = ((globalThis as { __goldenSnap?: Store }).__goldenSnap ??= { last: null, building: null, brBusy: false });
 
 export const SNAP_FRESH_MS = 60_000;
@@ -74,11 +74,21 @@ async function build(v: string): Promise<Snap> {
 export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: number } = {}): Promise<Snap> {
   const v = o.v ?? "", last = store.last, age = last ? Date.now() - last.at : Infinity;
   const hit = last && !o.fresh && (v ? last.v === v : true) && (o.maxAgeMs == null || age <= o.maxAgeMs) ? last : null;
-  if (hit && !v && age >= SNAP_FRESH_MS && !store.building) {
-    store.building = build("").finally(() => { store.building = null; });
-    store.building.catch(() => undefined);
+  if (hit && !v && age >= SNAP_FRESH_MS && !store.building) startBuild("");
+  if (hit) return hit;
+  // 28 Dec (demo accounts, faster): a copy asked for a mark (v) is never one whose read began before that mark (its new rows could
+  // be missing): a read running for no mark or another mark is waited for, then the rows are read again for this mark
+  while (v && store.building && (store.buildingV ?? "") !== v) {
+    await store.building.catch(() => undefined);
+    if (store.last && store.last.v === v) return store.last;
   }
-  return hit ?? (await (store.building ??= build(v).finally(() => { store.building = null; })));
+  return store.building ?? startBuild(v);
+}
+function startBuild(v: string): Promise<Snap> {
+  const p: Promise<Snap> = build(v).finally(() => { if (store.building === p) { store.building = null; store.buildingV = ""; } });
+  store.building = p; store.buildingV = v;
+  p.catch(() => undefined);
+  return p;
 }
 
 /**

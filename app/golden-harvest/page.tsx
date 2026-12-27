@@ -18,7 +18,7 @@ import SwitchCards from "../switch-cards/cards";
 import { isOn } from "../dashboard/switch-fams";
 import { DayStateBar, PaperLineTables } from "../golden-demos/paper-lines-view";
 import { PP_KEYS, ppFigures } from "../golden-demos/paper-lines";
-import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
+import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -86,6 +86,15 @@ export default function GoldenHarvestPage() {
     setPap({ key: woKey, v: {} });
     (async () => { for (const q of HV_PAPER) { await new Promise((r) => setTimeout(r, 30)); out[q.k] = hvStats(hvPaperRun(data, src, sw, q.k, g), data.four, tier, lots); setPap({ key: woKey, v: { ...out } }); } })();
   };
+  // 28 Dec (team note 1): Move-day targets on Harvest's Golden Grid trades; the other side (without it, or with it when turned
+  // off here) on paper by trading day, one more engine run started after the page's own figures are shown
+  const [mdp, setMdp] = useState<{ key: string; v: ReturnType<typeof hvMdPaper> | null }>({ key: "", v: null });
+  const mdKey = JSON.stringify([data.readAt, sw, g.from, g.to]);
+  useEffect(() => {
+    if (loading || !src) return;
+    const id = setTimeout(() => setMdp({ key: mdKey, v: hvMdPaper(data, src, sw, per, g.from, g.to) }), 400);
+    return () => clearTimeout(id);
+  }, [mdKey, loading, src, data, sw, per, g.from, g.to]);
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
   // the switches turned the other way from the Harvest board (a what-if on this page)
   const chg = useMemo(() => Object.fromEntries(Object.entries(sw as Record<string, boolean>).filter(([k, v]) => v !== isOn(SW, k))), [sw]);
@@ -107,6 +116,17 @@ export default function GoldenHarvestPage() {
       <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
         onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
+
+    <p className="gm-plan-note gm-hv-note">Move-day targets: <b>{sw.md ? "ON" : "OFF"}</b>{sw.md === SW.md ? "" : " (changed here)"} · score line 0.2 at 09:00 PKT · first target $25 · stop to the entry once $9 in front · entries before 18:00 PKT · Bounces and Reclaims M1-M6 of Harvest&apos;s Golden Grid trades (signals, tests, breakouts and every lot as they are) · the demo account takes the same exits · {sw.md ? "without it" : "with it"} on paper below</p>
+
+    {!loading && <section className="table-card"><div className="table-title"><h2>Move-day targets · by trading day</h2><span className="tv-title-right">{g.dayLabel} · its lot plan (3 % cut), after cost · {sw.md ? "on; without it = paper" : "off; with it = paper"}</span></div>
+      {mdp.key !== mdKey || !mdp.v ? <p className="gm-plan-note">Working out Harvest {sw.md ? "without" : "with"} the Move-day targets (a few seconds)…</p>
+        : (() => { const M = mdp.v, L = M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005); return <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Trading day</th><th>Trades changed</th><th>With the targets{M.on ? "" : " (paper)"}</th><th>Without{M.on ? " (paper)" : ""}</th><th>The targets make</th></tr></thead>
+          <tbody><tr className="gm-book-all"><td><b>TOTAL</b> <small className="gm-wd">{M.trades.with.toLocaleString("en-US")} / {M.trades.without.toLocaleString("en-US")} trades</small></td><td>{M.total.n}</td><td className={cls(M.total.with)}>{usd0(M.total.with)}</td><td className={cls(M.total.without)}>{usd0(M.total.without)}</td><td className={cls(M.total.with - M.total.without)}><b>{sg0(M.total.with - M.total.without)}</b></td></tr>
+            {L.map((d) => <tr key={d.day}><td>{d.day}</td><td>{d.n}</td><td className={cls(d.with)}>{usd0(d.with)}</td><td className={cls(d.without)}>{usd0(d.without)}</td><td className={cls(d.with - d.without)}>{sg0(d.with - d.without)}</td></tr>)}
+            {!L.length && <tr><td className="empty" colSpan={5}>No trade changed in this period.</td></tr>}</tbody></table></div>; })()}
+      <p className="gm-plan-note gm-hv-note">Only the days where the targets changed a trade are listed; the total is the whole period. A move day = the 09:00 PKT score above the line.</p>
+    </section>}
 
     {!loading && <section className="table-card"><div className="table-title"><div><p className="eyebrow">PAPER LINES · 23 DEC</p><h2>T2 · RM · TG on Harvest&apos;s own trades</h2>
       <p className="entry-sub">Paper only, no trade changes: from six years of back-test zones (RM and TG have not met one live day) · each trade at its Harvest lot, Golden Map, after $17 a lot · a trade marked by more than one line is under each; &quot;all three together&quot; counts it once</p></div></div>

@@ -49,7 +49,7 @@ export default function GoldenDemosPage() {
   const [c1, setC1] = useState(false);                         // 17 Dec: C1 trend day (Reclaim M1-M6 Golden Map Strike -> Run on a trend day); off by default (17 Dec switches note)
   const [s1, setS1] = useState(true);                          // 17 Dec four switches: 1 no Reclaim H1-H4, 2 lot x1.3 aligned, 3 pause after a stalled move, 4 no Rebound 01:00 UTC
   const [s2, setS2] = useState(true);
-  const [s3, setS3] = useState(true);
+  const [s3, setS3] = useState(GRID_SW.s3);   // off, on paper since the 28 Dec setup
   const [s4, setS4] = useState(true);
   const [s5a, setS5a] = useState(true);    // 17 Dec switch 5 (Fed rule): 5a on by default, 5b off
   const [s5b, setS5b] = useState(true);     // 17 Dec (user): every switch on by default
@@ -102,7 +102,7 @@ export default function GoldenDemosPage() {
   // under every switch: the Golden Map with the switch on and off (the other switches and filters as chosen); worked out only while
   // "Rules and switches" is open, one switch at a time so the page stays usable
   const [swOpen, setSwOpen] = useState(false);
-  const [zl, setZl] = useState(true);                          // DEMO V1 addendum (16 Dec): Reclaim lot by zone size (on for the demo; off = DEMO V1 exactly)
+  const [zl, setZl] = useState(GRID_SW.zl);                          // DEMO V1 addendum (16 Dec): Reclaim lot by zone size (off, on paper since the 28 Dec setup)
   const [v1, setV1] = useState(true);                          // 15 Dec: Golden Flow V1 (Reclaims with the daily trend not stopped by Golden Flow)                     // false = the TradingView script, true = the demo account EA
   const [tf, setTf] = useState<string[]>([]);
   const toggleTf = (v: string) => setTf((cur) => (v === "all" ? [] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));

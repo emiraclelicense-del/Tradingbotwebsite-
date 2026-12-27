@@ -18,7 +18,7 @@ import SwitchCards from "../switch-cards/cards";
 import { isOn } from "../dashboard/switch-fams";
 import { DayStateBar, PaperLineTables } from "../golden-demos/paper-lines-view";
 import { PP_KEYS, ppFigures } from "../golden-demos/paper-lines";
-import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
+import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -86,14 +86,17 @@ export default function GoldenHarvestPage() {
     setPap({ key: woKey, v: {} });
     (async () => { for (const q of HV_PAPER) { await new Promise((r) => setTimeout(r, 30)); out[q.k] = hvStats(hvPaperRun(data, src, sw, q.k, g), data.four, tier, lots); setPap({ key: woKey, v: { ...out } }); } })();
   };
-  // 28 Dec (team note 1): Move-day targets on Harvest's Golden Grid trades; the other side (without it, or with it when turned
-  // off here) on paper by trading day, one more engine run started after the page's own figures are shown
-  const [mdp, setMdp] = useState<{ key: string; v: ReturnType<typeof hvMdPaper> | null }>({ key: "", v: null });
+  // 28 Dec (team notes): Move-day targets on Harvest's Golden Grid trades at 28 and 12; on paper by trading day: 25 and 9 (before
+  // part 1) and without the Move-day targets - one more engine run each, started after the page's own figures are shown
+  type MdP = ReturnType<typeof hvMdPaper>;
+  const [mdp, setMdp] = useState<{ key: string; v: Partial<Record<"p1" | "nomd", MdP>> }>({ key: "", v: {} });
   const mdKey = JSON.stringify([data.readAt, sw, g.from, g.to]);
   useEffect(() => {
     if (loading || !src) return;
-    const id = setTimeout(() => setMdp({ key: mdKey, v: hvMdPaper(data, src, sw, per, g.from, g.to) }), 400);
-    return () => clearTimeout(id);
+    let stop = false; const out: Partial<Record<"p1" | "nomd", MdP>> = {};
+    setMdp({ key: mdKey, v: {} });
+    (async () => { for (const f of HV_MD_FORMS) { await new Promise((r) => setTimeout(r, 400)); if (stop) return; out[f.k] = hvMdPaper(data, src, sw, per, g.from, g.to, f.k); setMdp({ key: mdKey, v: { ...out } }); } })();
+    return () => { stop = true; };
   }, [mdKey, loading, src, data, sw, per, g.from, g.to]);
   const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
   // the switches turned the other way from the Harvest board (a what-if on this page)
@@ -117,15 +120,20 @@ export default function GoldenHarvestPage() {
         onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
     </details>
 
-    <p className="gm-plan-note gm-hv-note">Move-day targets: <b>{sw.md ? "ON" : "OFF"}</b>{sw.md === SW.md ? "" : " (changed here)"} · score line 0.2 at 09:00 PKT · first target $25 · stop to the entry once $9 in front · entries before 18:00 PKT · Bounces and Reclaims M1-M6 of Harvest&apos;s Golden Grid trades (signals, tests, breakouts and every lot as they are) · the demo account takes the same exits · {sw.md ? "without it" : "with it"} on paper below</p>
+    <p className="gm-plan-note gm-hv-note">Move-day targets: <b>{sw.md ? "ON" : "OFF"}</b>{sw.md === SW.md ? "" : " (changed here)"} · score line 0.2 at 09:00 PKT · first target ${HV_MD.mdU} · stop to the entry once ${HV_MD.mdS} in front (Strike, Run and Guard) · entries before 18:00 PKT · Bounces and Reclaims M1-M6 of Harvest&apos;s Golden Grid trades (signals, tests, breakouts and every lot as they are) · the demo account takes the same exits · 28 and 12 from the open of Mon 28 Dec 04:00 PKT · 25 and 9 and without the targets on paper below</p>
 
-    {!loading && <section className="table-card"><div className="table-title"><h2>Move-day targets · by trading day</h2><span className="tv-title-right">{g.dayLabel} · its lot plan (3 % cut), after cost · {sw.md ? "on; without it = paper" : "off; with it = paper"}</span></div>
-      {mdp.key !== mdKey || !mdp.v ? <p className="gm-plan-note">Working out Harvest {sw.md ? "without" : "with"} the Move-day targets (a few seconds)…</p>
-        : (() => { const M = mdp.v, L = M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005); return <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Trading day</th><th>Trades changed</th><th>With the targets{M.on ? "" : " (paper)"}</th><th>Without{M.on ? " (paper)" : ""}</th><th>The targets make</th></tr></thead>
-          <tbody><tr className="gm-book-all"><td><b>TOTAL</b> <small className="gm-wd">{M.trades.with.toLocaleString("en-US")} / {M.trades.without.toLocaleString("en-US")} trades</small></td><td>{M.total.n}</td><td className={cls(M.total.with)}>{usd0(M.total.with)}</td><td className={cls(M.total.without)}>{usd0(M.total.without)}</td><td className={cls(M.total.with - M.total.without)}><b>{sg0(M.total.with - M.total.without)}</b></td></tr>
-            {L.map((d) => <tr key={d.day}><td>{d.day}</td><td>{d.n}</td><td className={cls(d.with)}>{usd0(d.with)}</td><td className={cls(d.without)}>{usd0(d.without)}</td><td className={cls(d.with - d.without)}>{sg0(d.with - d.without)}</td></tr>)}
-            {!L.length && <tr><td className="empty" colSpan={5}>No trade changed in this period.</td></tr>}</tbody></table></div>; })()}
-      <p className="gm-plan-note gm-hv-note">Only the days where the targets changed a trade are listed; the total is the whole period. A move day = the 09:00 PKT score above the line.</p>
+    {!loading && <section className="table-card"><div className="table-title"><h2>Move-day targets · by trading day</h2><span className="tv-title-right">{g.dayLabel} · its lot plan (3 % cut), after cost · the board{sw.md ? ` (${HV_MD.mdU} and ${HV_MD.mdS})` : " (off)"} and two forms on paper</span></div>
+      {mdp.key !== mdKey || !mdp.v.p1 ? <p className="gm-plan-note">Working out the paper forms (a few seconds)…</p>
+        : (() => { const P = mdp.v.p1!, N = mdp.v.nomd, nd = new Map((N?.days ?? []).map((d) => [d.day, d])), L = P.days.filter((d) => d.n > 0 || (nd.get(d.day)?.n ?? 0) > 0);
+          const wd = (w: { day: string; usd: number } | null) => (w ? `${usd0(w.usd)} ${w.day.slice(5)}` : "none");
+          return <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Trading day</th><th>The board</th><th>{HV_MD_FORMS[0].label}<span className="entry-sub">paper · trades changed · board minus paper</span></th><th>{HV_MD_FORMS[1].label}<span className="entry-sub">paper · trades changed · board minus paper</span></th></tr></thead>
+          <tbody><tr className="gm-book-all"><td><b>TOTAL</b></td><td className={cls(P.total.with)}><b>{usd0(P.total.with)}</b><small className="gm-wd"> {P.trades.with.toLocaleString("en-US")} trades · losing days {P.losing.with} · worst {wd(P.worst.with)}</small></td>
+              <td className={cls(P.total.without)}>{usd0(P.total.without)}<small className="gm-wd"> {P.total.n} · {sg0(P.total.with - P.total.without)} · losing days {P.losing.without} · worst {wd(P.worst.without)}</small></td>
+              <td className={N ? cls(N.total.without) : ""}>{N ? <>{usd0(N.total.without)}<small className="gm-wd"> {N.total.n} · {sg0(N.total.with - N.total.without)} · losing days {N.losing.without} · worst {wd(N.worst.without)}</small></> : "working out…"}</td></tr>
+            {L.map((d) => { const n = nd.get(d.day); return <tr key={d.day}><td>{d.day}</td><td className={cls(d.with)}>{usd0(d.with)}</td><td className={cls(d.without)}>{usd0(d.without)}<small className="gm-wd"> {d.n} · {sg0(d.with - d.without)}</small></td>
+              <td className={n ? cls(n.without) : ""}>{n ? <>{usd0(n.without)}<small className="gm-wd"> {n.n} · {sg0(n.with - n.without)}</small></> : "—"}</td></tr>; })}
+            {!L.length && <tr><td className="empty" colSpan={4}>No trade changed in this period.</td></tr>}</tbody></table></div>; })()}
+      <p className="gm-plan-note gm-hv-note">Only the days where a form changed a trade are listed; the total line is the whole period. A move day = the 09:00 PKT score above the line.</p>
     </section>}
 
     {!loading && <section className="table-card"><div className="table-title"><div><p className="eyebrow">PAPER LINES · 23 DEC</p><h2>T2 · RM · TG on Harvest&apos;s own trades</h2>

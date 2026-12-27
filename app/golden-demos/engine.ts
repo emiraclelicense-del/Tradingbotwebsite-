@@ -247,6 +247,12 @@ export const HLSS_LIVE = "2026-12-24T07:25:00Z";
 export const QTSC_LIVE = "2026-12-24T13:45:00Z";
 // 28 Dec setup (team): the four demo accounts start Mon 28 Dec at the open, 04:00 PKT (Sun 23:00 UTC)
 export const SETUP28_LIVE = "2026-12-27T23:00:00Z";
+// 28 Dec (team note, part 1): Move-day targets 28 and 12 from the trading day that starts at MD28_LIVE (17:00 New York, 22:00
+// UTC: the trading day of Mon 28 Dec, open 04:00 PKT); a trade entered on the trading day before it keeps 25 and 9 (a change is
+// never made in the middle of a trading day: deployed later than MD28_LIVE, MD28_LIVE moves to the next trading day)
+export const MD28_LIVE = "2026-12-27T22:00:00Z";
+const MD28_MS = Date.parse(MD28_LIVE), MD28_DAY0 = MD28_MS - 86400000;
+export const mdPre28 = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); return t >= MD28_DAY0 && t < MD28_MS; };
 // 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
 export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper" | "merged"; note: string };
@@ -254,6 +260,7 @@ export const SWITCH_LOG: SwitchLogRow[] = [
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim lot by zone size", to: "on paper", note: "28 Dec setup (3a / 4a): off on the page and the demo accounts; worked out and shown (switch card)" },
   { at: SETUP28_LIVE, where: "Golden Grid", sw: "3 · Pause after a stalled move", to: "on paper", note: "28 Dec setup (3b): off on the Golden Grid (stays on in Golden Harvest, 4g); worked out and shown" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Bounce target at tide 4 · the $7 lock", to: "on paper", note: "28 Dec setup (3c / 4b): the $12 target stays on, its $7 lock off; the form with the lock on paper" },
+  { at: MD28_LIVE, where: "Golden Grid + Harvest", sw: "Move-day targets 28 and 12", to: "on", note: "28 Dec (team note, part 1): first target $28 in place of $25, the stop to the entry once $12 in front in place of $9 (Strike, Run and Guard); line 0.2, entries before 18:00 PKT, the same trades, labels and lots; from the open of Mon 28 Dec 04:00 PKT; 25 and 9 on paper" },
   { at: SETUP28_LIVE, where: "Harvest", sw: "Move-day targets", to: "on", note: "28 Dec (team note 1): with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT) on Harvest's Golden Grid trades, as the switch card works it out; signals, tests, breakouts and every lot as they are; the demo account the same exits; Harvest without it on paper, by day on its page" },
   { at: SETUP28_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on", note: "28 Dec setup (3e): from paper to on with its settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT); without them on paper" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Two breakouts open", to: "on", note: "28 Dec setup (2A / 3d / 4c): lot x1.25 when two or more taken Golden Breakouts on the trade's side are open at its entry minute; Golden Harvest: its Golden Grid trades only" },
@@ -300,7 +307,7 @@ export const GRID_SW = { hl: true, ss: true, v1: true, sw: true, zl: false, c1: 
   // 22 Dec note 1: Rebound two-close stop on, 2 closes, emergency 1.5 x the zone distance
   rtc: true, rtcN: 2, rtcE: 1.5,
   // 23 Dec notes 3 / 5: Move-day targets and Good-morning Bounces on PAPER (worked out and shown, not traded)
-  md: true, mdP: true, mdLn: 0.2, mdU: 25, mdS: 9, mdE: 780, gm: false, gmP: true, gmU: 25, gmS: 9,
+  md: true, mdP: true, mdLn: 0.2, mdU: 28, mdS: 12, mdE: 780, gm: false, gmP: true, gmU: 25, gmS: 9,
   // 24 Dec (team, message 1): Quiet Tide (gate) and Second chance (event) on PAPER; Second chance with the full lot, Side stop ignored
   qt: false, qtP: true, sch: false, schP: true, schH: false, schO: false,
   // 28 Dec setup (team, demo accounts from Mon 28 Dec): Two breakouts open and Afternoon lots on
@@ -788,9 +795,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 22 Dec (decided) New York lock (off unless true): nylD the day line 60,000 / 50,000 / 80,000 at the full lot (= 6,000 / 5,000 / 8,000 at the base lot 0.1), nylK the ATR 1.5 / 1.25 / 1.0
   const nyl = f.nyl === true, nylD = f.nylD === 50000 || f.nylD === 80000 ? f.nylD : 60000, nylK = f.nylK === 1.25 || f.nylK === 1 ? f.nylK : 1.5;
   // 23 Dec notes 3 / 5 (off unless true): md / gm = traded; mdP / gmP = worked out on paper; mdLn the score line 0.2 (0.1 /
-  // 0.3), mdU / gmU the first target $25 ($20 / $30), mdS / gmS the step to the entry $9 ($7 / $11), mdE entries before 18:00 PKT (16:00 / 20:00)
-  const md = f.md === true, mdP = md || f.mdP === true, mdLn = f.mdLn === 0.1 || f.mdLn === 0.3 ? f.mdLn : 0.2, mdU = f.mdU === 20 || f.mdU === 30 ? f.mdU : 25,
-    mdS = f.mdS === 7 || f.mdS === 11 ? f.mdS : 9, mdE = f.mdE === 660 || f.mdE === 900 ? f.mdE : 780;
+  // 0.3), mdU / gmU the first target $25 ($20 / $30; Move-day also $28, 28 Dec), mdS / gmS the step to the entry $9 ($7 / $11; Move-day also $12), mdE entries before 18:00 PKT (16:00 / 20:00)
+  const md = f.md === true, mdP = md || f.mdP === true, mdLn = f.mdLn === 0.1 || f.mdLn === 0.3 ? f.mdLn : 0.2, mdU = f.mdU === 20 || f.mdU === 28 || f.mdU === 30 ? f.mdU : 25,
+    mdS = f.mdS === 7 || f.mdS === 11 || f.mdS === 12 ? f.mdS : 9, mdE = f.mdE === 660 || f.mdE === 900 ? f.mdE : 780;
   const gm = f.gm === true, gmP = gm || f.gmP === true, gmU = f.gmU === 20 || f.gmU === 30 ? f.gmU : 25, gmS = f.gmS === 7 || f.gmS === 11 ? f.gmS : 9;
   // 23 Dec paper lines (off unless true; on paper on every product): t2 = T2 (a taken Reclaim against the daily label at tide 2),
   // rm = RM (while the label is up, a taken Bounce / Reclaim sell at tide 0-2), tg = TG (no new trade on a day the Turn guard light is on)
@@ -1845,7 +1852,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       // 23 Dec notes 3 / 5: the $25 target with the step at $9 in place of the tide-4 Bounce target / Reclaim target on these
       // trades; a trade under both is changed once and shown under Move-day targets; paper = the booked exit stays (finB)
       const mgK = mdE_ ? "md" as const : gmE_ ? "gm" as const : null;
-      const vMg = mgK && fits ? keep(simGG(r, { ...pre, tgt: mgK === "md" ? mdU : gmU, lk: mgK === "md" ? mdS : gmS })) : null;
+      const old28 = mgK === "md" && mdU === 28 && mdS === 12 && mdPre28(r), mdU_ = old28 ? 25 : mdU, mdS_ = old28 ? 9 : mdS;
+      const vMg = mgK && fits ? keep(simGG(r, { ...pre, tgt: mgK === "md" ? mdU_ : gmU, lk: mgK === "md" ? mdS_ : gmS })) : null;
       const mgOn = !!vMg && ((mdE_ && md) || (gmE_ && gm)), fin = mgOn ? vMg! : finB;
       if (vMg && mgK) row = { ...row, md: { on: mgOn, k: mgK, v0: finB.v, v: vMg.v, t: vMg.t, px: vMg.px, why: vMg.why + nw, t0: finB.t, why0: finB.why } };
       // 24 Dec: a rule in use whose replay runs past the newest 1-minute candle = the Golden Map exit has not come yet (mo): the
@@ -1853,7 +1861,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const runs = (o: SimO) => { simEnd = false; return simGG(r, o) == null && simEnd; };
       const mo = (sc && scRow && !scNr && !vSc0 && runs(scO)) || (!(sc && scRow && !vSc0) && ((bt && btRow && !vBt && runs({ ...pre, tgt: btU, lk: btL ? 7 : 0 }))
         || (rt && rtRow && fits && !vRt && runs({ ...pre, tgt: rtU, lk: rtL }))
-        || (!!mgK && fits && ((mdE_ && md) || (gmE_ && gm)) && !vMg && runs({ ...pre, tgt: mgK === "md" ? mdU : gmU, lk: mgK === "md" ? mdS : gmS }))));
+        || (!!mgK && fits && ((mdE_ && md) || (gmE_ && gm)) && !vMg && runs({ ...pre, tgt: mgK === "md" ? mdU_ : gmU, lk: mgK === "md" ? mdS_ : gmS }))));
       if (mo) row = { ...row, mo: true };
       if (fin !== vOld && Math.abs(fin.v - vOld.v) >= 0.005) row = { ...row, map: Math.round((r.map + fin.v - vOld.v) * 100) / 100, mx: { ...r.mx, t: fin.t, px: fin.px, fix: true } };
       // 22 Dec fixes, item 2: a trade that used the new first target ($12 Bounce / $20 Reclaim) shows that target's price and minute

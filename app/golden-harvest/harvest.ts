@@ -64,8 +64,11 @@ export const HV_PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal
 export const HV_BO_RISK = 300;   // 24 Dec: a Golden Breakout in Harvest at $300 at its first stop
 
 // the Golden Grid engine with Harvest's switches (its trades; the lots come from Harvest's plan, not the Golden Grid lots)
-export const hvGolden = (data: GoldenData, sw: HvSw, days: DayMode = "all", dFrom = HV_FROM, dTo = "", loading = false) =>
-  computeGolden(data, { days, dFrom, dTo, tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading, ...sw, dtN: 8, dtm: "clear" });
+// 28 Dec (team note, part 1): the Move-day targets' first target and step on Harvest (28 and 12; was 25 and 9); x = a paper form
+export const HV_MD = { mdU: 28, mdS: 12 };
+export type HvX = { mdU?: number; mdS?: number };
+export const hvGolden = (data: GoldenData, sw: HvSw, days: DayMode = "all", dFrom = HV_FROM, dTo = "", loading = false, x: HvX = {}) =>
+  computeGolden(data, { days, dFrom, dTo, tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading, ...sw, ...HV_MD, ...x, dtN: 8, dtm: "clear" });
 export type HvG = ReturnType<typeof hvGolden>;
 export type HvSrc = ReturnType<typeof planSources>;
 
@@ -197,19 +200,24 @@ export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: {
   { k: "btL", label: "Bounce target with the $7 lock (paper; off on the board from 28 Dec)", sw: { btL: true } },
   { k: "md", label: "Move-day targets (28 Dec; without = the booked exit)", sw: { md: false } },
 ];
-// 28 Dec (team note 1c): Harvest with and without the Move-day targets, by trading day: the board's run and one more engine run
-// with the switch the other way (the paper side), each at the lot plan (3 % cut); n = the trades whose result or exit minute
-// differs that day (signals keep their Golden Signals result either way); per = the board's trades of the period
-export function hvMdPaper(data: GoldenData, src: HvSrc, sw: HvSw, per: PTrade[], from: number, to: number) {
-  const sw2 = { ...sw, md: !sw.md, mdP: true } as HvSw, g2 = hvGolden(data, sw2, "all", HV_FROM, "");
-  const per2 = hvRecord(g2, src, sw2).filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000);
-  const on = sw.md ? per : per2, off = sw.md ? per2 : per, offK = new Map(off.map((t) => [t.key, t]));
+// 28 Dec (team notes): Harvest's paper forms of the Move-day targets beside the board, by trading day - "p1" = 25 and 9 (Harvest
+// before part 1 of the 28 Dec note), "nomd" = without the Move-day targets. One more engine run each; each form at the lot plan
+// (3 % cut), after cost; n = the trades whose result or exit minute differs from the board that day (signals keep their Golden
+// Signals result either way); per = the board's trades of the period
+export const HV_MD_FORMS: { k: "p1" | "nomd"; label: string; sw: Partial<HvSw>; x: HvX }[] = [
+  { k: "p1", label: "Move-day targets 25 and 9 (before part 1)", sw: { md: true, mdP: true }, x: { mdU: 25, mdS: 9 } },
+  { k: "nomd", label: "Without the Move-day targets", sw: { md: false, mdP: true }, x: {} }];
+export function hvMdPaper(data: GoldenData, src: HvSrc, sw: HvSw, per: PTrade[], from: number, to: number, k: "p1" | "nomd") {
+  const F = HV_MD_FORMS.find((f) => f.k === k)!, sw2 = { ...sw, ...F.sw } as HvSw, g2 = hvGolden(data, sw2, "all", HV_FROM, "", false, F.x);
+  const per2 = hvRecord(g2, src, sw2).filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), byK = new Map(per2.map((t) => [t.key, t]));
   const dayOf = (T: PTrade[]) => { const d = new Map<string, number>(); for (const t of sizeTrades(T, 1, HV_ACCT, "none", true).T) d.set(t.day, (d.get(t.day) ?? 0) + t.v); return d; };
-  const W = dayOf(on), O = dayOf(off), n = new Map<string, number>();
-  for (const t of on) { const o = offK.get(t.key); if (!o || Math.abs(o.v1 - t.v1) >= 0.005 || o.x !== t.x || o.lot !== t.lot) n.set(t.day, (n.get(t.day) ?? 0) + 1); }
+  const W = dayOf(per), O = dayOf(per2), n = new Map<string, number>();
+  for (const t of per) { const o = byK.get(t.key); if (!o || Math.abs(o.v1 - t.v1) >= 0.005 || o.x !== t.x || o.lot !== t.lot) n.set(t.day, (n.get(t.day) ?? 0) + 1); }
   const days = [...new Set([...W.keys(), ...O.keys()])].sort().reverse().map((day) => ({ day, n: n.get(day) ?? 0, with: W.get(day) ?? 0, without: O.get(day) ?? 0 }));
-  const sum = (k: "n" | "with" | "without") => days.reduce((a, x) => a + x[k], 0);
-  return { days, total: { n: sum("n"), with: sum("with"), without: sum("without") }, trades: { with: on.length, without: off.length }, on: sw.md };
+  const sum = (q: "n" | "with" | "without") => days.reduce((a, x) => a + x[q], 0);
+  const lose = (q: "with" | "without") => days.filter((d) => d[q] < 0).length, worst = (q: "with" | "without") => days.reduce<{ day: string; usd: number } | null>((a, d) => (d[q] < 0 && (!a || d[q] < a.usd) ? { day: d.day, usd: d[q] } : a), null);
+  return { k, label: F.label, days, total: { n: sum("n"), with: sum("with"), without: sum("without") }, trades: { with: per.length, without: per2.length },
+    losing: { with: lose("with"), without: lose("without") }, worst: { with: worst("with"), without: worst("without") } };
 }
 export function hvWithout(data: GoldenData, src: HvSrc, sw: HvSw, c: (typeof HV_CHANGES)[number], loading = false, g0?: HvG) {
   const sw2 = { ...sw, ...(c.sw ?? {}) }, same = Object.keys(c.sw ?? {}).every((k) => sw[k as HvKey] === sw2[k as HvKey]);

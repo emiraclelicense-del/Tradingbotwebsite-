@@ -55,7 +55,7 @@ import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day"
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
-import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, HV_X, hvGolden, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
+import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { MT5_TOOL, mt5Read } from "./mt5";
@@ -244,8 +244,9 @@ const TOOLS = [
         second_chance_side_stop: { type: "string", description: "Second chance and the Side stop: ignored (default) or obeyed (no second entry on a side that reached its Side stop before the second entry minute); the four paper lines show both" },
         switch_move_day: { type: "string", description: "23 Dec note 3 'Move-day targets': off, paper (default: worked out and shown, the booked exit stays) or on. At 09:00 PKT score = (last 1-minute close before 09:00 PKT - last before 05:00 PKT) x daily trend / mean high-low of the 20 trading days before; above the line = move day; then taken Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, entered 09:00 PKT to the entry line: first target $25, stop to the entry at $9" },
         move_day_line: { type: "number", description: "Move-day targets: the score line 0.2 (default), 0.1 or 0.3" },
-        move_day_target: { type: "number", description: "Move-day targets: first target 25 (default), 20 or 30 dollars" },
-        move_day_step: { type: "number", description: "Move-day targets: stop to the entry once 9 (default), 7 or 11 dollars in front" },
+        move_day_target: { type: "number", description: "Move-day targets: first target 28 (default from 28 Dec, team part 1), 25, 20 or 30 dollars" },
+        move_day_step: { type: "number", description: "Move-day targets: stop to the entry once 12 (default from 28 Dec, team part 1), 9, 7 or 11 dollars in front" },
+        part1_paper: { type: "boolean", description: "28 Dec team note part 1: also the page with Move-day targets 28 and 12 against 25 and 9 on paper (total, trades, losing days, worst day, by week; one more engine run)" },
         move_day_entries_before_pkt: { type: "number", description: "Move-day targets: entries before 18 (default), 16 or 20 o'clock PKT" },
         switch_good_morning: { type: "string", description: "23 Dec note 5 'Good-morning Bounces': off, paper (default) or on. Box = high / low 06:00-06:59 PKT; good morning from the first M5 close 07:05-09:00 PKT out of the box with the daily trend; then taken Bounces M1-M6 at tide 4 with the trend, from 09:00 PKT: target $25 in place of $12, step $9 in place of $7" },
         good_morning_target: { type: "number", description: "Good-morning Bounces: first target 25 (default), 20 or 30 dollars" },
@@ -358,7 +359,7 @@ const TOOLS = [
       properties: {
         period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
         lots: { type: "string", description: LOTS_ARG_DESC },
-        move_day_paper: { type: "boolean", description: "28 Dec: also Harvest with and without the Move-day targets by trading day (the side that is off on paper; one more engine run, a few seconds)" },
+        move_day_paper: { type: "boolean", description: "28 Dec: also Harvest's two paper forms of the Move-day targets by trading day - 25 and 9 (before part 1 of the 28 Dec note) and without the targets - with total, losing days and worst day (two more engine runs, about ten seconds)" },
         from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
         to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
         switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") + " (hp1-hp4 = the 24 Dec new lot plan items 1-4)" },
@@ -469,7 +470,7 @@ function goldenFilter(a: Record<string, unknown>) {
     // 23 Dec notes 3 / 5: off / paper / on, the page's opening setting by default (GRID_SW)
     ...(() => { const m3 = (v: unknown, on: boolean, p: boolean) => pick(v, ["off", "paper", "on"] as const, on ? "on" : p ? "paper" : "off"), md3 = m3(a.switch_move_day, GRID_SW.md, GRID_SW.mdP), gm3 = m3(a.switch_good_morning, GRID_SW.gm, GRID_SW.gmP);
       const n3 = (v: unknown, ok: number[], d: number) => (ok.includes(Number(v)) ? Number(v) : d);
-      return { md: md3 === "on", mdP: md3 !== "off", mdLn: n3(a.move_day_line, [0.1, 0.2, 0.3], GRID_SW.mdLn), mdU: n3(a.move_day_target, [20, 25, 30], GRID_SW.mdU), mdS: n3(a.move_day_step, [7, 9, 11], GRID_SW.mdS),
+      return { md: md3 === "on", mdP: md3 !== "off", mdLn: n3(a.move_day_line, [0.1, 0.2, 0.3], GRID_SW.mdLn), mdU: n3(a.move_day_target, [20, 25, 28, 30], GRID_SW.mdU), mdS: n3(a.move_day_step, [7, 9, 11, 12], GRID_SW.mdS),
         mdE: n3(Number(a.move_day_entries_before_pkt) * 60 - 300, [660, 780, 900], GRID_SW.mdE), gm: gm3 === "on", gmP: gm3 !== "off", gmU: n3(a.good_morning_target, [20, 25, 30], GRID_SW.gmU), gmS: n3(a.good_morning_step, [7, 9, 11], GRID_SW.gmS) }; })(),
     // 24 Dec (team, message 1): Quiet Tide off / paper / on; Second chance paper / off with its lot and Side stop settings
     ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, GRID_SW.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.sch ? "on" : GRID_SW.schP ? "paper" : "off");
@@ -599,6 +600,14 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
       const W = g.byDay.weeks.map(([w, o]) => ({ week_of: w + only, with_rules: { trades: o.n, usd: o.usd, after_cost: o.usd - COST * ONE_LOT * o.n }, without_rules: { trades: o.rn, usd: o.rusd, after_cost: o.rusd - COST * ONE_LOT * o.rn }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - COST * ONE_LOT * o.mn }, golden_map_lot_used_after_cost: lw(g.ddWeeks.get(w)) }));
       const t = (k: "with_rules" | "without_rules" | "golden_map") => ({ trades: W.reduce((x, y) => x + y[k].trades, 0), usd: r2(W.reduce((x, y) => x + y[k].usd, 0)), after_cost: r2(W.reduce((x, y) => x + y[k].after_cost, 0)) });
       return W.length ? [...W, { week_of: `TOTAL${only}`, with_rules: t("with_rules"), without_rules: t("without_rules"), golden_map: t("golden_map"), golden_map_lot_used_after_cost: lw(g.ddAll) }] : W; })(),
+    // 28 Dec (team note, part 1): Move-day targets 28 and 12 against 25 and 9 on paper (one more engine run, on request)
+    move_day_part1: demo || a.part1_paper !== true ? (demo ? null : "ask with part1_paper: true (one more engine run, a few seconds)") : (() => {
+      if (!(f.md && f.mdU === 28 && f.mdS === 12)) return "the Move-day targets are not at 28 and 12 in this request";
+      const p = computeGolden(data, { ...f, mdU: 25, mdS: 9 }), A = g0.stDD, B = p.stDD, wd = (x: typeof A) => (x.lowDay ? { day: x.lowDay.day, usd: r2(x.lowDay.usd) } : null);
+      const wk = [...new Set([...g0.ddWeeks.keys(), ...p.ddWeeks.keys()])].sort();
+      return { note: "Golden Map, lot used, after cost, the period and switches of the request; 28 and 12 from the open of Mon 28 Dec (27 Dec 23:00 UTC)",
+        page_28_12: { total: r2(A.profit), trades: A.n, losing_days: A.losingDays, worst_day: wd(A) }, paper_25_9: { total: r2(B.profit), trades: B.n, losing_days: B.losingDays, worst_day: wd(B) }, part1_makes: r2(A.profit - B.profit),
+        by_week: wk.map((w) => { const x = g0.ddWeeks.get(w)?.profit ?? 0, y = p.ddWeeks.get(w)?.profit ?? 0; return { week_of: w, page_28_12: r2(x), paper_25_9: r2(y), part1_makes: r2(x - y) }; }) }; })(),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - COST * ONE_LOT * o.mn } })),
     // 15 Dec: the Golden Map card (follows every filter, the result filter included)
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
@@ -1001,9 +1010,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
           item4_since_26_oct: hvSteerCount(g, src, sw) } },
       switch_board: Object.fromEntries(HV_FAMILIES.map(([fam, , l]) => [fam, Object.fromEntries(l.map(([k, n]) => [n, sw[k] ? "on" : "off"]))])),
       // 28 Dec (team note 1): Move-day targets on Harvest's Golden Grid trades, its settings, and with / without by day on request
-      move_day_targets: { on: sw.md, settings: { score_line: 0.2, first_target_usd: 25, stop_to_entry_after_usd: 9, entries_before_pkt: "18:00" }, acts_on: "Bounces and Reclaims M1-M6 of Harvest's Golden Grid trades; signals, tests, breakouts and every lot as they are; the demo account takes the same exits",
-        ...(a.move_day_paper === true ? (() => { const M = hvMdPaper(data, src, sw, per, g.from, g.to); return { paper_side: M.on ? "without" : "with", lots: "its lot plan (3 % cut), after cost", total: { trades_changed: M.total.n, with: m2(M.total.with), without: m2(M.total.without), trades_with: M.trades.with, trades_without: M.trades.without },
-          by_day: M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005).map((d) => ({ day: d.day, trades_changed: d.n, with: m2(d.with), without: m2(d.without) })) }; })() : {}) },
+      move_day_targets: { on: sw.md, settings: { score_line: 0.2, first_target_usd: HV_MD.mdU, stop_to_entry_after_usd: HV_MD.mdS, entries_before_pkt: "18:00", live: "28 and 12 from the open of Mon 28 Dec (27 Dec 23:00 UTC)" }, acts_on: "Bounces and Reclaims M1-M6 of Harvest's Golden Grid trades; signals, tests, breakouts and every lot as they are; the demo account takes the same exits",
+        ...(a.move_day_paper === true ? { paper: HV_MD_FORMS.map((F) => { const M = hvMdPaper(data, src, sw, per, g.from, g.to, F.k); const wd = (w: { day: string; usd: number } | null) => (w ? { day: w.day, usd: m2(w.usd) } : null);
+          return { form: M.label, lots: "its lot plan (3 % cut), after cost", board: { total: m2(M.total.with), trades: M.trades.with, losing_days: M.losing.with, worst_day: wd(M.worst.with) }, paper: { total: m2(M.total.without), trades: M.trades.without, losing_days: M.losing.without, worst_day: wd(M.worst.without) }, trades_changed: M.total.n,
+            by_day: M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005).map((d) => ({ day: d.day, trades_changed: d.n, board: m2(d.with), paper: m2(d.without) })) }; }) } : {}) },
       switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
       at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
       parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,

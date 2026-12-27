@@ -170,6 +170,16 @@ export default function GoldenDemosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [swKey]);
   const swKeys = useMemo(() => cardKeys("grid", swF), [swF]);
+  // 28 Dec (team note, part 1): the Golden Grid with Move-day targets 25 and 9 on paper beside the page (28 and 12), the same
+  // switches and period, one more engine run started after the page's own figures are shown
+  const p1On = md && mdU === 28 && mdS === 12;
+  const [p1, setP1] = useState<{ key: string; g: ReturnType<typeof computeGolden> | null }>({ key: "", g: null });
+  useEffect(() => {
+    if (loading || demo || !p1On) return;
+    const id = setTimeout(() => setP1({ key: fKey, g: computeGolden(data, { ...swF, days, dFrom, dTo, demo, loading: false, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, mdU: 25, mdS: 9 }) }), 600);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fKey, loading, demo, p1On]);
   const F = useFlips("grid", data, loading || demo, swF, swKeys, g.from, g.to, swOpen && !demo, plan ? lots : "page");
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   // 17 Dec item 8: worst drawdown / worst day / losing days / profit ÷ drawdown (Golden Map after cost, lots used)
@@ -405,7 +415,7 @@ export default function GoldenDemosPage() {
     const hm = (iso: string) => (iso ? pktText(iso).slice(-5) : "");
     return <>
       <div className="time-filter-buttons gm-dtm" title="Worked out on paper while the switch is not on">{btn(true, P, k === "md" ? setMdP : setGmP, "Paper on")}{btn(false, P, k === "md" ? setMdP : setGmP, "Not worked out")}</div>
-      <div className="time-filter-buttons gm-dtm" title="The first target and the step to the entry">{([20, 25, 30] as const).map((m) => btn(m, k === "md" ? mdU : gmU, k === "md" ? setMdU : setGmU, `$${m}`))}{([7, 9, 11] as const).map((m) => btn(m, k === "md" ? mdS : gmS, k === "md" ? setMdS : setGmS, `entry at $${m}`))}</div>
+      <div className="time-filter-buttons gm-dtm" title="The first target and the step to the entry">{(k === "md" ? [20, 25, 28, 30] : [20, 25, 30]).map((m) => btn(m, k === "md" ? mdU : gmU, k === "md" ? setMdU : setGmU, `$${m}`))}{(k === "md" ? [7, 9, 11, 12] : [7, 9, 11]).map((m) => btn(m, k === "md" ? mdS : gmS, k === "md" ? setMdS : setGmS, `entry at $${m}`))}</div>
       {k === "md" && <div className="time-filter-buttons gm-dtm" title="The score line and the last entry time">{([0.1, 0.2, 0.3] as const).map((m) => btn(m, mdLn, setMdLn, `line ${m}`))}{([660, 780, 900] as const).map((m) => btn(m, mdE, setMdE, `before ${m / 60 + 5}:00 PKT`))}</div>}
       {!demo && P && <details className="gm-nyl"><summary>Every morning at 09:00 PKT and every day with and without · {S.list.length} {S.list.length === 1 ? "trade" : "trades"} {on ? "changed" : "it would change (paper)"}</summary>
         <div className="table-wrap"><table className="gm-nyl-table"><thead><tr><th>Trading day</th><th>09:00 PKT</th><th>Trades</th><th>Without</th><th>With</th><th>Change</th></tr></thead>
@@ -915,6 +925,17 @@ export default function GoldenDemosPage() {
           <tr><td><b>C1 trend day</b><span className="entry-sub">Reclaim M1-M6: the Golden Map&apos;s &quot;Strike (quiet day)&quot; becomes Run when the last closed H1 close is the day&apos;s extreme in the trade&apos;s direction (3+ H1 candles closed) and 1 x H1 ATR(14) or more beyond the day&apos;s open · result = Run minus Strike on the same trades, 0.1 lot</span>
             <span className="entry-sub">Won: this week {c1Stat.wkWon} of {c1Stat.wkN} · all time {c1Stat.won} of {c1Stat.n} · all time Run {usd(c1Stat.run)} · Strike {usd(c1Stat.strike)}</span></td><td>Reclaim</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>all demo accounts that trade Reclaims (17 Dec)</td>
             <td>{c1Stat.wkN}</td><td className={cls(c1Stat.wkDiff)}>{c1Stat.wkN ? usd(c1Stat.wkDiff) : "—"}</td><td>{c1Stat.n}</td><td className={cls(c1Stat.diff)}>{c1Stat.n ? usd(c1Stat.diff) : "—"}</td></tr></>}</tbody></table></div>
+    </section>}
+
+    {!demo && p1On && <section className="table-card">
+      <div className="table-title"><h2>Move-day targets 28 and 12 against 25 and 9 (paper)</h2><span className="tv-title-right">28 Dec part 1 · {dayLabel} · Golden Map, lot used, after cost · by the week of the entry · 28 and 12 from the open of Mon 28 Dec 04:00 PKT</span></div>
+      {p1.key !== fKey || !p1.g ? <p className="gm-plan-note">Working out 25 and 9 on paper (a few seconds)…</p> : (() => { const A = g0.stDD, B = p1.g.stDD, wk = [...new Set([...g0.ddWeeks.keys(), ...p1.g.ddWeeks.keys()])].sort().reverse();
+        const ma = new Map(g0.shown.filter((r) => r.rl?.inR && r.map != null).map((r) => [r.tk ?? r.key, (r.map! - COST) * g0.lotOf(r)])); let ch = 0;
+        for (const r of p1.g.shown) { if (!r.rl?.inR || r.map == null) continue; const v = ma.get(r.tk ?? r.key); if (v == null || Math.abs(v - (r.map - COST) * p1.g.lotOf(r)) >= 0.005) ch++; }
+        const wd = (x: typeof A) => (x.lowDay ? `${usd(x.lowDay.usd)} ${x.lowDay.day.slice(5)}` : "none");
+        return <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>28 and 12 (the page)</th><th>25 and 9 (paper)</th><th>Part 1 makes</th></tr></thead>
+          <tbody><tr><td><b>TOTAL</b><span className="entry-sub">{ch} trades changed</span></td><td className={cls(A.profit)}><b>{usd(A.profit)}</b><span className="entry-sub">{A.n} trades · losing days {A.losingDays} · worst {wd(A)}</span></td><td className={cls(B.profit)}>{usd(B.profit)}<span className="entry-sub">{B.n} trades · losing days {B.losingDays} · worst {wd(B)}</span></td><td className={cls(A.profit - B.profit)}><b>{usd(A.profit - B.profit)}</b></td></tr>
+            {wk.map((w) => { const a = g0.ddWeeks.get(w)?.profit ?? 0, b = p1.g!.ddWeeks.get(w)?.profit ?? 0; return <tr key={w}><td>{w}</td><td className={cls(a)}>{usd(a)}</td><td className={cls(b)}>{usd(b)}</td><td className={cls(a - b)}>{usd(a - b)}</td></tr>; })}</tbody></table></div>; })()}
     </section>}
 
     {!demo && byDay.weeks.length > 0 && <section className="table-card">

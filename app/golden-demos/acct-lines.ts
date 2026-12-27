@@ -13,10 +13,11 @@
 // closed balance at the start of the trading day. Before each new trade: lot x (|entry - stop| x 100 + $17) summed over the same
 // side's open trades not yet at their first target, plus the new trade; the stop is the one of the Open now card's Risk at stops;
 // trades of the same minute are checked in order. A trade over the limit is not placed; a trade with no stop is never placed.
+import { qMoney, splitQ } from "./quarter";
 import { COST, type LotPlan, type Row } from "./engine";
 import { lotDown, type FourData } from "./four";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
-import { tradingDayStart, tradingWeekOf } from "../trading-day";
+import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 export type AcctMode = "fixed" | "ladder" | "weekly";
 export const ACCT_MODES: [AcctMode, string][] = [["fixed", "Fixed"], ["ladder", "Ladder"], ["weekly", "Weekly"]];
@@ -35,7 +36,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
   const refused: { t: PTrade; lot: number; atStops: number; line: number }[] = [], noStop: PTrade[] = [];
   const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
   // the closed balance at a minute: the account + the trades placed so far that closed before it
-  const balAt = (m: number) => { let b = A; for (const o of T) if (o.x < m) b += o.v; return b; };
+  const balAt = (m: number) => { let b = A; for (const o of T) { const qm = o.qo ? qMoney(o, o.lotS).made : 0; if (o.x < m) b += o.v - qm; if (o.qo && o.qo.m < m) b += qm; } return b; };
   let curDay = "", dayBal = A, curKey = "", keyBal = A, f = 1, capped = 0, cut = 0, open: STrade[] = [];
   for (const t of ts) {
     if (t.day !== curDay) { curDay = t.day; dayBal = balAt(minOf(t.day)); }
@@ -63,14 +64,14 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
-    const st: STrade = { ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}) };
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}) };
     T.push(st); if (st.x > st.s0) open.push(st);
   }
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
   const stopped: STrade[] = [];
-  { const e0 = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
+  { const e0 = equityOf(splitQ(T), four, A, { floor: spec.floor, pct: spec.stopPct });
     if (e0.stopHit) { const sm = Math.floor(Date.parse(e0.stopHit) / 60000); for (let i = T.length - 1; i >= 0; i--) if (T[i].s0 >= sm) stopped.unshift(...T.splice(i, 1)); } }
-  const eq = equityOf(T, four, A, { floor: spec.floor, pct: spec.stopPct });
+  const eq = equityOf(splitQ(T), four, A, { floor: spec.floor, pct: spec.stopPct });
   // the weeks: balance at the start, the factor(s) used, trades, lots, profit (and in % of the start balance), worst day
   const wk = new Map<string, AcctWeek & { dm: Map<string, number> }>();
   for (const t of T) {
@@ -83,7 +84,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     const fl = mode === "ladder" ? [...new Set([...w.dm.keys()].map((d) => ladderStep(balAt(minOf(d)), A)))] : [mode === "weekly" ? start / A : 1];
     return { week: w.week, start, f: fl[fl.length - 1], fLo: Math.min(...fl), fHi: Math.max(...fl), n: w.n, lots: w.lots, usd: w.usd, worst: wd ? Math.min(0, wd[1]) : 0, worstDay: wd && wd[1] < 0 ? wd[0] : "" };
   });
-  const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
+  const day = new Map<string, number>(); for (const t of T) { const qm = t.qo ? qMoney(t, t.lotS).made : 0; day.set(t.day, (day.get(t.day) ?? 0) + t.v - qm); if (t.qo) { const d = tradingDayOf(t.qo.m * 60000); day.set(d, (day.get(d) ?? 0) + qm); } }
   const wd = [...day].sort((a, b) => a[1] - b[1])[0];
   const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
   // the factor for a trade now (the next day / week, from the closed balance at the end)

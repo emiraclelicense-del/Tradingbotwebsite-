@@ -21,6 +21,10 @@ export const PLAN = {
 // the first target was reached (the account cards' 7% limit counts an open trade until then)
 export type PTrade = { key: string; play: number; s0: number; x: number; e: number; dir: number; lot: number; v1: number; stopD: number | null; day: string; p?: { m: number; f: number; px: number };
   rs?: number | null; t1m?: number;
+  // 28 Dec note, part 2: the first target's price and the part banked there (Strike 1, Guard 0.3, else half), for the quarter
+  t1p?: number; bk?: number;
+  // the quarter held on (paper, quarter.ts): the minute and the price it leaves at, t1 = the first target's minute
+  qo?: { m: number; px: number; t1: number };
   // 28 Dec setup: the plan lot the 7% side limit reads when it differs from lot (Golden Grid: without the Afternoon lots)
   lc?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
@@ -35,7 +39,8 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - CO
   const m5 = (r.play === 2 || r.play === 3) && (r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)")), st = leadNum(r.stop);
   const so = stopOf(r), t1m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: r.es ?? (m5 ? 10 : st == null ? null : Math.abs(st - e)), day: tradingDayOf(s0 * 60000),
-    ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}), rs: so == null ? null : Math.abs(so - e), ...(Number.isFinite(t1m) ? { t1m } : {}) };
+    ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}), rs: so == null ? null : Math.abs(so - e), ...(Number.isFinite(t1m) ? { t1m } : {}),
+    ...(t1?.px != null ? { t1p: t1.px, bk: u === "Strike" ? 1 : u === "Guard" ? 0.3 : 0.5 } : {}) };
 }
 
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the

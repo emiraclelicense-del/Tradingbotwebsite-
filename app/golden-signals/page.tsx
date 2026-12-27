@@ -4,6 +4,9 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "../golden-demos/plan-box";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
+import QuarterCard from "../golden-demos/quarter-card";
+import { Q_FORMS, qInPeriod } from "../golden-demos/quarter";
+import { sizeTrades } from "../golden-demos/planner";
 import { SG_LOTS, SG_PAPER, SG_RULE, SG_SPEC, acctLine, lotPlan, signalsAcctTrades } from "../golden-demos/acct-lines";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar";
 import { supabase } from "../supabase";
@@ -223,6 +226,9 @@ export default function GoldenSignalsPage() {
       extra={<>Tests: <button type="button" className={`gm-link${acTests ? " positive" : ""}`} aria-pressed={acTests} onClick={() => setAcTests(!acTests)}>{acTests ? "with the three tests" : "without the tests"}</button>
         {" · "}Rule: {[{ k: "", label: "the account (28 Dec)" }, ...SG_PAPER].map((x) => <button key={x.k} type="button" className={`gm-link${acRule === x.k ? " positive" : ""}`} aria-pressed={acRule === x.k} onClick={() => setAcRule(x.k)}>{acRule === x.k ? "✓ " : ""}{x.k ? `paper: ${x.label}` : x.label}</button>).reduce<ReactNode[]>((a, b, i) => (i ? [...a, " · ", b] : [b]), [])}
         {paperT.length > 0 && <small className="entry-sub">On paper beside the account: {paperT.map((x) => `${x.label}: Fixed ${usd(x.f.profit)} (${x.f.n}), Ladder ${usd(x.l.profit)} (${x.l.n})`).join(" · ")}</small>}</>} />
+    <QuarterCard name="Golden Signals account" k={JSON.stringify([data.readAt, acTests, acRule])} data={data} ready={!loading} forms={Q_FORMS.filter((f) => f.k === "6h_clock")} lots={`the account's plan lots${acTests ? ", the three tests included" : ", without the tests"}`}
+      make={() => { const P = qInPeriod(signalsAcctTrades(planSources(data), acTests, rule)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, SG_SPEC, "ladder", data.four) }; }}
+      note="Here only 6 hours by the clock, on the account's Bounce, Reclaim and Break signals, not on Rebounds; the lists and what is sent do not change." />
     <section className="table-card"><div className="table-title"><div><p className="eyebrow">FIGURES</p><h2>The lists, the confirmed groups and Golden Gate itself</h2><p className="entry-sub">{secLabel}{sec === "Night" ? " · data only, not sent to anyone; from 02:00 PKT the bot is paused: those signals carry their paper result (own exit, one lot)" : ""}</p></div><span>{loading ? "Loading…" : `${rep?.period.tradingDays ?? 0} trading days`}</span></div>
       <div className="table-wrap"><table className="gs-table"><thead><tr><th>List</th><th>Signals</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>Total<span className="entry-sub">Run</span></th><th>Golden Map total<span className="entry-sub">win rate</span></th><th>Deepest drop</th><th>Losing days</th><th>Worst day</th><th>Best day</th><th>Losing weeks</th><th>A week</th><th>A day</th><th>Most / day</th></tr></thead>
         <tbody>{summary.length === 0 ? <tr><td className="empty" colSpan={15}>{loading ? "Loading…" : "No data."}</td></tr> : summary.map(([name, f]) => f && <tr key={name} className={name.startsWith("Golden Gate") || name.startsWith("Golden Harvest") ? "gs-gg" : name.startsWith("Confirmed") ? "gs-conf" : ""}>

@@ -49,7 +49,9 @@ import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
-import { acctLinesJson, gridAcctTrades, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
+import { boOpens, Q_FORMS, Q_NO_BO, qInPeriod, quarterJson } from "../../golden-demos/quarter";
+import { sizeTrades } from "../../golden-demos/planner";
+import { acctLine, acctLinesJson, gridAcctTrades, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
@@ -246,6 +248,8 @@ const TOOLS = [
         move_day_line: { type: "number", description: "Move-day targets: the score line 0.2 (default), 0.1 or 0.3" },
         move_day_target: { type: "number", description: "Move-day targets: first target 28 (default from 28 Dec, team part 1), 25, 20 or 30 dollars" },
         move_day_step: { type: "number", description: "Move-day targets: stop to the entry once 12 (default from 28 Dec, team part 1), 9, 7 or 11 dollars in front" },
+        quarter_paper: { type: "boolean", description: "28 Dec team note parts 2 and 3: Hold a quarter on paper since 26 Oct (6 hours with the day in plus and the Day guard, without the guard, by the clock alone, the day's end, a running day): each form with and without - quarters, what it adds, total, losing days, worst day, by week and by trading day, the minutes of the Day guard, and the Ladder line with its deepest fall with open trades" },
+        quarter_entry: { type: "string", description: "with quarter_paper: also the quarters of the trades entered in this hour or minute (UTC, YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM), each form (target minute, way out, price, what it adds)" },
         part1_paper: { type: "boolean", description: "28 Dec team note part 1: also the page with Move-day targets 28 and 12 against 25 and 9 on paper (total, trades, losing days, worst day, by week; one more engine run)" },
         move_day_entries_before_pkt: { type: "number", description: "Move-day targets: entries before 18 (default), 16 or 20 o'clock PKT" },
         switch_good_morning: { type: "string", description: "23 Dec note 5 'Good-morning Bounces': off, paper (default) or on. Box = high / low 06:00-06:59 PKT; good morning from the first M5 close 07:05-09:00 PKT out of the box with the daily trend; then taken Bounces M1-M6 at tide 4 with the trend, from 09:00 PKT: target $25 in place of $12, step $9 in place of $7" },
@@ -359,6 +363,8 @@ const TOOLS = [
       properties: {
         period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
         lots: { type: "string", description: LOTS_ARG_DESC },
+        quarter_paper: { type: "boolean", description: "28 Dec team note parts 2 and 3: Hold a quarter on paper since 26 Oct (the trades of its Golden Grid part, at the lot plan; the same forms and one with the day read without Golden Breakout): each form with and without - quarters, what it adds, total, losing days, worst day, by week and by trading day, the minutes of the Day guard, and the Ladder line with its deepest fall with open trades" },
+        quarter_entry: { type: "string", description: "with quarter_paper: also the quarters of the trades entered in this hour or minute (UTC, YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM), each form (target minute, way out, price, what it adds)" },
         move_day_paper: { type: "boolean", description: "28 Dec: also Harvest's two paper forms of the Move-day targets by trading day - 25 and 9 (before part 1 of the 28 Dec note) and without the targets - with total, losing days and worst day (two more engine runs, about ten seconds)" },
         from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
         to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
@@ -375,6 +381,8 @@ const TOOLS = [
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
         lots: { type: "string", description: LOTS_ARG_DESC + ". Golden Signals: the line of the card with the three tests (lots_tests=no: without); the one-lot figures stay one lot; the line's total = together.golden_map_at_lot (with the tests) / wide_tier_lot Golden Map (without)" },
+        quarter_paper: { type: "boolean", description: "28 Dec team note parts 2 and 3: Hold a quarter on paper since 26 Oct (the account's Bounce, Reclaim and Break signals with the three tests, 6 hours by the clock alone): each form with and without - quarters, what it adds, total, losing days, worst day, by week and by trading day, the minutes of the Day guard, and the Ladder line with its deepest fall with open trades" },
+        quarter_entry: { type: "string", description: "with quarter_paper: also the quarters of the trades entered in this hour or minute (UTC, YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM), each form (target minute, way out, price, what it adds)" },
         lots_tests: { type: "string", description: "with lots = fixed / ladder / weekly: yes (default) = the card's line with the three tests, no = without" },
         to: { type: "string", description: "Period end, not included (UTC); default 2026-12-11T22:00Z" },
         list: { type: "string", description: "Rows of this list: Top, Core, Wide, Confirmed Top, Confirmed Core, Confirmed Wide, Community (the Community view: Top + Reclaim M5-M6, 10:00-17:59 PKT), Old community (the old view, Core 09:00-17:59 PKT), the Reclaim M5-M6 list (22 Dec), the tests Reclaim New York, Break M5, or a paper list: R1, R1-18, RT, BT" },
@@ -479,6 +487,7 @@ function goldenFilter(a: Record<string, unknown>) {
   return { f, strat, demo };
 }
 
+const qDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}(:\d{2})?/.test(v.trim()) ? v.trim().slice(0, 16) : "");
 async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f, strat, demo } = goldenFilter(a);
   const data = await goldenForTools(pub);
@@ -608,6 +617,10 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
       return { note: "Golden Map, lot used, after cost, the period and switches of the request; 28 and 12 from the open of Mon 28 Dec (27 Dec 23:00 UTC)",
         page_28_12: { total: r2(A.profit), trades: A.n, losing_days: A.losingDays, worst_day: wd(A) }, paper_25_9: { total: r2(B.profit), trades: B.n, losing_days: B.losingDays, worst_day: wd(B) }, part1_makes: r2(A.profit - B.profit),
         by_week: wk.map((w) => { const x = g0.ddWeeks.get(w)?.profit ?? 0, y = p.ddWeeks.get(w)?.profit ?? 0; return { week_of: w, page_28_12: r2(x), paper_25_9: r2(y), part1_makes: r2(x - y) }; }) }; })(),
+    // 28 Dec (team note, parts 2 and 3): hold a quarter on paper, on request
+    hold_a_quarter: demo || a.quarter_paper !== true ? (demo ? null : "off, on paper: ask with quarter_paper: true (a few seconds)") : (() => {
+      const x = f.days === "all" ? g0 : computeGolden(data, { ...f, days: "all", dFrom: "", dTo: "" }), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc));
+      return quarterJson({ P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }, data.four, data.d1, boOpens(data), Q_FORMS, qDay(a.quarter_entry)); })(),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - COST * ONE_LOT * o.mn } })),
     // 15 Dec: the Golden Map card (follows every filter, the result filter included)
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
@@ -1014,6 +1027,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
         ...(a.move_day_paper === true ? { paper: HV_MD_FORMS.map((F) => { const M = hvMdPaper(data, src, sw, per, g.from, g.to, F.k); const wd = (w: { day: string; usd: number } | null) => (w ? { day: w.day, usd: m2(w.usd) } : null);
           return { form: M.label, lots: "its lot plan (3 % cut), after cost", board: { total: m2(M.total.with), trades: M.trades.with, losing_days: M.losing.with, worst_day: wd(M.worst.with) }, paper: { total: m2(M.total.without), trades: M.trades.without, losing_days: M.losing.without, worst_day: wd(M.worst.without) }, trades_changed: M.total.n,
             by_day: M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005).map((d) => ({ day: d.day, trades_changed: d.n, board: m2(d.with), paper: m2(d.without) })) }; }) } : {}) },
+      hold_a_quarter: a.quarter_paper !== true ? "off, on paper: ask with quarter_paper: true (a few seconds)" : (() => { const P = qInPeriod(rec);
+        return quarterJson({ P, T: sizeTrades(P, 1, HV_ACCT, "none", true).T, line: (p) => acctLine(p, HV_SPEC, "ladder", data.four), elig: (x) => (tier.get(x.key) ?? 0) === 0 }, data.four, data.d1, boOpens(data), [Q_FORMS[0], Q_NO_BO, ...Q_FORMS.slice(1)], qDay(a.quarter_entry)); })(),
       switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
       at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
       parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,
@@ -1053,6 +1068,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots, with and without the three tests
     const sgAcct = (tests: boolean) => { const T = signalsAcctTrades(sgSrc, tests).filter(inSg); return T.length ? acctLinesJson(T, SG_SPEC, data.four) : null; };
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, lots_line: lotsJson(sgPlan), tier_lots: rep.lots,
+      hold_a_quarter: a.quarter_paper !== true ? "off, on paper: ask with quarter_paper: true" : (() => { const P = qInPeriod(signalsAcctTrades(sgSrc, true));
+        return quarterJson({ P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, SG_SPEC, "ladder", data.four) }, data.four, data.d1, boOpens(data), Q_FORMS.filter((q) => q.k === "6h_clock"), qDay(a.quarter_entry)); })(),
       account_lines: { lots: "a quarter of the page lots: Top 0.5, Core 0.25, Wide 0.12; tests Reclaim M5-M6 0.25, Reclaim New York and Break M5 0.12", with_tests: sgAcct(true), without_tests: sgAcct(false) },
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),
       doubles_in_core: rep.lists.Core.signals.filter((x) => x.double).length,

@@ -8,11 +8,13 @@ import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
 import { COST, EMPTY_GOLDEN, loadGoldenFast, type DayMode, type GoldenData } from "../golden-demos/engine";
-import { BASIS_LABEL, HV_LOTS, type Basis, type PTrade } from "../golden-demos/planner";
+import { BASIS_LABEL, HV_LOTS, sizeTrades, type Basis, type PTrade } from "../golden-demos/planner";
 import PlanBox from "../golden-demos/plan-box";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
-import { HV_SPEC } from "../golden-demos/acct-lines";
+import { acctLine, HV_SPEC } from "../golden-demos/acct-lines";
+import QuarterCard from "../golden-demos/quarter-card";
+import { Q_FORMS, Q_NO_BO, qInPeriod } from "../golden-demos/quarter";
 import { planSources } from "../golden-signals/report";
 import SwitchCards from "../switch-cards/cards";
 import { isOn } from "../dashboard/switch-fams";
@@ -135,6 +137,10 @@ export default function GoldenHarvestPage() {
             {!L.length && <tr><td className="empty" colSpan={4}>No trade changed in this period.</td></tr>}</tbody></table></div>; })()}
       <p className="gm-plan-note gm-hv-note">Only the days where a form changed a trade are listed; the total line is the whole period. A move day = the 09:00 PKT score above the line.</p>
     </section>}
+
+    {!loading && <QuarterCard name="Golden Harvest" k={JSON.stringify([data.readAt, sw])} data={data} ready={!!src} forms={[Q_FORMS[0], Q_NO_BO, ...Q_FORMS.slice(1)]} lots="its lot plan (3 % cut)"
+      make={() => { const P = qInPeriod(rec); return { P, T: sizeTrades(P, 1, ACCT, "none", true).T, line: (p) => acctLine(p, HV_SPEC, "ladder", data.four), elig: (t) => (tier.get(t.key) ?? 0) === 0 }; }}
+      note="Only the trades of its Golden Grid part keep a quarter; signals, tests and breakouts stay as they are. The day in plus and the Day guard read every trade of the page; the second form reads them without Golden Breakout." />}
 
     {!loading && <section className="table-card"><div className="table-title"><div><p className="eyebrow">PAPER LINES · 23 DEC</p><h2>T2 · RM · TG on Harvest&apos;s own trades</h2>
       <p className="entry-sub">Paper only, no trade changes: from six years of back-test zones (RM and TG have not met one live day) · each trade at its Harvest lot, Golden Map, after $17 a lot · a trade marked by more than one line is under each; &quot;all three together&quot; counts it once</p></div></div>

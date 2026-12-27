@@ -4,10 +4,12 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
 import AcctLinesCard from "./acct-lines-card";
-import { GRID_SPEC, gridAcctTrades, gridPlanTrades, lotPlan } from "./acct-lines";
+import { acctLine, GRID_SPEC, gridAcctTrades, gridPlanTrades, lotPlan } from "./acct-lines";
+import QuarterCard from "./quarter-card";
+import { Q_FORMS, qInPeriod } from "./quarter";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "./lots-bar";
 import FixedAccountCard from "./fixed-account-card";
-import { gridEquity } from "./planner";
+import { gridEquity, sizeTrades } from "./planner";
 import { supabase } from "../supabase";
 import { NYL_KS, GRID_BASE_LOT, SIDE_STOP_USD, ONE_LOT, SC_SCOPES, SWITCH_LIVE, GRID_SW, ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
 import type { ScScope, DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
@@ -23,6 +25,7 @@ const LAYOUT = ALL_LAYOUT.map((fm) => ({ ...fm, cards: fm.cards.filter((c) => !c
 const LINES = ALL_LINES.filter((l) => !notUsed("grid", l.k));
 import type { Fig } from "../switch-cards/compute";
 import { isOn } from "../dashboard/switch-fams";
+import { gridOf } from "../dashboard/model";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
@@ -937,6 +940,10 @@ export default function GoldenDemosPage() {
           <tbody><tr><td><b>TOTAL</b><span className="entry-sub">{ch} trades changed</span></td><td className={cls(A.profit)}><b>{usd(A.profit)}</b><span className="entry-sub">{A.n} trades · losing days {A.losingDays} · worst {wd(A)}</span></td><td className={cls(B.profit)}>{usd(B.profit)}<span className="entry-sub">{B.n} trades · losing days {B.losingDays} · worst {wd(B)}</span></td><td className={cls(A.profit - B.profit)}><b>{usd(A.profit - B.profit)}</b></td></tr>
             {wk.map((w) => { const a = g0.ddWeeks.get(w)?.profit ?? 0, b = p1.g!.ddWeeks.get(w)?.profit ?? 0; return <tr key={w}><td>{w}</td><td className={cls(a)}>{usd(a)}</td><td className={cls(b)}>{usd(b)}</td><td className={cls(a - b)}>{usd(a - b)}</td></tr>; })}</tbody></table></div>; })()}
     </section>}
+
+    {!demo && <QuarterCard name="Golden Grid" k={String(data.readAt)} data={data} ready={!loading} forms={Q_FORMS} lots="the lot used"
+      make={() => { const x = gridOf(data, false), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }; }}
+      note="Worked out with the switch settings the demo account and the connector use, whatever is chosen on this page." />}
 
     {!demo && byDay.weeks.length > 0 && <section className="table-card">
       <div className="table-title"><h2>By week and trading day · script</h2><span className="tv-title-right">trading day to 17:00 New York (02:45 PKT flat) · 0.1 lot · cost $17 a lot</span></div>

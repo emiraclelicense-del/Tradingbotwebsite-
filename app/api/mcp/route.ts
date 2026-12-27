@@ -487,6 +487,8 @@ function goldenFilter(a: Record<string, unknown>) {
   return { f, strat, demo };
 }
 
+// a yes / no argument: true, also when a client sends it as text
+const asked = (v: unknown) => v === true || /^(true|yes|on|1)$/i.test(String(v ?? "").trim());
 const qDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}(:\d{2})?/.test(v.trim()) ? v.trim().slice(0, 16) : "");
 async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f, strat, demo } = goldenFilter(a);
@@ -610,7 +612,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
       const t = (k: "with_rules" | "without_rules" | "golden_map") => ({ trades: W.reduce((x, y) => x + y[k].trades, 0), usd: r2(W.reduce((x, y) => x + y[k].usd, 0)), after_cost: r2(W.reduce((x, y) => x + y[k].after_cost, 0)) });
       return W.length ? [...W, { week_of: `TOTAL${only}`, with_rules: t("with_rules"), without_rules: t("without_rules"), golden_map: t("golden_map"), golden_map_lot_used_after_cost: lw(g.ddAll) }] : W; })(),
     // 28 Dec (team note, part 1): Move-day targets 28 and 12 against 25 and 9 on paper (one more engine run, on request)
-    move_day_part1: demo || a.part1_paper !== true ? (demo ? null : "ask with part1_paper: true (one more engine run, a few seconds)") : (() => {
+    move_day_part1: demo || !asked(a.part1_paper) ? (demo ? null : "ask with part1_paper: true (one more engine run, a few seconds)") : (() => {
       if (!(f.md && f.mdU === 28 && f.mdS === 12)) return "the Move-day targets are not at 28 and 12 in this request";
       const p = computeGolden(data, { ...f, mdU: 25, mdS: 9 }), A = g0.stDD, B = p.stDD, wd = (x: typeof A) => (x.lowDay ? { day: x.lowDay.day, usd: r2(x.lowDay.usd) } : null);
       const wk = [...new Set([...g0.ddWeeks.keys(), ...p.ddWeeks.keys()])].sort();
@@ -618,7 +620,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         page_28_12: { total: r2(A.profit), trades: A.n, losing_days: A.losingDays, worst_day: wd(A) }, paper_25_9: { total: r2(B.profit), trades: B.n, losing_days: B.losingDays, worst_day: wd(B) }, part1_makes: r2(A.profit - B.profit),
         by_week: wk.map((w) => { const x = g0.ddWeeks.get(w)?.profit ?? 0, y = p.ddWeeks.get(w)?.profit ?? 0; return { week_of: w, page_28_12: r2(x), paper_25_9: r2(y), part1_makes: r2(x - y) }; }) }; })(),
     // 28 Dec (team note, parts 2 and 3): hold a quarter on paper, on request
-    hold_a_quarter: demo || a.quarter_paper !== true ? (demo ? null : "off, on paper: ask with quarter_paper: true (a few seconds)") : (() => {
+    hold_a_quarter: demo || !asked(a.quarter_paper) ? (demo ? null : "off, on paper: ask with quarter_paper: true (a few seconds)") : (() => {
       const x = f.days === "all" ? g0 : computeGolden(data, { ...f, days: "all", dFrom: "", dTo: "" }), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc));
       return quarterJson({ P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }, data.four, data.d1, boOpens(data), Q_FORMS, qDay(a.quarter_entry)); })(),
     by_new_york_day: demo ? [] : g.byDay.days.slice(0, 60).map(([d, o]) => ({ day: d, with_rules: { trades: o.n, usd: o.usd }, without_rules: { trades: o.rn, usd: o.rusd }, golden_map: { trades: o.mn, usd: o.map, after_cost: o.map - COST * ONE_LOT * o.mn } })),
@@ -1024,10 +1026,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       switch_board: Object.fromEntries(HV_FAMILIES.map(([fam, , l]) => [fam, Object.fromEntries(l.map(([k, n]) => [n, sw[k] ? "on" : "off"]))])),
       // 28 Dec (team note 1): Move-day targets on Harvest's Golden Grid trades, its settings, and with / without by day on request
       move_day_targets: { on: sw.md, settings: { score_line: 0.2, first_target_usd: HV_MD.mdU, stop_to_entry_after_usd: HV_MD.mdS, entries_before_pkt: "18:00", live: "28 and 12 from the open of Mon 28 Dec (27 Dec 23:00 UTC)" }, acts_on: "Bounces and Reclaims M1-M6 of Harvest's Golden Grid trades; signals, tests, breakouts and every lot as they are; the demo account takes the same exits",
-        ...(a.move_day_paper === true ? { paper: HV_MD_FORMS.map((F) => { const M = hvMdPaper(data, src, sw, per, g.from, g.to, F.k); const wd = (w: { day: string; usd: number } | null) => (w ? { day: w.day, usd: m2(w.usd) } : null);
+        ...(asked(a.move_day_paper) ? { paper: HV_MD_FORMS.map((F) => { const M = hvMdPaper(data, src, sw, per, g.from, g.to, F.k); const wd = (w: { day: string; usd: number } | null) => (w ? { day: w.day, usd: m2(w.usd) } : null);
           return { form: M.label, lots: "its lot plan (3 % cut), after cost", board: { total: m2(M.total.with), trades: M.trades.with, losing_days: M.losing.with, worst_day: wd(M.worst.with) }, paper: { total: m2(M.total.without), trades: M.trades.without, losing_days: M.losing.without, worst_day: wd(M.worst.without) }, trades_changed: M.total.n,
             by_day: M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005).map((d) => ({ day: d.day, trades_changed: d.n, board: m2(d.with), paper: m2(d.without) })) }; }) } : {}) },
-      hold_a_quarter: a.quarter_paper !== true ? "off, on paper: ask with quarter_paper: true (a few seconds)" : (() => { const P = qInPeriod(rec);
+      hold_a_quarter: !asked(a.quarter_paper) ? "off, on paper: ask with quarter_paper: true (a few seconds)" : (() => { const P = qInPeriod(rec);
         return quarterJson({ P, T: sizeTrades(P, 1, HV_ACCT, "none", true).T, line: (p) => acctLine(p, HV_SPEC, "ladder", data.four), elig: (x) => (tier.get(x.key) ?? 0) === 0 }, data.four, data.d1, boOpens(data), [Q_FORMS[0], Q_NO_BO, ...Q_FORMS.slice(1)], qDay(a.quarter_entry)); })(),
       switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
       at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
@@ -1068,7 +1070,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     // 24 Dec (account option note): the $50,000 account card at a quarter of the page lots, with and without the three tests
     const sgAcct = (tests: boolean) => { const T = signalsAcctTrades(sgSrc, tests).filter(inSg); return T.length ? acctLinesJson(T, SG_SPEC, data.four) : null; };
     return r2({ period: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), ...rep.period }, lots_line: lotsJson(sgPlan), tier_lots: rep.lots,
-      hold_a_quarter: a.quarter_paper !== true ? "off, on paper: ask with quarter_paper: true" : (() => { const P = qInPeriod(signalsAcctTrades(sgSrc, true));
+      hold_a_quarter: !asked(a.quarter_paper) ? "off, on paper: ask with quarter_paper: true" : (() => { const P = qInPeriod(signalsAcctTrades(sgSrc, true));
         return quarterJson({ P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, SG_SPEC, "ladder", data.four) }, data.four, data.d1, boOpens(data), Q_FORMS.filter((q) => q.k === "6h_clock"), qDay(a.quarter_entry)); })(),
       account_lines: { lots: "a quarter of the page lots: Top 0.5, Core 0.25, Wide 0.12; tests Reclaim M5-M6 0.25, Reclaim New York and Break M5 0.12", with_tests: sgAcct(true), without_tests: sgAcct(false) },
       lists: Object.fromEntries(LISTS.map((l) => [l, fig(rep.lists[l].fig)])), wide_tier_lot: fig(rep.wideTier),

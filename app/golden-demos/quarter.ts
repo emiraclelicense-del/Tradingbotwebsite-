@@ -201,6 +201,6 @@ export function quarterJson(x: QIn, four: FourData | null | undefined, d1: D1, b
       ladder: c.line ? { total: m2(c.line.total), losing_days: c.line.losing, worst_day: wd(c.line.worst), deepest_fall_with_open_trades: { usd: m2(c.line.fall.usd), from_utc: c.line.fall.from, utc: c.line.fall.t } } : null,
       adds_by_week: c.run ? c.sum.weeks.map((w) => ({ week_of: w.week, quarters: w.n, adds: m2(w.add) })) : null,
       day_guard: c.run?.guards.map((g) => ({ day: g.day, utc: iso(g.m), price: g.px, top: m2(g.top), top_utc: iso(g.topM), usual_top: m2(g.usual), day_result: m2(g.now), quarters: g.n, lots: m2(g.lots) })) ?? null })),
-    by_day: days.map((d) => ({ day: d, ...Object.fromEntries(C.map((c) => [c.k, m2(c.sum.days.get(d) ?? 0)])) })),
+    by_day: days.map((d) => ({ trading_day: d, ...Object.fromEntries(C.map((c) => [c.k, m2(c.sum.days.get(d) ?? 0)])) })),
     ...(entry ? { quarters_of_entry: C.flatMap((c) => (c.run?.Q ?? []).filter((q) => iso(q.s0).startsWith(entry)).map((q) => ({ form: c.k, key: q.key, play: ["Bounce", "Break", "Rebound", "Reclaim"][q.play], entry_utc: iso(q.s0), side: q.dir === 1 ? "buy" : "sell", entry: q.e, lot: q.lot, quarter_lot: q.q, first_target: q.t1p, target_utc: iso(q.t1m), out_utc: iso(q.m), out_price: q.px, out_by: q.why, adds: m2(q.add), adds_one_lot: m2(25 * (q.px - q.t1p) * q.dir), ...(q.marks ? { running_signs: q.marks } : {}) }))) } : {}) };
 }

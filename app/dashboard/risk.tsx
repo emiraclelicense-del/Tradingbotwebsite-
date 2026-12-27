@@ -1,12 +1,12 @@
 "use client";
-// Golden Dashboard, section J "Risk" (18 Dec design): the risk tiles, the live demo account against the script, the change-watch
+// Golden Dashboard, section J "Risk" (18 Dec design): the risk tiles, the live demo account against the page, the change-watch
 // flags with the daily trend watch, data health, the drawdowns, the longest losing runs and the 10 worst days and weeks with what lost.
 // The same numbers in the connector (golden_dashboard section "risk").
 import { useMemo } from "react";
-import { causeText, demoGap, riskData, type GapRow, type RowChange } from "./data-risk";
+import { causeText, riskData, type RowChange } from "./data-risk";
 import { todayData, todayTiles } from "./data";
 import { MultiLines } from "./charts";
-import type { EntryRow } from "../demo-accounts/demo";
+import { useFollow } from "../demo-accounts/follow-card";
 import type { GoldenData, LiveBar } from "../golden-demos/engine";
 import type { ZoneTouch } from "./data-cond";
 import type { Filters, Prod, Product } from "./model";
@@ -16,12 +16,12 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const dn = (d: string) => (d ? `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}` : "—");
 const span = (a: number, b: number | null) => { if (b == null) return "not back yet"; const h = (b - a) / 3600000; return h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed(1)} days`; };
 
-export default function Risk({ f, prods, from, to, label, utc, data, live, d0, zones, demo, changes }: { f: Filters; prods: Partial<Record<Product, Prod>>; from: number; to: number; label: string; utc: boolean;
-  data: Pick<GoldenData, "four" | "d1">; live: LiveBar[]; d0: number; zones: ZoneTouch[] | null; demo: EntryRow[] | null | undefined; changes: { n: number; last: RowChange[] } | null | undefined }) {
+export default function Risk({ f, prods, from, to, label, utc, data, live, d0, zones, changes }: { f: Filters; prods: Partial<Record<Product, Prod>>; from: number; to: number; label: string; utc: boolean;
+  data: Pick<GoldenData, "four" | "d1">; live: LiveBar[]; d0: number; zones: ZoneTouch[] | null; changes: { n: number; last: RowChange[] } | null | undefined }) {
   const p = prods[f.product];
   const K = useMemo(() => (p ? riskData(p, f, from, to, data) : null), [p, f, from, to, data]);
   const now = useMemo(() => { const D = todayData(prods, f, live, d0)[f.product]; return D ? todayTiles(D) : null; }, [prods, f, live, d0]);
-  const G = useMemo(() => (p && demo ? demoGap(f.product, p, demo, from, to) : null), [p, demo, f.product, from, to]);
+  const fo = useFollow(), G = fo.list?.find((x) => x.p === f.product) ?? null;   // 28 Dec: the four demo accounts against the pages
   if (!p || !K) return <p className="gd-empty">Working out…</p>;
   const { st, eq } = K;
   const tr = K.trend.slice(-60);
@@ -29,8 +29,6 @@ export default function Risk({ f, prods, from, to, label, utc, data, live, d0, z
   const csvWeeks = () => csvDownload("worst-weeks", ["week of", "result", "trades", "losing days", "what lost"], K.weeks.map((x) => [x.w, x.usd.toFixed(2), x.n, x.losingDays, causeText(x.why)]));
   const csvDd = () => csvDownload("drawdowns", ["from", "lowest", "depth", "back to the high", "time"], K.deep.map((e) => [new Date(e.from).toISOString(), new Date(e.lowT).toISOString(), e.low.toFixed(2), e.to ? new Date(e.to).toISOString() : "", span(e.from, e.to)]));
   const csvTrend = () => csvDownload("daily-trend-watch", ["day", "close", "ema20", "ema50", "distance", "turned"], K.trend.map((x) => [x.d, x.close, x.e20.toFixed(2), x.e50.toFixed(2), x.gap.toFixed(2), x.turned ? (x.up ? "up" : "down") : ""]));
-  const gapRow = (r: GapRow) => <tr key={r.k}><td>{dn(r.k)}</td><td className={tone(r.demo)}>{sg0(r.demo)} <small className="gd-sub">· {r.dn}</small></td><td className={tone(r.script)}>{sg0(r.script)} <small className="gd-sub">· {r.sn}</small></td>
-    <td className={tone(r.demo - r.script)}>{sg0(r.demo - r.script)}</td><td className={tone(r.slip)}>{sg0(r.slip)}</td><td className={tone(r.missed)}>{sg0(r.missed)} <small className="gd-sub">· {r.missedN}</small></td><td className={tone(r.lot)}>{sg0(r.lot)}</td><td className={tone(r.extra)}>{sg0(r.extra)} <small className="gd-sub">· {r.extraN}</small></td></tr>;
 
   return <div className="gd-sec">
     <div className="gd-tiles gd-tiles-4">
@@ -45,16 +43,17 @@ export default function Risk({ f, prods, from, to, label, utc, data, live, d0, z
       <Tile label="Losing weeks" value={<>{st.losingWeeks} <small>of {st.weeks}</small></>} note="the goal: none" />
     </div>
 
-    <Card title="Live demo against the script" sub={G ? `${G.acct.name} (account ${G.acct.n}, ${usd0(G.acct.balance)}): the demo's closed trades against the script's trades of the same days at the account's lots. The gap = slippage and fills (the same trades at the demo's lots) + missed trades + lot + trades only on the demo` : "The demo account's record"}>
-      {demo === undefined ? <p className="gd-empty">Reading the demo record…</p> : !G || !G.n ? <p className="gd-empty">No demo trades received yet: the EAs are not sending their demo record (trade_entries.demo_info is empty). This table fills in on its own once they do.</p> : <>
+    <Card title="Live demo against the page" sub={G ? `${G.name}: the demo account's own trades against the page's Ladder line since ${G.from}, at the same lots. Gap = demo minus page. Trade by trade on the Demo Accounts page` : "The demo account's record"}>
+      {fo.error && !G ? <p className="gd-empty">{fo.error}</p> : !G ? <p className="gd-empty">Reading the demo record…</p> : <>
         <div className="gd-tiles gd-tiles-4">
-          <Tile label="Open demo trades" value={G.open} />
-          <Tile label="Open risk at the stops" value={usd0(G.risk)} note={`${(G.riskPct * 100).toFixed(2)}% of the balance ${usd0(G.bal)}`} />
-          <Tile label="Account stop" value={usd0(G.line)} note={`the highest closed balance less ${usd0(G.acct.equity)}`} />
-          <Tile label="Distance to the stop" value={<span className={tone(G.toStop)}>{usd0(G.toStop)}</span>} note="if every open trade hit its stop" />
+          <Tile label="Demo balance" value={usd0(G.balance)} note={`start ${usd0(G.start)}, closed trades`} />
+          <Tile label="Open demo trades" value={G.openN} note={`${lots(G.openLots)} lots`} />
+          <Tile label="If every open trade hit its stop" value={G.openN && G.atStops != null ? <span className={tone(G.atStops)}>{sg0(G.atStops)}</span> : "—"} />
+          <Tile label="Account stop" value={usd0(G.stopLine)} note={`${usd0(G.balance - G.stopLine)} under the closed balance`} />
         </div>
-        {(["days", "weeks"] as const).map((k) => <div key={k} className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>{k === "days" ? "Day" : "Week of"}</th><th>Demo</th><th>Script</th><th>Gap</th><th>Slippage</th><th>Missed</th><th>Lot</th><th>Demo only</th></tr></thead>
-          <tbody>{G[k].slice(0, 15).map(gapRow)}</tbody></table></div>)}
+        {!G.days.length ? <p className="gd-empty">No demo trade yet since the start.</p> : <div className="gd-table-wrap gd-sticky"><table className="gd-table"><thead><tr><th>Day</th><th>Demo</th><th>Page</th><th>Gap</th><th>Price, cost</th><th>Lot</th><th>Missed</th><th>Extra</th><th>One side</th></tr></thead>
+          <tbody>{[...G.days.slice(0, 15), { day: "", ...G.total }].map((r) => <tr key={r.day || "all"}><td>{r.day ? dn(r.day) : <b>All</b>}</td><td className={tone(r.demo)}>{sg0(r.demo)} <small className="gd-sub">· {r.demoN}</small></td><td className={tone(r.page)}>{sg0(r.page)} <small className="gd-sub">· {r.pageN}</small></td><td className={tone(r.gap)}>{sg0(r.gap)}</td>
+            <td className={tone(r.gPrice)}>{sg0(r.gPrice)}</td><td className={tone(r.gLot)}>{sg0(r.gLot)}</td><td className={tone(r.gMissed)}>{sg0(r.gMissed)} <small className="gd-sub">· {r.missed}</small></td><td className={tone(r.gExtra)}>{sg0(r.gExtra)} <small className="gd-sub">· {r.extra}</small></td><td className={tone(r.gHalf)}>{sg0(r.gHalf)}</td></tr>)}</tbody></table></div>}
       </>}
     </Card>
 

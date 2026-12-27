@@ -4,7 +4,6 @@
 // turned": EMA 20 / EMA 50 of the daily closes); data health; the drawdowns and the time to the next high; the longest losing runs;
 // the 10 worst days and weeks with what lost. The same code for the page and the connector ("risk").
 import { tradingDayOf, tradingWeekOf } from "../trading-day";
-import { ACCOUNTS, PLAY_N, dayOf, parseDemo, tfMin, type DemoTrade, type EntryRow } from "../demo-accounts/demo";
 import { DEFAULT_FILTERS, SHORT, closedOf, statOf, type CT, type Filters, type Prod, type Product } from "./model";
 import { resultsData } from "./data";
 import { hmP, sg0, tfName } from "./ui-text";
@@ -61,56 +60,6 @@ function runsOf(ts: CT[], byDay: Map<string, number>) {
     if (v < 0) { if (!dn) { df = d; du = 0; } dn++; du += v; if (dn > bd.n || (dn === bd.n && du < bd.usd)) bd = { n: dn, usd: du, from: df, to: d }; } else dn = 0;
   }
   return { trades: best, days: bd };
-}
-
-// ---- the live demo account against the script ----
-// the account of each product: Golden Grid = account 5 (all four plays, base 0.2 x the lot used), Golden Signals = account 6 (Top 0.4,
-// Core 0.2, Wide 0.1, a test 0.1), Golden Harvest = account 7 (the product's own lots); a script trade at the account's lot =
-// its result a lot x that lot. The gap (demo - script) = slippage and fills (the same trades at the demo's own lots) + lot (the demo's
-// lots against the account's lots) - missed (script trades the demo has not) + extra (demo trades the script has not).
-// Golden Breakout: no demo account yet (24 Dec)
-const ACCT_OF: Partial<Record<Product, number>> = { grid: 5, signals: 6, harvest: 7 };
-const SIG_LOT: Record<string, number> = { Top: 0.4, Core: 0.2, Wide: 0.1, Test: 0.1 };
-const sKey = (r: CT["r"]) => { const p = (r.tk ?? r.key).split("|"); return p.length >= 4 ? `${r.play}|${p[2]}|${p[3]}` : ""; };
-export type GapRow = { k: string; demo: number; script: number; slip: number; lot: number; missed: number; extra: number; dn: number; sn: number; missedN: number; extraN: number };
-export function demoGap(product: Product, p: Prod, rows: EntryRow[], from: number, to: number) {
-  const acct = ACCOUNTS.find((a) => a.n === ACCT_OF[product]);
-  if (!acct) return null;
-  const all = rows.map(parseDemo).filter((t): t is DemoTrade => !!t && t.acct === acct.n);
-  const script = closedOf(p, { ...DEFAULT_FILTERS, product }, from, to, false);
-  const accLot = (t: CT) => (product === "grid" ? 0.2 * t.lot : product === "signals" ? (SIG_LOT[t.tier] ?? 0.1) * (t.r.play === 3 ? t.r.zl?.lot ?? 1 : 1) : t.lot);
-  const per = (t: CT) => (t.lot > 0 ? t.v / t.lot : 0);
-  const byKey = new Map<string, CT>(); for (const t of script) { const k = sKey(t.r); if (k) byKey.set(k, t); }
-  const day = new Map<string, GapRow>(), row = (k: string) => { let r = day.get(k); if (!r) day.set(k, (r = { k, demo: 0, script: 0, slip: 0, lot: 0, missed: 0, extra: 0, dn: 0, sn: 0, missedN: 0, extraN: 0 })); return r; };
-  const t0 = from / 1000, t1 = to / 1000, seen = new Set<string>();
-  const closed = all.filter((t) => !t.open && t.net != null && t.entry != null && t.entry >= t0 && t.entry < t1);
-  for (const t of closed) {
-    const s = byKey.get(`${PLAY_N[t.play]}|${tfMin(t.tf)}|${t.zone}`);
-    if (!s) { const r = row(dayOf(t.entry!)); r.demo += t.net!; r.dn++; r.extra += t.net!; r.extraN++; continue; }
-    seen.add(sKey(s.r));
-    const r = row(s.day), atDemo = per(s) * t.lots; r.demo += t.net!; r.dn++; r.slip += t.net! - atDemo; r.lot += atDemo - per(s) * accLot(s);
-  }
-  for (const s of script) { const r = row(s.day), v = per(s) * accLot(s); r.script += v; r.sn++; if (!seen.has(sKey(s.r))) { r.missed -= v; r.missedN++; } }
-  const days = [...day.values()].sort((a, b) => b.k.localeCompare(a.k));
-  const wk = new Map<string, GapRow>();
-  for (const d of days) { const w = tradingWeekOf(d.k), r = wk.get(w) ?? { k: w, demo: 0, script: 0, slip: 0, lot: 0, missed: 0, extra: 0, dn: 0, sn: 0, missedN: 0, extraN: 0 };
-    (Object.keys(d) as (keyof GapRow)[]).forEach((f) => { if (f !== "k") (r[f] as number) += d[f] as number; }); wk.set(w, r); }
-  // open risk now at the stops and the distance to the account stop (equity: the highest closed balance - the equity stop)
-  let bal = acct.balance, hi = acct.balance;
-  for (const t of all.filter((x) => !x.open && x.net != null).sort((a, b) => (a.exit ?? 0) - (b.exit ?? 0))) { bal += t.net!; hi = Math.max(hi, bal); }
-  const open = all.filter((t) => t.open), risk = open.reduce((a, t) => a + (t.entryPx != null && t.stop != null ? Math.abs(t.entryPx - t.stop) * t.lots * 100 : 0), 0);
-  const line = hi - acct.equity;
-  return { acct, n: all.length, days, weeks: [...wk.values()].sort((a, b) => b.k.localeCompare(a.k)), open: open.length, risk, bal, line, toStop: bal - risk - line, riskPct: bal > 0 ? risk / bal : 0 };
-}
-export type DemoGap = ReturnType<typeof demoGap>;
-export async function loadDemoRows(db: { from: (t: string) => any }): Promise<EntryRow[] | null> {
-  const out: EntryRow[] = [];
-  for (let k = 0; k < 20; k++) {
-    const { data, error } = await db.from("trade_entries").select("ea_key,side,demo_info").not("demo_info", "is", null).range(k * 1000, k * 1000 + 999);
-    if (error) return out.length ? out : null;
-    out.push(...(data ?? [])); if (!data || data.length < 1000) break;
-  }
-  return out;
 }
 
 // the change log of the frozen Golden rows (tv_trade_changes, item 3): what a Pine resend would have changed in a row older than

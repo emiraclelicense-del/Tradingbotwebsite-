@@ -40,8 +40,7 @@ import type { ZoneTouch } from "./data-cond";
 import Risk from "./risk";
 import Combos from "./combos";
 import DayView from "./day";
-import { loadDemoRows, loadRowChanges, type RowChange } from "./data-risk";
-import type { EntryRow } from "../demo-accounts/demo";
+import { loadRowChanges, type RowChange } from "./data-risk";
 
 type Sec = { k: string; label: string; ready: boolean };
 // 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
@@ -137,10 +136,7 @@ export default function GoldenDashboard() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   // the Day view (section L): the trading day shown; opened by tapping a day bar or a calendar day on Results
   const [dayPick, setDayPick] = useState("");
-  // the demo accounts' record (section J, live demo against the script), read once when Risk opens
-  const [demo, setDemo] = useState<EntryRow[] | null | undefined>(undefined);
   const riskOn = sec === "risk";
-  useEffect(() => { if (!riskOn || demo !== undefined) return; let alive = true; loadDemoRows(supabase).then((x) => { if (alive) setDemo(x ?? []); }); return () => { alive = false; }; }, [riskOn, demo]);
   const [changes, setChanges] = useState<{ n: number; last: RowChange[] } | null | undefined>(undefined);
   useEffect(() => { if (!riskOn || changes !== undefined) return; let alive = true; loadRowChanges(supabase).then((x) => { if (alive) setChanges(x); }); return () => { alive = false; }; }, [riskOn, changes]);
   // Golden Grid versions (20 Dec pack): the version, Live (team zones) or Back-test (engine zones, the team's files) and its year
@@ -276,7 +272,7 @@ export default function GoldenDashboard() {
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
             : s.k === "combinations" ? <Combos f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} />
             : s.k === "day" ? <DayView f={f} p={prods[f.product]} day={dayPick} setDay={setDayPick} utc={utc} data={data} />
-            : s.k === "risk" ? <Risk f={f} prods={prods} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} live={live} d0={d0} zones={zones} demo={demo} changes={changes} />
+            : s.k === "risk" ? <Risk f={f} prods={prods} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} live={live} d0={d0} zones={zones} changes={changes} />
             : s.k === "exits" ? <Exits f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} four={data.four} />
             : s.k === "zones" ? <Zones from={per.from > 0 ? new Date(per.from).toISOString().slice(0, 10) : ""} to={Number.isFinite(per.to) ? new Date(per.to + 86400000).toISOString().slice(0, 10) : ""} label={per.dayLabel} rows={loading ? [] : grid.all} four={data.four} />
             : s.k === "conditions" ? <Conditions f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} data={data} zones={zones} />

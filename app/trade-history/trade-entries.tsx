@@ -82,7 +82,7 @@ export default function TradeEntries({ isAdmin, botNames, inScope, scopeLabel }:
 
   useEffect(() => {
     async function load() {
-      const { data, error: loadError } = await supabase.from("trade_entries").select("*").order("trade_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
+      const { data, error: loadError } = await supabase.from("trade_entries").select("*").or("ea_key.is.null,ea_key.not.like.GF_*").order("trade_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
       if (loadError) { setError("Trade history is not ready yet. Run the Trade History block from supabase-schema.sql in Supabase."); return; }
       setEntries((data ?? []).map(toEntry));
     }

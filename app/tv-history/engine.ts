@@ -234,7 +234,7 @@ export async function loadTv(supabase: any, source: TvSource): Promise<{ trades:
   const error = loadError ? "Could not load the TradingView history." : "";
   // the live account trades of the same period (MT5 EA -> Trade History), matched by chart + order block
   // golden_info (Golden Gate EA exit profile log) only once the column exists - older databases load without it
-  const eaSel = async (cols: string) => supabase.from("trade_entries").select(cols).not("ea_key", "is", null).gte("created_at", new Date(Date.now() - 33 * 86400000).toISOString()).limit(2000);
+  const eaSel = async (cols: string) => supabase.from("trade_entries").select(cols).not("ea_key", "is", null).not("ea_key", "like", "GF_%").gte("created_at", new Date(Date.now() - 33 * 86400000).toISOString()).limit(2000);
   let eaRes = noLive ? { data: [], error: null } : await eaSel("ea_key, bot_name, result, pips, profit_usd, trend, golden_info");
   if (!noLive && eaRes.error) eaRes = await eaSel("ea_key, bot_name, result, pips, profit_usd, trend");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase

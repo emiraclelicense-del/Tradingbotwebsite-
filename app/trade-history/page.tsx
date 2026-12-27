@@ -30,7 +30,7 @@ export default function TradeHistoryPage() {
       const [{ data: { session } }, { data: resultBots }, { data: entryBots }] = await Promise.all([
         supabase.auth.getSession(),
         supabase.from("trade_results").select("bot_name"),
-        supabase.from("trade_entries").select("bot_name"),
+        supabase.from("trade_entries").select("bot_name").or("ea_key.is.null,ea_key.not.like.GF_*"),
       ]);
       setIsAdmin(Boolean(session));
       const names = new Set([...(resultBots ?? []), ...(entryBots ?? [])].map((row) => String(row.bot_name)));

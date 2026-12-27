@@ -17,7 +17,9 @@ import { loadZoneRows, zonesData } from "../../dashboard/data-zones";
 import { signalsData, testsProd } from "../../dashboard/data-signals";
 import { dayData } from "../../dashboard/data-day";
 import { combosData, MIN_DAYS, MIN_TRADES, type Combo } from "../../dashboard/data-combos";
-import { causeText, demoGap, loadDemoRows, loadRowChanges, riskData, type Causes } from "../../dashboard/data-risk";
+import { causeText, loadRowChanges, riskData, type Causes } from "../../dashboard/data-risk";
+import { COMPARE_NOTE, compareJson } from "../../demo-accounts/follow";
+import { loadCompare } from "../../demo-accounts/follow-data";
 import { dayLine, resultsData, rowParts, timeframesData, todayData, todayResults, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
 
@@ -294,19 +296,14 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
     const days: DayMode = dFrom || dTo ? "custom" : pick(a.days, DAYS, "all");
     const per = periodRange(days, dFrom, dTo), K = riskData(p, f, per.from, per.to, data), st = K.st, eq = K.eq;
     const live = await liveToday(pub), D = todayData({ [f.product]: p }, f, live, todayStart())[f.product]!, T = todayTiles(D);
-    const [zt, demo, chg] = await Promise.all([loadZoneTouches(db), loadDemoRows(pub), loadRowChanges(pub)]);
-    const G = demo ? demoGap(f.product, p, demo, per.from, per.to) : null;
+    const [zt, demo, chg] = await Promise.all([loadZoneTouches(db), loadCompare(pub, f.product), loadRowChanges(pub)]);
     const dd = (x: { usd: number; t: string; from: string } | undefined) => (x && x.usd < 0 ? { usd: m2(x.usd), low_utc: utc(Date.parse(x.t)), from_utc: utc(Date.parse(x.from)) } : null);
     const cj = (c: Causes) => Object.fromEntries(Object.entries(c).map(([k, x]) => [k, x ? { name: x.k, usd: m2(x.usd) } : null]));
-    const gr = (r: (NonNullable<typeof G>)["days"][number]) => ({ demo: m2(r.demo), demo_trades: r.dn, script: m2(r.script), script_trades: r.sn, gap: m2(r.demo - r.script), slippage: m2(r.slip), missed: m2(r.missed), missed_trades: r.missedN, lot: m2(r.lot), demo_only: m2(r.extra), demo_only_trades: r.extraN });
     return { ...base, section: "risk (J)", period: per.dayLabel, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}; equity figures for the Golden Map exit (open trades marked at every 1-minute close)`,
       tiles: { deepest_fall: dd(eq?.peak), deepest_fall_inside_minute: dd(eq?.peakIn), below_best_balance: dd(eq?.below), closed_drawdown: st.dd < 0 ? { usd: m2(st.dd), from_utc: utc(st.ddFrom), to_utc: utc(st.ddTo) } : null,
         worst_day: st.worstDay ? { day: st.worstDay.day, usd: m2(st.worstDay.usd) } : null, most_lots_open_at_once: eq ? { lots: m2(eq.mostLots), utc: eq.mostLotsT ? utc(Date.parse(eq.mostLotsT)) : null } : null,
         open_risk_now_at_the_stops: m2(T.stops), losing_days: `${st.losingDays} of ${st.days}`, losing_weeks: `${st.losingWeeks} of ${st.weeks}` },
-      live_demo: !G ? "the demo record could not be read" : !G.n ? `no demo trades received yet for ${G.acct.name} (account ${G.acct.n}): trade_entries.demo_info is empty` : {
-        account: `${G.acct.name} (account ${G.acct.n})`, balance_start: G.acct.balance, closed_balance: m2(G.bal), open_trades: G.open, open_risk_at_stops: m2(G.risk), open_risk_pct_of_balance: m2(G.riskPct * 100),
-        account_stop_line: m2(G.line), distance_to_account_stop: m2(G.toStop), note: "gap = demo - script = slippage (same trades, the demo's lots) + lot (the demo's lots against the account's lots) + missed (script trades not on the demo) + demo_only",
-        by_day: Object.fromEntries(G.days.map((r) => [r.k, gr(r)])), by_week: Object.fromEntries(G.weeks.map((r) => [r.k, gr(r)])) },
+      live_demo: demo.error ? `the demo record could not be read: ${demo.error}` : { note: `${COMPARE_NOTE}; since the start day, whatever the period asked; trade by trade in demo_accounts`, ...compareJson(demo.list[0]) },
       change_watch: K.flags.map((x) => ({ flag: x.t, on: x.on, detail: x.s })),
       daily_trend_watch: { note: "EMA 20 and EMA 50 of the daily gold closes, each seeded with the first close; turned = EMA 20 crossed EMA 50 that day", today: K.last ? { day: K.last.d, ema20: m2(K.last.e20), ema50: m2(K.last.e50), distance: m2(K.last.gap), ema20_above: K.last.up } : null,
         last_turn: K.lastTurn ? { day: K.lastTurn.d, to: K.lastTurn.up ? "up" : "down", ema50_warmed_up: K.lastTurn.warm } : null, daily_candles_from: K.trend[0]?.d ?? null, days: K.trend.slice(-Math.max(10, Math.min(400, Number(a.rows) || 30))).map((x) => ({ day: x.d, close: x.close, ema20: m2(x.e20), ema50: m2(x.e50), distance: m2(x.gap), turned: x.turned ? (x.up ? "up" : "down") : null })) },

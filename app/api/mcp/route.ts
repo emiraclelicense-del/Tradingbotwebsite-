@@ -44,6 +44,8 @@ const numOf = (v: unknown) => { const n = Number(String(v ?? "").split(",")[0].r
 const exitOf = (r: GRow) => { const x = r.times.find(([k]) => k.startsWith("Closed"))?.[1] ?? "", ok = !!x && Number.isFinite(Date.parse(x));
   return { exit_utc: ok ? x : null, exit_time_from: ok ? (r.details.includes(EXIT_FIX_NOTE) ? "recalculated on 1-minute candles" : r.details.some((d) => d.startsWith(MIN_NOTE) && d.includes("exit")) ? "minute from the 1-minute candles (the script stamped the chart candle)" : r.details.some((d) => d.startsWith("Exit time = the row's closed time")) ? "the row's closed time (chart candle; the script did not send the minute)" : "script") : r.rl?.pl == null ? "still open" : "not known (closed at the latest at the daily close, 16:45 New York)" }; };
 import { DASH_TOOL, dashboardTool, liveToday } from "./dashboard";
+import { COMPARE_NOTE, FOLLOW, compareJson, type FollowP } from "../../demo-accounts/follow";
+import { loadCompare } from "../../demo-accounts/follow-data";
 import { REPLAY_TOOLS, replayTool } from "./replay";
 import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
@@ -107,11 +109,14 @@ const TOOLS = [
   ...REPLAY_TOOLS,
   {
     name: "demo_accounts",
-    description: "Demo Accounts page (16 Dec, 7 MT5 demo accounts): the kill switch state (one switch for all accounts) and every account-protection guard the EAs reported (missing stop loss, stop kept, lot capped by the 3% cap, max lots, daily / equity stop, kill switch, new trade refused). Times UTC, newest first.",
+    description: "Demo Accounts page (28 Dec: four MT5 demo accounts that copy the pages of Golden Grid, Golden Signals, Golden Harvest and Golden Breakout). accounts = each account against its page (the account card's Ladder line, same lots), in total and by trading day: trades missed or extra, results and what the gap comes from; with product and trades = all or differences also trade by trade: entry and exit time and price, lot, result, gap. Also the kill switch state (one switch for all accounts) and every account-protection guard the EAs reported (account stop, day end, stop kept, kill switch, new trade refused). Times UTC, newest first.",
     inputSchema: {
       type: "object",
       properties: {
-        account: { type: "string", description: "Account name, e.g. Golden Bounce (default all)" },
+        account: { type: "string", description: "Guard events: account name, e.g. Golden Grid (default all)" },
+        product: { type: "string", description: "The comparison: grid, signals, harvest or breakout (default all four)" },
+        trades: { type: "string", description: "none (default), all or differences (missed, extra, closed on one side, another lot): the trades one by one" },
+        day: { type: "string", description: "The comparison: one trading day, YYYY-MM-DD (default all since the start)" },
         from: { type: "string", description: "Start, ISO time or YYYY-MM-DD (UTC)" },
         to: { type: "string", description: "End (exclusive), ISO time or YYYY-MM-DD (UTC)" },
         limit: { type: "number", description: "Max events, default 500, max 5000" },
@@ -791,9 +796,11 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       if (t) q = q.lt("t", t);
       return q.order("t", { ascending: false });
     };
-    const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
+    const pq = String(a.product ?? "").toLowerCase().replace(/^golden[ _]/, ""), day = /^\d{4}-\d{2}-\d{2}$/.test(String(a.day ?? "")) ? String(a.day) : undefined, tr = a.trades === "all" || a.trades === "differences" ? a.trades : "none";
+    if (pq && !FOLLOW.some((x) => x.p === pq)) throw new Error("product = grid, signals, harvest or breakout");
+    const [{ rows, more }, cmp] = await Promise.all([paged(build, lim(a.limit, 500, 5000)), loadCompare(pub, (pq || undefined) as FollowP | undefined)]);
     return { kill_switch: { on: !!c?.kill, note: c?.note ?? "", since: c?.updated_at ?? null }, account: acc || "all", count: rows.length, ...note(more), guard_events: rows,
-      note_trades: "Per-account trades and results (point 5) are added once the demo accounts are connected." };
+      accounts_note: COMPARE_NOTE, ...(cmp.error ? { accounts_error: cmp.error } : { accounts: cmp.list.map((x) => compareJson(x, { trades: tr, day, limit: lim(a.limit, 200, 2000) })) }) };
   }
   if (name === "m1_candles") {
     const symbol = typeof a.symbol === "string" && a.symbol ? a.symbol.toUpperCase() : "XAUUSD";

@@ -9,11 +9,15 @@
 // they differ <out>/full_<product>.txt is written and the product uses every row until that file is taken away.
 // 28 Dec (light copy): with "light=1" in the data url the server reads only those rows itself (goldenLight): under a second in place of
 // about five. A product with full_<product>.txt reads the whole copy as before; "check" compares the light copy with a whole one.
-// usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check]
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+// 28 Dec (waiting orders, on PAPER): "wait" as the last argument writes what could wait at the broker now (app/golden-demos/waiting.ts)
+// to <out>/wait_<product>.json and its changes to <out>/waitlog_<product>_<trading day>.txt; the accounts' text is not touched.
+// usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check|wait]
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
-import { demoFeedText, recentRows } from "../app/dashboard/demo-feed";
+import { demoFeedText, recentRows, waitList } from "../app/dashboard/demo-feed";
 import type { Product } from "../app/dashboard/model";
+import type { Waits } from "../app/golden-demos/waiting";
+import { tradingDayOf } from "../app/trading-day";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
 const [p, out, fromArg = "", url = "http://127.0.0.1:3000/api/golden-data", mode = ""] = process.argv.slice(2) as [Product, string, string?, string?, string?];
@@ -55,6 +59,19 @@ if (mode === "check") {
   }
   if (bad) writeFileSync(fullFlag, `${new Date().toISOString()}${bad}\n`);
   console.log(`${new Date().toISOString()} ${p}: check ${bad ? `DIFFERENT${bad}` : said || "same"}, ${Math.round((Date.now() - t0) / 1000)} s`);
+  process.exit(0);
+}
+if (mode === "wait") {
+  const { data } = await read(isLight ? u0.toString() : url), from = [...froms].sort().at(-1)!, now = Date.now(), day = tradingDayOf(now);
+  const { px, near, list, have } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
+  type W = (typeof list)[number];
+  const file = `${out}/wait_${p}.json`; let old: W[] = []; try { old = (JSON.parse(readFileSync(file, "utf8")) as { list: W[] }).list; } catch { /* the first run */ }
+  const O = new Map(old.map((x) => [x.key, x])), N = new Set(list.map((x) => x.key)), show = (x: W) => [x.key.replace(/\|/g, " "), x.st, x.side, x.type, x.level, x.stop, x.lot, x.target, x.part].join("|"), ev: string[] = [], T = new Date(now).toISOString();
+  for (const x of list) { const y = O.get(x.key); if (!y) ev.push(`${T}|+|${show(x)}|${px}`); else if (show(y) !== show(x)) ev.push(`${T}|~|${show(x)}|${px}`); }
+  for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
+  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list })); renameSync(`${file}.tmp`, file);
+  if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
+  console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);
   process.exit(0);
 }
 const { data, res } = await read(isLight && full ? whole(q0()) : u0.toString(), isLight ? whole(q0()) : "");

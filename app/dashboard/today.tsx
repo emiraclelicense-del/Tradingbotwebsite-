@@ -12,7 +12,7 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 const SHOW_UNDER = false;
-export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void }) {
+export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx, dayMinute }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void; dayMinute?: React.ReactNode }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product], p = prods[f.product];
@@ -22,8 +22,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   const pxT = !loading && D?.bk.pxT ? Date.parse(D.bk.pxT) : 0;
   const pxNow = !loading && D ? D.bk.px : null;
   useEffect(() => { onPx?.(pxT, pxNow); }, [pxT, pxNow, onPx]);
-  if (loading) return <p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>;
-  if (!D || !p || !R) return <p className="gd-empty">No data.</p>;
+  if (loading) return <><p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>{dayMinute}</>;
+  if (!D || !p || !R) return <><p className="gd-empty">No data.</p>{dayMinute}</>;
   const bk = D.bk;
   const T = todayTiles(D), { open, stops, tgt, rowStops } = T;
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
@@ -68,6 +68,11 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
       {R.high && <small className="gd-sub">Green above zero, red below. Given back from the high: {sg0(R.now - R.high.whole)}.</small>}
     </Card>
 
+    {/* 28 Dec (user): the minute-by-minute charts and the closed-trade bars together, one under the other */}
+    <Card title="Open profit by the minute" sub="only the part still running · a trade leaves at its Golden Map exit" cls="gd-big"><DayChart pts={pts} k="open" utc={utc} /></Card>
+    {dayMinute}
+    <Card title="Today's closed trades" sub="In the order they closed; green = profit, red = loss"><ClosedBars closed={D.closed} utc={utc} /></Card>
+
     {/* 5. today's results, by play, skipped today */}
     <TodayCard R={R} f={f} hm={hm} />
 
@@ -87,10 +92,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
         </div>; })}{(() => { setPctAcct(prods[f.product]?.plan?.acct ?? 0); return null; })()}
     </div>
 
-    {/* 7. open profit by the minute, lots open, today's closed trades */}
-    <Card title="Open profit by the minute" sub="only the part still running · a trade leaves at its Golden Map exit" cls="gd-big"><DayChart pts={pts} k="open" utc={utc} /></Card>
+    {/* 7. lots open */}
     <Card title="Lots open" sub={`by play and side · ${bk.hitN} of ${bk.n} trades past the first target`}><LotsBox bk={bk} /></Card>
-    <Card title="Today's closed trades" sub="In the order they closed; green = profit, red = loss"><ClosedBars closed={D.closed} utc={utc} /></Card>
   </div>;
 }
 

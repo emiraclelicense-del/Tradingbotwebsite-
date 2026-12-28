@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { addDay, tradingDayOf } from "../../trading-day";
 import { LIVE_FILL } from "../../live-fill";
+import { saveWaits } from "../../waits";
+import type { WGate } from "../../golden-demos/waiting";
 
 // Webhook bridge -> tv_trades (TradingView History tab).
 // Reads the bridge (env TV_BRIDGE_URL = "http://<server>/<topic>", kept secret: the same topic feeds the MT5 EAs)
@@ -181,6 +183,8 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // after the entry. Its "E1 LIMIT FILLED" alert carries what the page needs to take it at once (side, levels, pot, released or
   // not), so the row is written at the fill as a running one; the script's own report replaces it
   const liveFills = new Map<string, { t: number; row: Row }>();
+  // 28 Dec (waiting orders, on paper): the newest gate alert of each chart and the Bounce limits that are out now (app/waits.ts)
+  const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; pot: string; rel: string }>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
@@ -193,6 +197,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     // (play 1, keys "GRB|...") and Golden Reclaim (play 2, "GRC|...") per zone; its zone / gate alerts are for the EA.
     // item: trigger unix|play|trade side|zone id|E1|SL|d|level|stop|traded|why|gate|own result|v0..v6|move for|move against|break|touch|2b|beyond|gate inputs
     if (a.src === "rr") {
+      if (a.event === "gate" && symbol === "XAUUSD" && typeof a.buy === "string" && typeof a.sell === "string" && typeof a.t === "number" && !(gates[tf]?.t > a.t)) gates[tf] = { t: a.t, buy: a.buy, sell: a.sell };
       if (a.event === "history" && typeof a.items === "string")
         for (const item of a.items.split(";")) {
           const p = item.split("|"), unix = Number(p[0]);
@@ -256,6 +261,10 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
           take_profit: tps ? tps.split("/").join(" / ") : null, tp_hit: int(hit), filled: int(fil), max_move: num(move), max_against: num(against), trend: trendOf(trd), market: marketOf(mk), adx: num(ax), after_sl: psq === "1" || psq === "2" ? num(psl) : null, after_sl_result: afterSlOf(psq), opened_at: unixIso(bounce ? op2 : op), pot: bounce ? potOf(op) : null, exit_price: bs ? num(ex) : null, reason: bs ? why || "" : null, er20: bs ? num(er) : null, range_ratio: bs ? num(rr) : null, gate_info: gsfx && gi ? gi : null, virtual_info: gsfx && vparts.length >= 2 && vparts[0] ? vparts.join("|") : null, from_history: true }));
       }
       continue;
+    }
+    if (lpre === "BGXI|" && symbol === "XAUUSD" && id && typeof env.time === "number" && ["limits", "cancel", "fill", "close", "result"].includes(String(a.event))) {
+      const k = `${lpre}${symbol}|${tf}|${id[0]}`, was = limitsOut.get(k);
+      if (!was || was.t <= env.time) limitsOut.set(k, { t: env.time, on: a.event === "limits", pot: potOf(a.pot) ?? "SKIP", rel: a.rel === "B" || a.rel === "C" ? a.rel : "" });
     }
     if ((a.event === "limits" || a.event === "fill") && id && fmt(a.sl)) {
       const k = `${lpre}${symbol}|${tf}|${id[0]}`;
@@ -377,5 +386,6 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // the newest gold 1-minute candle (unix s): the demo feed works the trades out again at once when it changes (28 Dec)
   let m1 = 0;
   if (!opt.minute) try { const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1); m1 = data?.[0]?.t ? Math.floor(Date.parse(String(data[0].t)) / 1000) : 0; } catch { m1 = 0; }
+  if (!opt.minute) try { await saveWaits(db, gates, Object.fromEntries([...limitsOut].filter(([, x]) => x.on).map(([k, x]) => [k, { pot: x.pot, rel: x.rel }]))); } catch { /* on paper only: never fails the sync */ }
   return Response.json({ ok: true, trades: list.length - skipped, sig, m1, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }

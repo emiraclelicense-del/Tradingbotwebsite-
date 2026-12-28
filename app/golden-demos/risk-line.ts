@@ -4,7 +4,7 @@
 // stop. A trade is open from its entry minute to the minute of its Golden Map exit (a trade still open: to now). Its value at
 // the stop: (stop - entry) x lot x 100 - $17 x lot; after a part out at the first target, that part stays banked and only the
 // rest is at the stop. Lots = the lots used (Golden Grid: base lot 0.1). In dollars and in % of the $100,000 account.
-import { COST, num, rowMapExitMs, type Row } from "./engine";
+import { COST, num, rowMapExitMs, usedOf, type Row } from "./engine";
 import { FIX_ACCT } from "./fixed-account";
 import { stopOf } from "./stop-of";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
@@ -18,7 +18,7 @@ export function riskTrade(r: Row, lot: number, nowMin: number): RiskTrade | null
   const open = r.rl.pl == null, x = open ? Math.max(s0 + 1, nowMin + 1) : Math.max(s0, Math.floor(rowMapExitMs(r) / 60000));
   if (!(x > s0)) return null;
   const dir = r.side.toLowerCase() === "buy" ? 1 : -1, at = (st - e) * dir * 100;
-  const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
+  const t1 = r.xp?.t1, u = usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
   const pmRaw = f && t1?.hit && t1.t && t1.px != null ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   const pm = Number.isFinite(pmRaw) && pmRaw > s0 && pmRaw < x ? pmRaw : Infinity;
   const pre = at * lot - COST * lot, post = pm === Infinity ? pre : (t1!.px! - e) * dir * f * lot * 100 + at * (1 - f) * lot - COST * lot;

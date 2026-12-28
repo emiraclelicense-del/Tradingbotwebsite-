@@ -10,7 +10,7 @@
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as LC from "lightweight-charts";
-import { COST, SESSION_LABELS, sessionOf, type OpenBook, type Session } from "../golden-demos/engine";
+import { COST, SESSION_LABELS, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
@@ -46,11 +46,12 @@ export type LiveRow = { key: string; play: number; tf: string; dir: number; lot:
 export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
   const c = COST - adj;
   return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
-    const m5Stop = b.m5 ? e - dir * 10 : null, zone = leadNum(r.stop);
-    const emg = r.es != null ? e - dir * r.es : r.rtc?.on ? e - dir * r.rtc.ed : null;
+    // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
+    const moved = r.ls != null || b.f > 0, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
+    const emg = moved ? null : r.es != null ? e - dir * r.es : r.rtc?.on ? e - dir * r.rtc.ed : null;
     const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
-    return { key: r.tk ?? r.key, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: r.mx?.used ?? "Run", e, t0: Date.parse(r.rl!.t0),
-      stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: r.es != null || r.rtc?.on ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: r.es != null || !!r.rtc?.on };
+    return { key: r.tk ?? r.key, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
+      stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on) };
   });
 }
 const label = (x: { play: number; tf: string; dir: number; lot?: number }) => `${SHORT[x.play]} ${tfName(x.tf)} ${x.dir === 1 ? "buy" : "sell"}${x.lot != null ? ` ${lots(x.lot)}` : ""}`;
@@ -412,14 +413,14 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
     </div>
 
-    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
+    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
         return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
-          <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
+          <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.e.toFixed(2)}<small className="gd-sub"> · {new Date(r.t0 + 18000000).toISOString().slice(11, 16)}</small></td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
           <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b>{r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
           <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
-        : <tr><td colSpan={12} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
+        : <tr><td colSpan={13} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
     {fs && under}
     </>}
   </div>;

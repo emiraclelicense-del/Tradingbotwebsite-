@@ -3,7 +3,7 @@
 //  - closed = the trades closed in full by then and the parts closed by then (Golden Map exit Run / Split half, Guard 30 %), each
 //    after its own share of the $17 cost; open = the parts still running at the 1-minute close, after the cost of their own lots;
 //    whole = closed + open: the same figures as the tiles and the whole-day line of the Today page;
-//  - the lots open (buy / sell) and the number of trades; a trade counts from its entry minute to its exit minute;
+//  - the open profit and the lots open, buys and sells apart, and the number of trades; a trade counts from its entry minute to its exit minute;
 //  - risk = the parts still running if each one hits the stop it has AT THAT MINUTE, after cost: the first stop of the row (stop-of.ts,
 //    as the tile "If stops hit"), after the part at the first target the runner stop of the Golden Map exit (the entry, a Bounce
 //    entry + $1), a Golden Breakout its trailing stop. At the last minute it is the tile's figure;
@@ -19,7 +19,7 @@ import { closedOf, openOf, t0Of, type CT, type ExitK, type Filters, type Prod } 
 import { addDay, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 
 export const FIRST_DAY = "2026-10-26";
-export type DcPt = { t: number; whole: number; closed: number; open: number; buy: number; sell: number; n: number; risk: number };
+export type DcPt = { t: number; whole: number; closed: number; open: number; ob: number; os: number; buy: number; sell: number; n: number; risk: number };   // ob / os = the open profit of the buys / the sells
 type Pt = { v: number; t: number };
 export type DayChartData = {
   day: string; d0: number; d1: number; pts: DcPt[]; running: boolean;   // running = the day is not over yet
@@ -120,9 +120,9 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   const pts: DcPt[] = [];
   for (let i = a, c = NaN; i <= z; i++) {
     if (!Number.isNaN(px[i])) c = px[i];
-    const m = m0 + i; let closed = 0, open = 0, buy = 0, sell = 0, n = 0, risk = 0;
-    for (const t of T) { if (m < t.s0) continue; const [cl, o, q, s] = at(t, m, c); closed += cl; open += o; risk += s; if (q > 0) { if (m >= (t.n0 ?? -Infinity)) n++; if (t.dir === 1) buy += q; else sell += q; } }
-    pts.push({ t: m * 60000, whole: r2(closed + open), closed: r2(closed), open: r2(open), buy: r2(buy), sell: r2(sell), n, risk: r2(risk) });
+    const m = m0 + i; let closed = 0, open = 0, ob = 0, buy = 0, sell = 0, n = 0, risk = 0;
+    for (const t of T) { if (m < t.s0) continue; const [cl, o, q, s] = at(t, m, c); closed += cl; open += o; if (t.dir === 1) ob += o; risk += s; if (q > 0) { if (m >= (t.n0 ?? -Infinity)) n++; if (t.dir === 1) buy += q; else sell += q; } }
+    pts.push({ t: m * 60000, whole: r2(closed + open), closed: r2(closed), open: r2(open), ob: r2(ob), os: r2(r2(open) - r2(ob)), buy: r2(buy), sell: r2(sell), n, risk: r2(risk) });
   }
   const last = pts.length ? minOf(pts[pts.length - 1].t) : m0, first = pts[0]?.t ?? d0;
   const hi: Pt = { v: pts[0]?.whole ?? 0, t: first }, lo: Pt = { ...hi }, risk: Pt = { v: 0, t: first }, most = { lots: 0, t: first }, drop = { v: 0, from: first, to: first };

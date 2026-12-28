@@ -55,7 +55,7 @@ function View({ D, acct, utc, showLosers }: { D: DayChartData; acct: number; utc
   const pct = (v: number) => (acct > 0 && Math.round(v) !== 0 ? <span className="gd-dc-pct"> ({v > 0 ? "+" : "−"}{Math.abs((v / acct) * 100).toFixed(2)}%)</span> : null);
   const nT = D.won + D.lost, back = Math.min(0, end.whole - D.hi.v), run = D.running;
   const tile = (l: React.ReactNode, v: number, note: React.ReactNode, tip?: string) => <div title={tip}><span>{l}</span><b className={T(v)}>{usd(v)}{pct(v)}</b><small>{note}</small></div>;
-  const chip = (l: string, v: React.ReactNode, cls: string, key?: keyof Show) => { const body = <><span><i className={cls} />{l}</span><b>{v}</b></>;
+  const chip = (l: string, v: React.ReactNode, cls: string, key?: keyof Show, sides?: [string, string]) => { const body = <><span><i className={cls} />{l}</span><b>{v}</b>{sides && <small><span>buys {sides[0]}</span><span>sells {sides[1]}</span></small>}</>;
     return key ? <button type="button" className={show[key] ? "on" : ""} aria-pressed={show[key]} onClick={() => setShow((o) => ({ ...o, [key]: !o[key] }))} title={`${show[key] ? "Hide" : "Show"} ${l.toLowerCase()}`}>{body}</button> : <div className="gd-dc-fix">{body}</div>; };
   return <>
     <div className="gd-dc-tiles">
@@ -72,8 +72,8 @@ function View({ D, acct, utc, showLosers }: { D: DayChartData; acct: number; utc
       <div className="gd-dc-now"><span>{k < n - 1 ? "At" : run ? "Now" : "End"}</span><b>{hm(at.t)}</b></div>
       {chip("Result", <em className={T(at.whole)}>{usd(at.whole)}</em>, "res")}
       {chip("Closed", <em className={T(at.closed)}>{usd(at.closed)}</em>, "clo", "closed")}
-      {chip("Open", <em className={T(at.open)}>{usd(at.open)}</em>, "ope", "open")}
-      {chip("Lots", <>{lots(at.buy + at.sell)}<span className="gd-dc-pct"> in {at.n} trade{at.n === 1 ? "" : "s"}</span></>, "lot", "lots")}
+      {chip("Open", <em className={T(at.open)}>{usd(at.open)}</em>, "ope", "open", [usd(at.ob), usd(at.os)])}
+      {chip("Lots", <>{lots(at.buy + at.sell)}<span className="gd-dc-pct"> in {at.n} trade{at.n === 1 ? "" : "s"}</span></>, "lot", "lots", [lots(at.buy), lots(at.sell)])}
       {chip("Risk", <em className={T(at.risk)}>{usd(at.risk)}</em>, "rsk", "risk")}
     </div>
     <Plot D={D} show={show} whole={whole} k={k} hm={hm} onHover={setHv} onPick={setSel} />

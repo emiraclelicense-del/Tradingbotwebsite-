@@ -117,13 +117,15 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
   for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
   // the trades still open (not in the record yet): their plan lot (the Harvest page's lot plan, hvPicks) with the same 3 % cut; a
   // trade cut to 0 is not placed
-  const open = new Map<string, [Row, number]>(), acctOpen: PTrade[] = [];
-  for (const [k, p] of picks) if (p.r.rl && p.r.rl.pl == null) open.set(k, [p.r, p.lot]);
-  for (const [k, [r, l0]] of open) {
+  // 29 Dec: with its lot without the Afternoon lots for the 7% side limit (lc), as the closed trades have it (hvRecord): without it a
+  // trade counted larger while it was open than once closed, and an earlier trade's place changed when others closed
+  const open = new Map<string, [Row, number, number | undefined]>(), acctOpen: PTrade[] = [];
+  for (const [k, p] of picks) if (p.r.rl && p.r.rl.pl == null) open.set(k, [p.r, p.lot, p.af]);
+  for (const [k, [r, l0, af]] of open) {
     const pt = ptOf({ ...r, rl: { ...r.rl!, pl: 0 } } as Row, l0, 0), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : l0;
     if (!(l > 0)) continue;
     rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
-    const t = openPT(r, l0); if (t) acctOpen.push(t);
+    const t = openPT(r, l0); if (t) { if (af != null && af !== 1) t.lc = l0 / af; acctOpen.push(t); }
   }
   for (const b of boT) {
     if (b.x != null) continue;

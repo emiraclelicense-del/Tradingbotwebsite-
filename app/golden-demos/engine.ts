@@ -1822,8 +1822,15 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const rtRow = r.play === 3 && tf >= 1 && tf <= 6 && tide === 4 && um >= 240;
       const mdE_ = mdIn(r), gmE_ = gmIn(r);
       if (!scAny && !btAll && !rtRow && !mdE_ && !gmE_) continue;
-      const base: SimO = { sc: false, n: scN, c15: sc15, far: false, tgt: null, lk: 0 }, vOld0 = simGG(r, base);
-      if (!vOld0) continue;
+      const base: SimO = { sc: false, n: scN, c15: sc15, far: false, tgt: null, lk: 0 }; simEnd = false;
+      const vOld0 = simGG(r, base);
+      if (!vOld0) {
+        // 28 Dec (open trades): the script's close came before the 1-minute candle it closed on (a few seconds at the bar close): the
+        // exit in use is not known yet, so the row stays as it was while the script ran (it was open and closed at once, its target
+        // back at the script's own) until that candle is here
+        if (simEnd && PX && Math.floor(Date.parse(r.mx.t) / 60000) > PX.pb + PX.c.length - 1) e.row = { ...r, rl: { ...x, pl: null }, map: null, mx: undefined };
+        continue;
+      }
       const scO: SimO = { ...base, sc: true, far: scF }, vSc0 = scAny ? simGG(r, scO) : null, vF0 = scRow ? simGG(r, { ...scO, far: true }) : null;
       // the replay must give today's result (within $1, 1 lot) before a new rule may change it. A trade it does not reproduce (the
       // script's own Guard / runner steps differ) is kept as it is and marked not replayed (nr) when the rule would change its path;
@@ -1909,7 +1916,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         simEnd = false; const s = simGG(as(used, r), o);
         if (s && wait) {
           const b = s.why === "first target" ? null : simGG(as("Run", { ...r, xp: { ...r.xp, t1: ownT1.get(e) ?? t1 } }), { ...o, sc: false, far: false, tgt: null, lk: 0 });
-          if (!b || Date.parse(b.t) > Date.parse(s.t)) { end = s; if (t1) nt = { ...t1, px: s.tp, hit: !!s.t1, t: s.t1, fill: !!s.t1 }; }
+          if (!b || Date.parse(b.t) > Date.parse(s.t)) end = s;
+          if (t1) nt = { ...t1, px: s.tp, hit: !!s.t1, t: s.t1, fill: !!s.t1 };   // (also while the script's own report is awaited)
         } else if (!s && simEnd) {
           const L = simLive, em = en - dir * (used === "Guard" ? 15 : 20), px = o.tgt != null ? Math.round((en + dir * o.tgt) * 1000) / 1000 : ownT1.get(e)?.px ?? t1?.px ?? null;
           if (t1 && px != null) nt = { ...t1, px, hit: L.hit >= 0, t: L.hit >= 0 ? new Date(L.hit * 60000).toISOString() : "", fill: L.hit >= 0 };

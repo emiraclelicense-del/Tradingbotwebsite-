@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { addDay, tradingDayOf } from "../../trading-day";
 import { LIVE_FILL } from "../../live-fill";
+import { isSiteRow } from "../../golden-demos/site-rows";
+import { siteRowNow, todaysSiteRows } from "../../site-rows-db";
 import { saveWaits } from "../../waits";
 import type { WGate } from "../../golden-demos/waiting";
 
@@ -38,7 +40,7 @@ function merge(base: Row | undefined, add: Row): Row {
   const other = hist === add ? base : add;
   return { ...hist, best_run: hist.best_run ?? other.best_run, runs: hist.runs ?? other.runs,
     entry: add.entry ?? base.entry, stop_loss: hist.stop_loss ?? other.stop_loss, take_profit: add.take_profit ?? base.take_profit,
-    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? (other.reason === LIVE_FILL ? null : other.reason) ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, virtual_info: pickV(hist.virtual_info, other.virtual_info), from_history: base.from_history || add.from_history };
+    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? (other.reason === LIVE_FILL || isSiteRow(other) ? null : other.reason) ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, virtual_info: pickV(hist.virtual_info, other.virtual_info), from_history: base.from_history || add.from_history };
 }
 
 const COLS = "key, symbol, tf, side, closed_at, result, best_run, runs, entry, stop_loss, take_profit, tp_hit, filled, max_move, max_against, from_history";
@@ -184,7 +186,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // not), so the row is written at the fill as a running one; the script's own report replaces it
   const liveFills = new Map<string, { t: number; row: Row }>();
   // 28 Dec (waiting orders, on paper): the newest gate alert of each chart and the Bounce limits that are out now (app/waits.ts)
-  const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; pot: string; rel: string }>();
+  const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; ev: string; pot: string; rel: string }>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
@@ -264,7 +266,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     }
     if (lpre === "BGXI|" && symbol === "XAUUSD" && id && typeof env.time === "number" && ["limits", "cancel", "fill", "close", "result"].includes(String(a.event))) {
       const k = `${lpre}${symbol}|${tf}|${id[0]}`, was = limitsOut.get(k);
-      if (!was || was.t <= env.time) limitsOut.set(k, { t: env.time, on: a.event === "limits", pot: potOf(a.pot) ?? "SKIP", rel: a.rel === "B" || a.rel === "C" ? a.rel : "" });
+      if (!was || was.t <= env.time) limitsOut.set(k, { t: env.time, on: a.event === "limits", ev: String(a.event), pot: potOf(a.pot) ?? "SKIP", rel: a.rel === "B" || a.rel === "C" ? a.rel : "" });
     }
     if ((a.event === "limits" || a.event === "fill") && id && fmt(a.sl)) {
       const k = `${lpre}${symbol}|${tf}|${id[0]}`;
@@ -302,7 +304,10 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
 
   // merge with what is stored already (an older sync may hold the history or the entry of the same trade)
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
-  const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys(), ...virt.keys()])];
+  // 28 Dec (late entries): the Golden Bounces the script skips as RANGING and the Golden Breaks, written by the site in the minute their
+  // level is reached (the script reports them when its candle closes / at the day's close; its row then replaces the site's)
+  const lim = [...limitsOut], own = await todaysSiteRows(db, gates, Object.fromEntries(lim.filter(([, x]) => x.ev !== "cancel")), new Set(lim.filter(([, x]) => x.ev === "limits" || x.ev === "fill").map(([k]) => k.split("|")[2]))).catch(() => []);
+  const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys(), ...virt.keys(), ...own.map((r) => r.key)])];
   // the rows as stored now: a row that comes out the same is not written again (the minute sync stays light)
   const stored = new Map<string, Record<string, unknown>>();
   let extra = ["trend", "market", "adx", "after_sl", "after_sl_result", "opened_at", "pot", "exit_price", "reason", "er20", "range_ratio", "gate_info", "virtual_info"];
@@ -316,8 +321,9 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     if (error) return Response.json({ error: error.message }, { status: 500 });
     for (const old of (data ?? []) as unknown as Row[]) { stored.set(old.key, old as unknown as Record<string, unknown>); const add = rows.get(old.key); rows.set(old.key, add ? merge(old, add) : old); }
   }
+  for (const r of own) { const was = rows.get(r.key); if (was ? isSiteRow(was) && r.key.startsWith("GBRK|") : siteRowNow(r)) rows.set(r.key, r); }
   // a fill without a row yet (today's): written once the 1-minute candle before its minute is stored (the lot readings need it)
-  const waiting = [...liveFills].filter(([k, f]) => !rows.has(k) && tradingDayOf(f.t * 1000) === tradingDayOf(Date.now()));
+  const waiting = [...liveFills].filter(([k, f]) => (!rows.has(k) || isSiteRow(rows.get(k)!)) && tradingDayOf(f.t * 1000) === tradingDayOf(Date.now()));
   if (waiting.length) {
     const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1);
     const last = Math.floor(Date.parse(String((data as { t: string }[] | null)?.[0]?.t ?? "")) / 1000);
@@ -332,7 +338,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     const cut = freezeBefore(), txt = (v: unknown) => (emptyV(v) ? "" : String(v));
     const nrm = (v: unknown) => { if (emptyV(v)) return null; if (typeof v === "number" || typeof v === "boolean") return String(v); const x = String(v); return /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x) && Number.isFinite(Date.parse(x)) ? String(Date.parse(x)) : x; };
     for (const [k, old] of stored) {
-      if (!GOLDEN_KEY.test(k)) continue;
+      if (!GOLDEN_KEY.test(k) || isSiteRow(old)) continue;   // a row of the site waits for the script's own
       const t = Date.parse(String(old.opened_at || old.closed_at || ""));
       if (!Number.isFinite(t) || tradingDayOf(t) >= cut) continue;
       const now = rows.get(k); if (!now) continue;

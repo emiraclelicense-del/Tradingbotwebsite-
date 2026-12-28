@@ -6,8 +6,9 @@
 // own engine then decides on it: switches, 7% side limit and lot. Nothing here is read by a demo account.
 import { minutePx, type FourData } from "./four";
 import { kReader, type M1 } from "./kread";
-import { BREAK_TFS, pulseRule, type BrRow, type RrRow, type ScriptZone } from "./engine";
+import { pulseRule, type BrRow, type RrRow, type ScriptZone } from "./engine";
 import { LIVE_FILL } from "../live-fill";
+import { BREAK_TFS, closedAt, hours, lonHour, nyMin, type H1, type Px } from "./h1";
 
 /** a zone of zone_log: [chart, id (ms), side 1 / -1, top, bottom, SL, marked, first touch, left the list, mitigated] (minutes, 0 = not yet) */
 export type WZone = [tf: string, zid: number, dir: number, top: number, bottom: number, sl: number, marked: number, touched: number, out: number, mit: number];
@@ -19,40 +20,8 @@ export type WaitRows = { px: number; list: Wait[]; script: ScriptZone[]; skipped
 
 const RR_TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"]);
 const RR_WIN = 6900, H4 = 240, OLD_H = 72, REB_MIN_D = 4;
-const NY = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const LON = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" });
-const nyMin = (m: number) => { const [h, x] = NY.format(new Date(m * 60000)).split(":").map(Number); return h * 60 + x; };
 const isoM = (m: number) => new Date(m * 60000).toISOString().replace(".000Z", "+00:00");
 const utcM = (m: number) => new Date(m * 60000).toISOString().slice(0, 19).replace("T", " ");
-
-type Px = NonNullable<ReturnType<typeof minutePx>>;
-type H1 = { s: number[]; adx: (number | null)[]; up: (number | null)[]; atr: (number | null)[]; c: number[] };
-/** closed H1 candles of the 1-minute candles: Wilder ADX (14), EMA 50 against EMA 200, ATR (14) */
-function hours(px: Px): H1 {
-  const s: number[] = [], h: number[] = [], l: number[] = [], c: number[] = [];
-  for (let i = 0; i < px.c.length; i++) {
-    if (Number.isNaN(px.c[i])) continue;
-    const k = Math.floor((px.pb + i) / 60);
-    if (s[s.length - 1] !== k) { s.push(k); h.push(px.h[i]); l.push(px.l[i]); c.push(px.c[i]); }
-    else { const j = s.length - 1; h[j] = Math.max(h[j], px.h[i]); l[j] = Math.min(l[j], px.l[i]); c[j] = px.c[i]; }
-  }
-  const n = 14, adx: (number | null)[] = [], up: (number | null)[] = [], atr: (number | null)[] = [];
-  let tr = 0, dp = 0, dm = 0, dx: number[] = [], a: number | null = null, f = c[0], g = c[0];
-  for (let i = 0; i < s.length; i++) {
-    const t = i ? Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1])) : h[i] - l[i];
-    const u = i ? h[i] - h[i - 1] : 0, d = i ? l[i - 1] - l[i] : 0, p = u > d && u > 0 ? u : 0, q = d > u && d > 0 ? d : 0;
-    if (i < n) { tr += t / n; dp += p / n; dm += q / n; } else { tr += (t - tr) / n; dp += (p - dp) / n; dm += (q - dm) / n; }
-    if (i >= n && tr > 0) {
-      const sum = dp + dm, x = sum > 0 ? (100 * Math.abs(dp - dm)) / sum : 0;
-      if (a == null) { dx.push(x); if (dx.length === n) { a = dx.reduce((y, z) => y + z, 0) / n; dx = []; } } else a += (x - a) / n;
-    }
-    f += (2 / 51) * (c[i] - f); g += (2 / 201) * (c[i] - g);
-    adx.push(a); up.push(i > 200 ? (f > g ? 1 : -1) : null); atr.push(i >= n ? tr : null);
-  }
-  return { s, adx, up, atr, c };
-}
-/** the index of the last H1 candle closed at minute m */
-const closedAt = (H: H1, m: number) => { const k = Math.floor(m / 60) - 1; let a = 0, b = H.s.length; while (a < b) { const x = (a + b) >> 1; if (H.s[x] <= k) a = x + 1; else b = x; } return a - 1; };
 
 /** Golden Pulse of a Reclaim at minute m: H1 efficiency (12) and the day's range (from 22:00 UTC) in H1 ATR (14) */
 export function pulseAt(px: Px, H: H1, m: number): { eff: number; drr: number } | null {
@@ -108,7 +77,7 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
     // Golden Break: a stop 8 pips beyond the zone SL for 4 hours from the first touch, not in a Bounce pot and not in London at the touch
     const kb = `GBRK|${id}`, lb = sl - dir * 0.8;
     if (BREAK_TFS.has(tf) && now - tM <= H4 && near(lb) && !has(kb) && reach(tM, lb, dir === 1) == null) {
-      const i = closedAt(H, tM), a = H.adx[i], up = H.up[i], tr = up === dir ? 1 : -1, lh = Number(LON.format(new Date(tM * 60000)));
+      const i = closedAt(H, tM), a = H.adx[i], up = H.up[i], tr = up === dir ? 1 : -1, lh = lonHour(tM);
       const pot = a != null && ((tr === 1 && a >= 25 && a <= 40) || (tr === -1 && ((a >= 20 && a < 25) || a > 40)));
       if (a != null && up != null && !pot && !(lh >= 8 && nyMin(tM) < 480)) {
         // the marks of the gate's reason at the touch (script v1.42 fields 38-40): A against the trend, B with a weak trend outside Asia

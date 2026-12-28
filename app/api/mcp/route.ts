@@ -65,6 +65,7 @@ import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./z
 import { MT5_TOOL, mt5Read } from "./mt5";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 import { LIVE_FILL } from "../../live-fill";
+import { isSiteRow } from "../../golden-demos/site-rows";
 // News: where a row came from / where its actual came from, in words (18 Dec)
 const ROW_FROM: Record<string, string> = { feed: "ForexFactory calendar", manual: "added by hand", import: "calendar file" };
 const ACTUAL_FROM: Record<string, string> = { fxstreet: "FXStreet", fxempire: "FXEmpire", manual: "by hand", import: "calendar file" };
@@ -850,7 +851,12 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     };
     const { rows, more } = await paged(build, lim(a.limit, 500, 5000));
     // 28 Dec: a Golden Bounce written at its live fill (reason LIVE FILL ...) is still running in the script
-    return { play, count: rows.length, ...note(more), rows: rows.map((r) => ((r as { reason?: string }).reason === LIVE_FILL ? { ...(r as object), result: "running" } : r)) };
+    return { play, count: rows.length, ...note(more), rows: rows.map((r) => {
+      const x = r as { key?: string; reason?: string; virtual_info?: string };
+      if (x.reason === LIVE_FILL) return { ...x, result: "running" };
+      // and a row the site wrote itself in the minute its level was reached: the script's own row is not here yet
+      return isSiteRow(x) ? { ...x, ...(x.key?.startsWith("GBRK|") && !x.virtual_info?.split("|")[12] ? { result: "running" } : {}), written_by: "site (the script's own row replaces it)" } : r;
+    }) };
   }
   if (name === "ea_trades") {
     const build = () => {

@@ -4,6 +4,8 @@ import { boRows, gridTaken, type BoCand, type BoKeep } from "../golden-breakout/
 import { addDay, nyMinuteOfDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { dayCutMs, earlyCutMs } from "../early-close";
 import { LIVE_FILL } from "../live-fill";
+import { BREAK_TFS } from "./h1";
+import { isSiteRow } from "./site-rows";
 import PULSE from "./pulse.json";
 import SWEEP from "./sweep.json";
 import ORIGINAL from "./original.json";
@@ -478,7 +480,7 @@ export const stop100 = (entry: string, side: string) => { const e = num(entry); 
 //   (fills at the candle open, no M5-close stop, only the 200-pip emergency stop) -> those results are not shown.
 // (scripts v1.31 do this themselves: Break / Rebound / Reclaim do not send such a result, Bounce sends the virtual result "NO 1-MIN DATA")
 // - Golden Break charts M5, M10, M12, M15, M20, M30, H1 (an M6 alert ran by mistake); results of the current script only (31 fields, v1.30)
-export const BREAK_TFS = new Set(["5", "10", "12", "15", "20", "30", "60"]);
+export { BREAK_TFS };
 // 17 Dec (A4): ONE time format for every exported / connector time: "2026-12-17T03:16:36+00:00" (UTC, seconds, +00:00)
 export const isoT = (s?: string | null) => (s && Number.isFinite(Date.parse(s)) ? `${new Date(s).toISOString().slice(0, 19)}+00:00` : "");
 export const utc = (s?: string | null) => (s ? new Date(s).toISOString().slice(0, 19).replace("T", " ") : "");
@@ -589,7 +591,7 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
         .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
         .order("created_at", { ascending: false }).limit(5000),
       readAll((c) => sinceQ(supabase.from("tv_trades").select("key, tf, side, closed_at, created_at, virtual_info", c ? { count: "exact" } : undefined).or("key.like.GRB|%,key.like.GRC|%")).order("closed_at", { ascending: true }).order("key", { ascending: true })),
-      readAll((c) => sinceQ(supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, created_at, virtual_info", c ? { count: "exact" } : undefined).like("key", "GBRK|%")).order("opened_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => sinceQ(supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, created_at, virtual_info, from_history", c ? { count: "exact" } : undefined).like("key", "GBRK|%")).order("opened_at", { ascending: true }).order("key", { ascending: true })),
       readAll((c) => supabase.from("k_readings").select("key, v", c ? { count: "exact" } : undefined).neq("v", "").order("key")).catch(() => ({ rows: [], error: true })),
       canFetch ? fetch(`${host}/api/k-readings`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
       // one more try when it fails (a database statement timeout while the server is busy, 21 Dec)
@@ -599,8 +601,9 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
     // 1-minute candle before its entry (its lot needs both), and no longer than a day (the script reports every trade by its day's end)
     const kNow = new Set([...(kRes.rows as { key: string }[]).map((x) => x.key), ...Object.keys((kApi as { v?: Record<string, unknown> } | null)?.v ?? {})]);
     const f4 = (dayApi as { four?: FourData } | null)?.four, pxEnd = f4?.px && f4.pb != null ? f4.pb + f4.px.split(";").length - 1 : -1;
-    const liveOk = (r: Record<string, unknown>) => { const t = Date.parse(String(r.opened_at)); return kNow.has(String(r.key).replace("XAUUSD|", "")) && pxEnd >= Math.floor(t / 60000) - 1 && Date.now() - t < 26 * 3600000; };
-    const rows: Record<string, unknown>[] = (bRes.rows as Record<string, unknown>[]).filter((r) => r.reason !== LIVE_FILL || liveOk(r));
+    const liveOk = (r: Record<string, unknown>, days = false) => { const t = Date.parse(String(r.opened_at)); return kNow.has(String(r.key).replace("XAUUSD|", "")) && pxEnd >= Math.floor(t / 60000) - 1 && (days || Date.now() - t < 26 * 3600000); };
+    // and the rows the site wrote itself in the minute the level was reached (site-rows.ts), until the script's own row replaces them
+    const rows: Record<string, unknown>[] = (bRes.rows as Record<string, unknown>[]).filter((r) => (r.reason !== LIVE_FILL && !isSiteRow(r)) || liveOk(r));
     if (bRes.error) errors.push("Could not load the TradingView history.");
     const toZone = (r: Record<string, unknown>): ScriptZone => {
       const v = String(r.virtual_info ?? "").split("|");
@@ -658,7 +661,8 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
       return { key: String(r.key), tf: String(r.tf), side: String(r.side), trig: String(r.closed_at), traded: p[9] === "1", why: p[10] ?? "", gate: p[11] ?? "", lvl: p[7] ?? "", stp: p[8] ?? "", d: num(p[6]), own: num(p[12]),
         v: [13, 14, 15, 16, 17, 18, 19].map((i) => num(p[i])), mfe: num(p[20]), mae: num(p[21]), brk: unixUtc(p[22]), brkU: num(p[22]), touch: unixUtc(p[23]), m5: p[24] === "1", beyond: p[25] ?? "", ginp: p[26] ?? "", zid: p[3] ?? "", e1: p[4] ?? "", sl0: p[5] ?? "", strike: num(p[27]), split: num(p[28]), exitT: unixUtc(p[29] || cur.split("|")[29]), exitU: num(p[29] || cur.split("|")[29]), t1x: unixUtc(p[34]), ...flowPulse(String(r.key), String(r.side), p), fed: fedMark(num(p[0])), nowWhy: orig ? cur.split("|")[10] ?? "" : "" };
     };
-    const brRows: Record<string, unknown>[] = brRes.rows;
+    // (a Golden Break of the site has no end: over a holiday the script's rows came four days later)
+    const brRows: Record<string, unknown>[] = (brRes.rows as Record<string, unknown>[]).filter((r) => !isSiteRow(r) || liveOk(r, true));
     const toBr = (r: Record<string, unknown>): BrRow => {
       const cur = String(r.virtual_info ?? ""), orig = ORIG_V[String(r.key)];
       const p = (orig ?? cur).split("|");

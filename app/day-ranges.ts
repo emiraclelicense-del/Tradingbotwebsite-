@@ -49,6 +49,10 @@ async function candles(db: any, keep: boolean): Promise<C1[]> {
   return [...k.rows, ...tail];
 }
 
+/** gold's 1-minute candles since 1 September, the older ones from memory (site-rows-db.ts) */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const goldCandles = (db: any) => candles(db, true);
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function dayRanges(db: any, keep = false) {
   const rows = await candles(db, keep);

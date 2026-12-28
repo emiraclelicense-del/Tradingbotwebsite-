@@ -1,4 +1,5 @@
 // Golden Gate Updated: the data and every number of the page, shared by the page and the website connector (/api/mcp)
+import { addSeen, seenOf } from "./seen";
 import { boRows, gridTaken, type BoCand, type BoKeep } from "../golden-breakout/breakout";
 import { addDay, nyMinuteOfDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { dayCutMs, earlyCutMs } from "../early-close";
@@ -418,7 +419,7 @@ export const lateHours = (iso: string) => { const ms = Date.parse(iso); if (!Num
 export const KM = (KMOVE as unknown as { to: number; v: Record<string, (number | string)[]> }).v;
 const KM_BASE = new Set(Object.keys(KM));
 // a stored copy of the data (/api/golden-data): its Part K readings join the ones here (a key already here is kept, as in loadGolden)
-export const addKm = (km?: Record<string, (number | string)[]>) => { for (const [k, v] of Object.entries(km ?? {})) if (!(k in KM)) KM[k] = v; };
+export const addKm = (km?: Record<string, (number | string)[]>, seen?: Record<string, number>) => { addSeen(seen); for (const [k, v] of Object.entries(km ?? {})) if (!(k in KM)) KM[k] = v; };
 export type KInfo = { t15: boolean; s4: boolean; pos: number; gh: boolean; ms: number; cell: boolean | null; lot: number; clear: boolean; kdir: string; k3: boolean };
 export const kOf = (key: string, side: string, play: number): KInfo | null => {
   const v = KM[key.replace("XAUUSD|", "")]; if (!v) return null;
@@ -540,7 +541,7 @@ export async function loadGoldenFast(supabase: any, fresh = false): Promise<Gold
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = (await res.json()) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
-    addKm(d.km);
+    addKm(d.km, d.seen);
     return { ...d, live: lv.live, error: lv.error };
   } catch {
     return loadGolden(supabase);
@@ -548,8 +549,10 @@ export async function loadGoldenFast(supabase: any, fresh = false): Promise<Gold
 }
 
 // read the four plays from Supabase (the same rows and fixes the page shows); client = any Supabase client with read access
+// since / dayApi (28 Dec, the demo feed's light copy): only the rows closed from that time on, and the day readings
+// (/api/day-ranges) from the caller instead of a request
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): Promise<GoldenData> {
+export async function loadGolden(supabase: any, opt: { live?: boolean; since?: string; dayApi?: () => Promise<unknown> } = {}): Promise<GoldenData> {
   const errors: string[] = [];
     // Speed (17 Dec): every table is read at the same time, and the pages of 1,000 rows of one table too (the first page
     // gives the row count). Rows with the same time are put in key order, so every page boundary and every load gives the same
@@ -578,17 +581,19 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
     };
     const host = typeof window !== "undefined" ? "" : process.env.SITE_URL ? process.env.SITE_URL.replace(/\/+$/, "") : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";   // SITE_URL: own server (20 Dec)
     const canFetch = typeof window !== "undefined" || !!host;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sinceQ = (q: any) => (opt.since ? q.gte("closed_at", opt.since) : q);
     const [bRes, eaRes, rrRes, brRes, kRes, kApi, dayApi] = await Promise.all([
-      readAll((c) => supabase.from("tv_trades").select("*", c ? { count: "exact" } : undefined).like("key", "BGXI|%").gte("closed_at", "2026-10-01").order("closed_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => supabase.from("tv_trades").select("*", c ? { count: "exact" } : undefined).like("key", "BGXI|%").gte("closed_at", opt.since ?? "2026-10-01").order("closed_at", { ascending: true }).order("key", { ascending: true })),
       opt.live === false ? Promise.resolve({ data: [], error: null }) : supabase.from("trade_entries").select("*")
         .or("bot_name.ilike.%Golden Bounce%,bot_name.ilike.%Golden Break%,bot_name.ilike.%Golden Rebound%,bot_name.ilike.%Golden Reclaim%")
         .order("created_at", { ascending: false }).limit(5000),
-      readAll((c) => supabase.from("tv_trades").select("key, tf, side, closed_at, virtual_info", c ? { count: "exact" } : undefined).or("key.like.GRB|%,key.like.GRC|%").order("closed_at", { ascending: true }).order("key", { ascending: true })),
-      readAll((c) => supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, virtual_info", c ? { count: "exact" } : undefined).like("key", "GBRK|%").order("opened_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => sinceQ(supabase.from("tv_trades").select("key, tf, side, closed_at, created_at, virtual_info", c ? { count: "exact" } : undefined).or("key.like.GRB|%,key.like.GRC|%")).order("closed_at", { ascending: true }).order("key", { ascending: true })),
+      readAll((c) => sinceQ(supabase.from("tv_trades").select("key, tf, side, opened_at, closed_at, created_at, virtual_info", c ? { count: "exact" } : undefined).like("key", "GBRK|%")).order("opened_at", { ascending: true }).order("key", { ascending: true })),
       readAll((c) => supabase.from("k_readings").select("key, v", c ? { count: "exact" } : undefined).neq("v", "").order("key")).catch(() => ({ rows: [], error: true })),
       canFetch ? fetch(`${host}/api/k-readings`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
       // one more try when it fails (a database statement timeout while the server is busy, 21 Dec)
-      canFetch ? (async () => { for (let k = 0; k < 2; k++) { const j = await fetch(`${host}/api/day-ranges`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (j) return j; } return null; })() : Promise.resolve(null),
+      opt.dayApi ? opt.dayApi() : canFetch ? (async () => { for (let k = 0; k < 2; k++) { const j = await fetch(`${host}/api/day-ranges`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (j) return j; } return null; })() : Promise.resolve(null),
     ]);
     // 28 Dec (late entries): a Bounce written at its live fill, the script's trade still running: only with its Part K reading and the
     // 1-minute candle before its entry (its lot needs both), and no longer than a day (the script reports every trade by its day's end)
@@ -687,14 +692,16 @@ export async function loadGolden(supabase: any, opt: { live?: boolean } = {}): P
     const rrOut = ({ rb: rrRows.filter((r) => String(r.key).startsWith("GRB|")).map(toRr), rc: rrRows.filter((r) => String(r.key).startsWith("GRC|")).map(toRr) });
     // km: the Part K readings read here beyond kmove.json (a stored copy of the data carries them to the page)
     const km = Object.fromEntries(Object.entries(KM).filter(([k]) => !KM_BASE.has(k)));
-    return { readAt: new Date().toISOString(), bo: dj?.bo, four: dj?.four, d1: dj?.d1, h4, c1, sh: dj?.sh ?? {}, km, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
+    const seen = { ...seenOf(rows, (r) => r.opened_at ?? r.closed_at), ...seenOf(rrRows, (r) => r.closed_at), ...seenOf(brRows, (r) => r.opened_at ?? r.closed_at) };
+    addSeen(seen);
+    return { seen, readAt: new Date().toISOString(), bo: dj?.bo, four: dj?.four, d1: dj?.d1, h4, c1, sh: dj?.sh ?? {}, km, script: sz, skipped: skFix, live: lv, brk: brkOut, rr: rrOut, hidden: hiddenOut, quiet, error: errors[0] ?? "" };
 }
 
 // gold's trading-day ranges and the quiet day (/api/day-ranges): q = quiet, y = yesterday's range, a = the 20-day average
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number; n?: number };   // n = 1-minute candles of the day   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
 // bo = the Golden Breakout signals (/api/day-ranges); gt = the taken Golden Grid trades [entry (unix s), side] for its Golden Grid
 // point, worked out once on the server (golden-snapshot.ts) so every page and the connector use the same breakouts
-export type GoldenData = { readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export type GoldenData = { seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {

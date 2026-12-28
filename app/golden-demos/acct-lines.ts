@@ -17,6 +17,7 @@ import { qMoney, splitQ } from "./quarter";
 import { COST, type LotPlan, type Row } from "./engine";
 import { lotDown, type FourData } from "./four";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
+import { seenMs } from "./seen";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 export type AcctMode = "fixed" | "ladder" | "weekly";
@@ -32,7 +33,8 @@ const ladderStep = (bal: number, acct: number) => Math.min(LADDER.max, Math.max(
 
 // limit: the side limit in parts of the balance (0.07; null = no limit)
 export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
-  const ts = [...P].sort((a, b) => a.s0 - b.s0), T: STrade[] = [], A = spec.acct;
+  // 28 Dec: in the order the trades arrived (seen.ts; before that date and without an arrival time = the entry minute, as before)
+  const ts = P.map((t) => ({ t, k: seenMs(t.key, t.s0) })).sort((a, b) => a.k - b.k).map((x) => x.t), T: STrade[] = [], A = spec.acct;
   const refused: { t: PTrade; lot: number; atStops: number; line: number }[] = [], noStop: PTrade[] = [];
   const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
   // the closed balance at a minute: the account + the trades placed so far that closed before it
@@ -57,10 +59,11 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (spec.cap3 && t.stopD != null && t.stopD > 0) c = Math.min(c, 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100)); lC = Math.max(0.01, lotDown(c)); }
     if (limit != null) {
       if (t.rs == null) { noStop.push(t); continue; }
-      const m = t.s0, line = limit * dayBal;
+      const m = Math.floor(seenMs(t.key, t.s0) / 60000), line = limit * dayBal;
       let sum = lC * (t.rs * 100 + COST);
-      open = open.filter((o) => o.x > m);
-      for (const o of open) if (o.dir === t.dir && o.s0 <= m && o.x > m && !(o.t1m != null && o.t1m <= m) && o.rs != null) sum += (o.lotC ?? o.lotS) * (o.rs * 100 + COST);
+      // (a trade still open now counts too when t was entered in the minute now: its x is that minute)
+      open = open.filter((o) => o.run || o.x > m);
+      for (const o of open) if (o.dir === t.dir && o.s0 <= m && !(o.t1m != null && o.t1m <= m) && o.rs != null) sum += (o.lotC ?? o.lotS) * (o.rs * 100 + COST);
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
@@ -107,7 +110,7 @@ export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourD
 export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
   if (!r.rl) return null;
   const t = ptOf({ ...r, rl: { ...r.rl, pl: 0 } } as Row, lot, 0);
-  return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined } : null;
+  return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined, run: true } : null;
 }
 // the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
 export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {

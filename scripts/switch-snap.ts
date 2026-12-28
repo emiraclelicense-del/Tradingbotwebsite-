@@ -20,7 +20,7 @@ if (!res.ok) { console.error(`golden-data ${res.status}`); process.exit(1); }
 const readAt = res.headers.get("x-read-at") ?? "";
 const data = (await res.json()) as GoldenData;
 if (!Array.isArray(data.script) || !data.script.length) { console.error("golden-data: no rows"); process.exit(1); }
-addKm(data.km); data.live = [];
+addKm(data.km, data.seen); data.live = [];
 const f = swOf(p), keys = cardKeys(p, f), base = runOf(p, data, f), flips = new Map<string, Run>();
 for (const k of keys) { flips.set(k, runOf(p, data, flipOf(f, k))); dropRowCache(data); }
 const snap = encodeSnap(base.p, JSON.stringify(f), keys, base, flips, readAt);

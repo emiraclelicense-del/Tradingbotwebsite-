@@ -9,6 +9,9 @@ import { addKm, computeGolden, GRID_SW, loadGolden, loadLive, type GoldenData } 
 import { boKeepable, boKey, boRows, gridTaken, type BoKeep } from "./golden-breakout/breakout";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { dayRanges } from "./day-ranges";
+import { RECENT_DAYS, recentRows } from "./dashboard/demo-feed";
+import { tradingDayStart } from "./trading-day";
 
 // 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of every Golden Breakout signal, stored at the
 // minute of the signal in one file beside the two site folders (C:\sites\data\bo-points.json on the server), never worked out
@@ -85,9 +88,46 @@ export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: nu
   return store.building ?? startBuild(v);
 }
 function startBuild(v: string): Promise<Snap> {
-  const p: Promise<Snap> = build(v).finally(() => { if (store.building === p) { store.building = null; store.buildingV = ""; } });
+  // a light copy being read goes first (28 Dec): the work of a whole copy would hold it up for some seconds
+  const p: Promise<Snap> = (light.building ? light.building.then(() => undefined, () => undefined).then(() => build(v)) : build(v)).finally(() => { if (store.building === p) { store.building = null; store.buildingV = ""; } });
   store.building = p; store.buildingV = v;
   p.catch(() => undefined);
+  return p;
+}
+
+// ---------- 28 Dec: the demo feed's light copy ----------
+// The feed (scripts/demo-feed.ts) needs only the rows of the last days (recentRows): this copy reads only those, keeps the older
+// gold candles in memory and works out the Golden Grid point from the same rows: under a second instead of about five. Same shape
+// as the whole copy, plain JSON (this server only reads it itself). The stored points of the Golden Breakout signals are read, never
+// written here. key = the mark of the rows and the newest candle; maxAgeMs = a kept copy at most that old.
+export type Light = { at: number; key: string; from: string; body: Uint8Array; readAt: string; v: string; ms: string };
+const light: { last: Light | null; building: Promise<Light> | null; bKey: string } =
+  ((globalThis as { __goldenLight?: { last: Light | null; building: Promise<Light> | null; bKey: string } }).__goldenLight ??= { last: null, building: null, bKey: "" });
+async function buildLight(from: string, v: string, key: string): Promise<Light> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, pub = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, svc = process.env.SUPABASE_SERVICE_ROLE_KEY ?? pub;
+  if (!url || !pub || !svc) throw new Error("no database settings");
+  const t0 = Date.now(), o = { auth: { persistSession: false } };
+  let tDay = 0;
+  const since = new Date(tradingDayStart(from) - (RECENT_DAYS + 1) * 86400000).toISOString();
+  const all = await loadGolden(createClient(url, pub, o), { live: false, since, dayApi: () => dayRanges(createClient(url, svc, o), true).then((x) => { tDay = Date.now() - t0; return x; }) });
+  if (all.error) throw new Error(all.error);
+  if (!all.four || !all.d1 || !Object.keys(all.d1).length) throw new Error("no candles");
+  const t1 = Date.now(), d = recentRows(all, from);
+  const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null }).all) : undefined;
+  let bk: BoKeep | undefined;
+  try { bk = gt && existsSync(BO_KEEP) ? (JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep) : undefined; } catch { bk = undefined; }
+  const t2 = Date.now(), body = new Uint8Array(Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] })));
+  return (light.last = { at: t0, key, from, body, readAt: all.readAt ?? new Date(t0).toISOString(), v, ms: `read ${t1 - t0} (day ${tDay}) points ${t2 - t1} json ${Date.now() - t2}` });
+}
+export async function goldenLight(o: { from: string; v?: string; m1?: string; maxAgeMs?: number }): Promise<Light> {
+  const v = o.v ?? "", key = `${o.from}|${v}|${o.m1 ?? ""}`;
+  const ok = (l: Light | null) => !!l && l.from === o.from && (v ? l.key === key : Date.now() - l.at <= (o.maxAgeMs ?? 0));
+  // never a copy whose read began before this mark (its new rows could be missing): a read for another mark is waited for
+  while (light.building && (light.bKey !== key || !v)) { await light.building.catch(() => undefined); if (ok(light.last)) return light.last!; }
+  if (ok(light.last)) return light.last!;
+  if (light.building) return light.building;
+  const p: Promise<Light> = buildLight(o.from, v, key).finally(() => { if (light.building === p) { light.building = null; light.bKey = ""; } });
+  light.building = p; light.bKey = key; p.catch(() => undefined);
   return p;
 }
 
@@ -109,7 +149,7 @@ async function goldenForToolsRead(db: Parameters<typeof loadGolden>[0]): Promise
     const [snap, lv] = await Promise.all([goldenSnap({ maxAgeMs: 90_000 }), loadLive(db)]);
     const d = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
-    addKm(d.km);
+    addKm(d.km, d.seen);
     return { ...d, live: lv.live, error: lv.error };
   } catch {
     return loadGolden(db);

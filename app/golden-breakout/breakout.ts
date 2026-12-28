@@ -196,7 +196,7 @@ export function boPT(b: BoRow, risk: number, nowMin = Math.floor(Date.now() / 60
   if (!b.taken || b.e == null || !b.dist) return null;
   const s0 = Math.floor(b.t / 60), open = b.x == null || b.xp == null;
   return { key: b.key, play: 4, s0, x: open ? Math.max(s0 + 1, nowMin) : Math.max(s0, Math.floor(b.x! / 60)), e: b.e, dir: b.s, lot: risk / (100 * b.dist), v1: open ? 0 : (b.xp! - b.e) * b.s * 100 - BO_COST,
-    stopD: b.dist, day: tradingDayOf(b.t * 1000), rs: b.dist };
+    stopD: b.dist, day: tradingDayOf(b.t * 1000), rs: b.dist, ...(open ? { run: true } : {}) };
 }
 export const boMarks = (m: number) => [0, 1, 2, 3, 4, 5].map((j) => !!(m & (1 << j)));
 export const boNMarks = (m: number) => boMarks(m).filter(Boolean).length;

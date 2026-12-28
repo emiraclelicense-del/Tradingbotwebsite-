@@ -7,6 +7,8 @@
 // 28 Dec (faster still): only the rows of the last days before the start day are worked out (recentRows, the same text). With "check" as
 // the last argument nothing is written: the text from the recent rows and from every row are compared on one copy of the data; when
 // they differ <out>/full_<product>.txt is written and the product uses every row until that file is taken away.
+// 28 Dec (light copy): with "light=1" in the data url the server reads only those rows itself (goldenLight): under a second in place of
+// about five. A product with full_<product>.txt reads the whole copy as before; "check" compares the light copy with a whole one.
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check]
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
@@ -18,30 +20,48 @@ const [p, out, fromArg = "", url = "http://127.0.0.1:3000/api/golden-data", mode
 const froms = fromArg.split(",").filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
 if (!["grid", "signals", "harvest", "breakout"].includes(p) || !out || !froms.length) { console.error("usage: demo-feed <grid|signals|harvest|breakout> <out dir> <from,...> [data url]"); process.exit(2); }
 
-const t0 = Date.now();
-const res = await fetch(url, { headers: { "accept-encoding": "gzip" } });
-if (!res.ok) { console.error(`golden-data ${res.status}`); process.exit(1); }
-const data = (await res.json()) as GoldenData;
-if (!Array.isArray(data.script) || !data.script.length) { console.error("golden-data: no rows"); process.exit(1); }
-addKm(data.km); data.live = [];
+const t0 = Date.now(), first = [...froms].sort()[0];
+const fullFlag = `${out}/full_${p}.txt`, full = existsSync(fullFlag), u0 = new URL(url), isLight = u0.searchParams.get("light") === "1";
+const whole = (q: string) => `${u0.origin}/api/golden-data?${q}`, lightUrl = (q: string) => whole(`light=1&from=${first}&${q}`);
+// orElse: the url read when the first one fails (the light copy -> the whole copy, so the accounts never wait for the light one)
+async function read(u: string, orElse = ""): Promise<{ data: GoldenData; res: Response }> {
+  let res = await fetch(u, { headers: { "accept-encoding": "gzip" } });
+  if (!res.ok && orElse) { console.log(`light copy ${res.status}, the whole copy read instead:`); res = await fetch(orElse, { headers: { "accept-encoding": "gzip" } }); }
+  if (!res.ok) { console.error(`golden-data ${res.status}`); process.exit(1); }
+  const data = (await res.json()) as GoldenData;
+  if (!Array.isArray(data.script) || !data.script.length) { console.error("golden-data: no rows"); process.exit(1); }
+  addKm(data.km, data.seen); data.live = [];
+  return { data, res };
+}
+const q0 = () => { const v = u0.searchParams.get("v"), m = u0.searchParams.get("maxAge"); return v ? `v=${v}` : `maxAge=${m ?? 50}`; };
+if (isLight) u0.searchParams.set("from", first);
 mkdirSync(out, { recursive: true });
-const done: string[] = [], fullFlag = `${out}/full_${p}.txt`, full = existsSync(fullFlag);
+const done: string[] = [];
 if (mode === "check") {
-  // (the H line carries the minute it was written)
-  const body = (x: string) => x.replace(/^H\|1\|\d+/, "H|1|");
-  let bad = "";
-  for (const from of froms) {
-    const x = body(demoFeedText(recentRows(data, from), [], p, from, "ladder")).split("\n"), y = body(demoFeedText(data, [], p, from, "ladder")).split("\n"), sx = new Set(x), miss = y.filter((l) => !sx.has(l));
-    if (x.join("\n") !== y.join("\n")) bad += ` ${from}: ${miss.length} lines, first ${(miss[0] ?? "order").slice(0, 120)}`;
+  // (the H line carries the minute it was written and the time the copy was read)
+  const body = (x: string) => x.replace(/^H\|1\|\d+\|[^|]*/, "H|1|");
+  const end = (d: GoldenData) => `${d.four?.pb} ${d.four?.px?.split(";").length} ${d.four?.px?.slice(-40)}`;
+  let bad = "", said = "";
+  for (let k = 0; k < 3; k++) {
+    // the whole copy first (some seconds), then the light one: compared only when both hold the same newest candle
+    const all = (await read(isLight ? whole(k ? `fresh=${k}` : "maxAge=10") : url)).data, few = isLight ? (await read(lightUrl("maxAge=0"))).data : all;
+    if (end(all) !== end(few)) { said = "not compared (a new candle between the two reads)"; continue; }
+    bad = ""; said = "";
+    for (const from of froms) {
+      const x = body(demoFeedText(recentRows(few, from), [], p, from, "ladder")).split("\n"), y = body(demoFeedText(all, [], p, from, "ladder")).split("\n"), sx = new Set(x), miss = y.filter((l) => !sx.has(l));
+      if (x.join("\n") !== y.join("\n")) bad += ` ${from}: ${miss.length} lines, first ${(miss[0] ?? "order").slice(0, 120)}`;
+    }
+    if (!bad) break;   // a difference is read once more: a row can arrive between the two reads
   }
   if (bad) writeFileSync(fullFlag, `${new Date().toISOString()}${bad}\n`);
-  console.log(`${new Date().toISOString()} ${p}: check ${bad ? `DIFFERENT${bad}` : "same"}, ${Math.round((Date.now() - t0) / 1000)} s`);
+  console.log(`${new Date().toISOString()} ${p}: check ${bad ? `DIFFERENT${bad}` : said || "same"}, ${Math.round((Date.now() - t0) / 1000)} s`);
   process.exit(0);
 }
+const { data, res } = await read(isLight && full ? whole(q0()) : u0.toString(), isLight ? whole(q0()) : "");
 for (const from of froms) {
   const text = demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder");
   const file = `${out}/${p}_${from}.txt`, tmp = `${file}.tmp`;
   writeFileSync(tmp, text); renameSync(tmp, file);
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);
 }
-console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""} mark ${res.headers.get("x-mark") || "-"}${full ? " all rows" : ""}, ${Math.round((Date.now() - t0) / 1000)} s`);
+console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""} mark ${res.headers.get("x-mark") || "-"}${full ? " all rows" : ""}${res.headers.get("x-ms") ? ` (${res.headers.get("x-ms")} ms)` : ""}, ${Math.round((Date.now() - t0) / 100) / 10} s`);

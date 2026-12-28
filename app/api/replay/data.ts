@@ -49,7 +49,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
   if (x && x.readAt === snap.readAt && Date.now() - x.at < 60_000) return x;
   const data = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
   if (!data || !Array.isArray(data.script) || data.error) throw new Error(data?.error || "no data");
-  addKm(data.km);
+  addKm(data.km, data.seen);
   const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, ...sw });
   const dayAgg = new Map<string, { n: number; usd: number; won: number; lost: number; sk: number }>(), byWeek = new Map<string, (string | number | null)[][]>();
   const nowMin = Math.floor(Date.now() / 60000), t1Open = new Set<string>();

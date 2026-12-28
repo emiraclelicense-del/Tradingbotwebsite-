@@ -21,6 +21,7 @@ export const PLAN = {
 // the first target was reached (the account cards' 7% limit counts an open trade until then)
 export type PTrade = { key: string; play: number; s0: number; x: number; e: number; dir: number; lot: number; v1: number; stopD: number | null; day: string; p?: { m: number; f: number; px: number };
   rs?: number | null; t1m?: number;
+  run?: boolean;   // still open now (x = the minute now): counts in the side limit of every later trade (28 Dec)
   // 28 Dec note, part 2: the first target's price and the part banked there (Strike 1, Guard 0.3, else half), for the quarter
   t1p?: number; bk?: number;
   // the quarter held on (paper, quarter.ts): the minute and the price it leaves at, t1 = the first target's minute

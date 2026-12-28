@@ -374,5 +374,8 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // (the minute sync reads them only when it wrote rows; the pages and the cron still read them every time, for the retries)
   if (opt.minute && !list.length) k = { skipped: "no new rows" };
   else try { k = await fillK(db); } catch (e) { k = { error: e instanceof Error ? e.message : String(e) }; }
-  return Response.json({ ok: true, trades: list.length - skipped, sig, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
+  // the newest gold 1-minute candle (unix s): the demo feed works the trades out again at once when it changes (28 Dec)
+  let m1 = 0;
+  if (!opt.minute) try { const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1); m1 = data?.[0]?.t ? Math.floor(Date.parse(String(data[0].t)) / 1000) : 0; } catch { m1 = 0; }
+  return Response.json({ ok: true, trades: list.length - skipped, sig, m1, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }

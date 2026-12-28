@@ -59,7 +59,7 @@ const restart = () => {
 ctx.onmessage = (e) => {
   const m = e.data;
   // the K readings live in the engine module (loadGoldenFast fills them on the page): fill this worker's copy too
-  if (m.type === "data") { data = m.data; addKm(data.km); if (job) restart(); }
+  if (m.type === "data") { data = m.data; addKm(data.km, data.seen); if (job) restart(); }
   else if (m.type === "job") { if (job?.key === m.job.key) return; job = m.job; if (data) restart(); }
   else if (m.type === "snap") {
     // a newer server copy for this board replaces the figures; a copy for another board (or older code) is kept, not used

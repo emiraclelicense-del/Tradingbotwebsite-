@@ -7,10 +7,11 @@
 import { COST, num, rowMapExitMs, usedOf, type Row } from "./engine";
 import { FIX_ACCT } from "./fixed-account";
 import { stopOf } from "./stop-of";
+import { qAt } from "./quarter";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 // one trade at its stop: before and after the part out at the first target (pm = that minute, Infinity = none)
-export type RiskTrade = { r: Row; s0: number; x: number; pre: number; post: number; pm: number; lot: number; f: number };
+export type RiskTrade = { r: Row; s0: number; x: number; pre: number; post: number; pm: number; lot: number; f: number; q?: number };   // q = a quarter: a trade of its own from this minute on (the rest has left)
 export { stopOf };
 export function riskTrade(r: Row, lot: number, nowMin: number): RiskTrade | null {
   const e = num(r.entry), st = stopOf(r); if (!r.rl || e == null || st == null || !(lot > 0)) return null;
@@ -23,6 +24,16 @@ export function riskTrade(r: Row, lot: number, nowMin: number): RiskTrade | null
   const pm = Number.isFinite(pmRaw) && pmRaw > s0 && pmRaw < x ? pmRaw : Infinity;
   const pre = at * lot - COST * lot, post = pm === Infinity ? pre : (t1!.px! - e) * dir * f * lot * 100 + at * (1 - f) * lot - COST * lot;
   return { r, s0, x, pre, post, pm, lot, f: pm === Infinity ? 0 : f };
+}
+// a trade that held a quarter past its first target as two: the rest (its part at the first target without the quarter) and the
+// quarter (at the trade's stop until the first target, then at the entry), each with its share of the cost
+export function riskTrades(r: Row, lot: number, nowMin: number): RiskTrade[] {
+  const t = riskTrade(r, lot, nowMin), q = r.q, e = num(r.entry); if (!t || !q || e == null) return t ? [t] : [];
+  const st = stopOf(r)!, dir = r.side.toLowerCase() === "buy" ? 1 : -1, l = qAt(q, e, dir, lot).l, rest = lot - l, u = usedOf(r), f0 = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0, at = (st - e) * dir * 100;
+  const pm = f0 && q.t1 > t.s0 && q.t1 < t.x ? q.t1 : Infinity, b = Math.max(0, f0 * lot - l), pre = at * rest - COST * rest, x = q.why === "open" ? Math.max(q.t1 + 1, nowMin + 1) : q.m;
+  const A: RiskTrade = { r, s0: t.s0, x: t.x, pre, post: pm === Infinity ? pre : (q.t1p - e) * dir * b * 100 + at * (rest - b) - COST * rest, pm, lot: rest, f: pm === Infinity || !(rest > 0) ? 0 : b / rest };
+  const Q: RiskTrade = { r, s0: t.s0, x, pre: at * l - COST * l, post: -COST * l, pm: q.t1 < x ? q.t1 : Infinity, lot: l, f: 0, q: t.x };
+  return [A, ...(x > t.s0 ? [Q] : [])];
 }
 // the value of a trade at its stop at minute m (0 when not open)
 export const riskAt = (t: RiskTrade, m: number) => (m < t.s0 || m >= t.x ? 0 : m >= t.pm ? t.post : t.pre);
@@ -37,13 +48,14 @@ export type RiskLine = { acct: number; trades: number; noStop: number; whole: Ri
 export function riskLine(rows: Row[], lot: (r: Row) => number, taken: (r: Row) => boolean = (r) => !!r.rl?.inR && (r.rl.pl == null || r.map != null), now = Date.now()): RiskLine {
   const nowMin = Math.floor(now / 60000), T: RiskTrade[] = [];
   let noStop = 0;
-  for (const r of rows) { if (!r.rl || !taken(r)) continue; const t = riskTrade(r, lot(r), nowMin); if (t) T.push(t); else if (num(r.entry) != null) noStop++; }
+  for (const r of rows) { if (!r.rl || !taken(r)) continue; const t = riskTrades(r, lot(r), nowMin); if (t.length) T.push(...t); else if (num(r.entry) != null) noStop++; }
   const ev = new Map<number, { v: number; n: number; l: number }>();
   const at = (m: number, v: number, n: number, l: number) => { const a = ev.get(m); if (a) { a.v += v; a.n += n; a.l += l; } else ev.set(m, { v, n, l }); };
   for (const t of T) {
-    at(t.s0, t.pre, 1, t.lot);
+    at(t.s0, t.pre, t.q != null ? 0 : 1, t.lot);
+    if (t.q != null && t.q < t.x) at(t.q, 0, 1, 0);
     if (t.pm !== Infinity) at(t.pm, t.post - t.pre, 0, -t.f * t.lot);
-    at(t.x, -(t.pm !== Infinity ? t.post : t.pre), -1, -(1 - t.f) * t.lot);
+    at(t.x, -(t.pm !== Infinity ? t.post : t.pre), t.q != null && !(t.q < t.x) ? 0 : -1, -(1 - t.f) * t.lot);
   }
   const ms = [...ev.keys()].sort((a, b) => a - b), iso = (m: number) => new Date(m * 60000).toISOString();
   const z = (): RiskMax => ({ usd: 0, t: "", n: 0, lots: 0 });
@@ -72,5 +84,5 @@ export function riskLine(rows: Row[], lot: (r: Row) => number, taken: (r: Row) =
   }
   const weeks = [...byWeek.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([week, x]) => ({ week, ...x }));
   const days = [...byDay.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([day, x]) => ({ day, ...x }));
-  return { acct: FIX_ACCT, trades: T.length, noStop, whole, weeks, days };
+  return { acct: FIX_ACCT, trades: T.filter((t) => t.q == null).length, noStop, whole, weeks, days };
 }

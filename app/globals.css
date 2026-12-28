@@ -326,6 +326,7 @@ main.gs-wide{max-width:none;padding:28px 24px 60px}
 .gm-seg button.active{border-color:#35bd83;color:#fff;background:#173126}
 .gm-seg-s button{padding:4px 10px;font-size:12.5px}
 .gm-plan-what,.gm-plan-note{margin:0;font-size:12.5px;line-height:1.5;color:#9caaa6}
+.gm-parts>.gm-plan-note{padding:0 25px 12px}.gm-parts>.history-filters{padding:0 25px 20px}@media(max-width:760px){.gm-parts>.gm-plan-note{padding:0 14px 12px}.gm-parts>.history-filters{padding:0 10px 14px}}
 .gm-plan-in{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px;align-items:start}
 .gm-plan-in label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#c4d0cc}
 .gm-plan-in input{padding:7px 10px;border:1px solid #2f3d44;border-radius:8px;background:#0f1518;color:#fff;font-size:14px;max-width:220px}

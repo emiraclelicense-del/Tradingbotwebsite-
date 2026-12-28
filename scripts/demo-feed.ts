@@ -11,6 +11,9 @@
 // about five. A product with full_<product>.txt reads the whole copy as before; "check" compares the light copy with a whole one.
 // 28 Dec (waiting orders, on PAPER): "wait" as the last argument writes what could wait at the broker now (app/golden-demos/waiting.ts)
 // to <out>/wait_<product>.json and its changes to <out>/waitlog_<product>_<trading day>.txt; the accounts' text is not touched.
+// 28 Dec note, part 2 (hold a quarter): the Day guard's usual top comes with the data (qt, worked out on every row by the site), in every
+// mode. For a test on paper: other positions of the switch in the environment variable QSW (JSON as in quarter-switch.ts), with another
+// out folder; the accounts' text is not touched.
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check|wait]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
@@ -18,6 +21,7 @@ import { demoFeedText, recentRows, waitList } from "../app/dashboard/demo-feed";
 import type { Product } from "../app/dashboard/model";
 import type { Waits } from "../app/golden-demos/waiting";
 import { tradingDayOf } from "../app/trading-day";
+import { readQSw } from "../app/golden-demos/quarter-switch";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
 const [p, out, fromArg = "", url = "http://127.0.0.1:3000/api/golden-data", mode = ""] = process.argv.slice(2) as [Product, string, string?, string?, string?];
@@ -34,7 +38,8 @@ async function read(u: string, orElse = ""): Promise<{ data: GoldenData; res: Re
   if (!res.ok) { console.error(`golden-data ${res.status}`); process.exit(1); }
   const data = (await res.json()) as GoldenData;
   if (!Array.isArray(data.script) || !data.script.length) { console.error("golden-data: no rows"); process.exit(1); }
-  addKm(data.km, data.seen); data.live = [];
+  addKm(data.km, data.seen); data.live = []; data.qtOn = true;
+  if (process.env.QSW) data.qsw = readQSw(JSON.parse(process.env.QSW));
   return { data, res };
 }
 const q0 = () => { const v = u0.searchParams.get("v"), m = u0.searchParams.get("maxAge"); return v ? `v=${v}` : `maxAge=${m ?? 50}`; };

@@ -1,10 +1,12 @@
 // 28 Dec note, parts 2 and 3: HOLD A QUARTER. At the first target of a taken Bounce, Break or Reclaim a quarter of the lot is not
 // closed: its stop is the entry from the next minute, and it leaves by its clock (6 hours / the day's end / the day's end on a
-// running day). PAPER: nothing here changes a trade, a stop, a lot or a total of the pages; it works on their closed trades.
+// running day). The position of the switch (quarter-switch.ts) is worked out by the engine with quarterRun over the page's taken
+// trades, the open ones too; the paper card and the connector work out every form on the closed trades.
 import { minutePx, type FourData } from "./four";
 import type { PTrade, STrade } from "./planner";
 import { boRows } from "../golden-breakout/breakout";
 import type { GoldenData } from "./engine";
+import { GOLD_CLOSED } from "./quarter-switch";
 import { addDay, nyWall, tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 const COST = 17;
@@ -47,8 +49,9 @@ const lastPx = (P: PX, m: number) => { for (let i = Math.min(m - 1 - P.pb, P.c.l
 export function qEnd(t1m: number, clock: QForm["clock"]): number | null {
   const day = tradingDayOf(t1m * 60000);
   if (clock !== "6h") { const end = tradingDayEnd(day) / 60000; return t1m >= end - 20 ? null : end - 15; }
-  const fri = addDay(tradingWeekOf(day), 4);   // 16:55 New York of the week's Friday
-  return Math.min(t1m + 360, nyWall(fri, 16 + 55 / 60) / 60000);
+  let last = addDay(tradingWeekOf(day), 4);   // 16:55 New York of the week's Friday, or of the day before a day without trading
+  for (let d = day; d < last; d = addDay(d, 1)) if (GOLD_CLOSED.has(addDay(d, 1))) { last = d; break; }
+  return Math.min(t1m + 360, nyWall(last, 16 + 55 / 60) / 60000);
 }
 // the way out by the clock and the stop at the entry (from the minute after the first target's minute). The candles of the page
 // hold no open price: a minute that lies wholly beyond the entry (a gap) is filled at its price nearest to the entry
@@ -83,15 +86,23 @@ export function runMarks(P: PX, t: PTrade, d1: D1, four: FourData | null | undef
   return { marks: [y != null && (t.dir === 1 ? c > y[1] : c < y[2]), (c - first) * t.dir >= 0.4 * range, bo.some((b) => b.s === t.dir && b.t / 60 <= t.t1m! && (b.x == null || b.x / 60 > t.t1m!)), h - l >= range], y, first, range, c };
 }
 
-export type QRun = { form: QForm; Q: Quarter[]; notKept: { plus: number; guard: number }; guards: { day: string; m: number; px: number; top: number; topM: number; usual: number; now: number; n: number; lots: number }[] };
+// tops = the highest day result of every trading day worked out; now = the newest day: its Day guard has fired (off), and whether a
+// quarter would be kept if a first target were reached in the next minute (keep)
+export type QNow = { day: string; off: boolean; plus: boolean; keep: boolean };
+export type QRun = { tops?: Record<string, number>; now?: QNow; form: QForm; Q: Quarter[]; notKept: { plus: number; guard: number }; guards: { day: string; m: number; px: number; top: number; topM: number; usual: number; now: number; n: number; lots: number }[] };
 // the quarters of a page's closed trades at the lots used. elig = the trades that can keep one (Golden Harvest: only its Golden
 // Grid part); the day in plus and the Day guard read every trade of the page
-export function quarterRun(T0: STrade[], four: FourData | null | undefined, d1: D1, bo: BoOpen[], form: QForm, elig: (t: PTrade) => boolean = () => true): QRun | null {
-  const P = minutePx(four), T = form.noBo ? T0.filter((t) => t.play !== 4) : T0; if (!P || !T.length) return null;
+// formAt = the form of the trading day of the first target (null = none kept), in place of the same form for every day; tops = the
+// tops of the closed trading days, when they are known already (the demo feed holds only the rows of the last days).
+// A trade still open (run) has no result yet: it counts with its open profit until the last price.
+export function quarterRun(T0: STrade[], four: FourData | null | undefined, d1: D1, bo: BoOpen[], form: QForm, elig: (t: PTrade) => boolean = () => true, opt: { formAt?: (day: string) => QForm | null; tops?: Record<string, number> } = {}): QRun | null {
+  const P = minutePx(four), T1 = form.noBo ? T0.filter((t) => t.play !== 4) : T0; if (!P || !T1.length) return null;
+  const T = T1.some((t) => t.run) ? T1.map((t) => (t.run ? { ...t, x: Infinity } : t)) : T1;
+  const formOn = (m: number) => (opt.formAt ? opt.formAt(tradingDayOf(m * 60000)) : form);
   const out: QRun = { form, Q: [], notKept: { plus: 0, guard: 0 }, guards: [] };
   const C = T.filter((t) => canKeep(t) && elig(t)).sort((a, b) => a.t1m! - b.t1m! || a.s0 - b.s0);
   const mk = (t: STrade, o: QOut, marks?: boolean[]): Quarter => { const q = qLotOf(t.lotS, t.bk!); return { ...o, key: t.key, s0: t.s0, play: t.play, dir: t.dir, e: t.e, t1m: t.t1m!, t1p: t.t1p!, bk: t.bk!, lot: t.lotS, q, add: 100 * q * (o.px - t.t1p!) * t.dir, day: tradingDayOf(o.m * 60000), ...(marks ? { marks } : {}) }; };
-  const plan = (t: STrade): Quarter | null => {
+  const plan = (t: STrade, form: QForm): Quarter | null => {
     const end = qEnd(t.t1m!, form.clock); if (end == null) return null;
     if (form.clock === "run") { const { marks, c } = runMarks(P, t, d1, four, bo); if (marks.filter(Boolean).length < 2) return mk(t, { m: t.t1m!, px: c, why: "not running" }, marks); return mk(t, clockOut(P, t, end), marks); }
     return mk(t, clockOut(P, t, end));
@@ -99,47 +110,68 @@ export function quarterRun(T0: STrade[], four: FourData | null | undefined, d1: 
   // the day in plus: results after cost, whole trades, closed earlier in the same trading day
   const byX = [...T].sort((a, b) => a.x - b.x);
   const inPlus = (m: number) => { const a = tradingDayStart(tradingDayOf(m * 60000)) / 60000; let s = 0; for (const t of byX) { if (t.x >= m) break; if (t.x >= a) s += t.v; } return s >= 0; };
-  if (!form.h) { for (const t of C) { if (form.g && !inPlus(t.t1m!)) { out.notKept.plus++; continue; } const q = plan(t); if (q) out.Q.push(q); } return out; }
+  if (!opt.formAt && !form.h) { for (const t of C) { if (form.g && !inPlus(t.t1m!)) { out.notKept.plus++; continue; } const q = plan(t, form); if (q) out.Q.push(q); } return out; }
 
   // with the Day guard: minute by minute, the page's trades and its quarters together
   const at = <X,>(xs: X[], k: (x: X) => number) => { const m = new Map<number, X[]>(); for (const x of xs) { const a = m.get(k(x)); if (a) a.push(x); else m.set(k(x), [x]); } return m; };
   const add = at(T, (t) => t.s0), rem = at(T, (t) => t.x), part = at(T.filter((t) => t.p), (t) => t.p!.m), tgt = at(C, (t) => t.t1m!);
-  let m0 = Infinity, m1 = -Infinity; for (const t of T) { if (t.s0 < m0) m0 = t.s0; if (t.x > m1) m1 = t.x; }
+  let m0 = Infinity, m1 = -Infinity; const mEnd = P.pb + P.c.length; for (const t of T) { if (t.s0 < m0) m0 = t.s0; const x = t.run ? mEnd : t.x; if (x > m1) m1 = x; }
+  if (opt.formAt) m1 = Math.max(m1, mEnd) - 360;   // to the minute now
   m0 = tradingDayStart(tradingDayOf(m0 * 60000)) / 60000;
   // K = closed money, A x price - B = the open profit
-  let K = 0, A = 0, B = 0, px = lastPx(P, m0 + 1), dEnd = -Infinity, day = "", base = 0, top = 0, topM = 0, usual = NaN, off = false, traded = false; const tops: number[] = [];
+  let K = 0, A = 0, B = 0, px = lastPx(P, m0 + 1), dEnd = -Infinity, day = "", base = 0, top = 0, topM = 0, usual = NaN, off = false, traded = false; const tops: number[] = [], topBy: Record<string, number> = {}, known = opt.tops ? { ...opt.tops } : null, lastKnown = known ? Object.keys(known).sort().at(-1) ?? "" : "";
   let open: Quarter[] = [];
   const pos = (t: { dir: number; e: number }, l: number) => { A += t.dir * l * 100; B += t.dir * l * 100 * t.e; };
   const closeQ = (q: Quarter) => { K += (q.px - q.e) * q.dir * q.q * 100; pos(q, -q.q); };
   for (let m = m0; m <= m1 + 360; m++) {
     if (m * 60000 >= dEnd) {
-      if (day && traded) tops.push(top);
+      if (day && traded) { tops.push(top); topBy[day] = top; if (known && day > lastKnown) known[day] = top; }
       day = tradingDayOf(m * 60000); dEnd = tradingDayEnd(day); base = K + A * px - B; top = 0; topM = m; off = false; traded = false;
-      const l = tops.slice(-20); usual = l.length >= 5 ? l.reduce((a, b) => a + b, 0) / l.length : NaN;
+      const l = known ? Object.keys(known).filter((d) => d < day).sort().slice(-20).map((d) => known[d]) : tops.slice(-20); usual = l.length >= 5 ? l.reduce((a, b) => a + b, 0) / l.length : NaN;
     }
     for (const t of add.get(m) ?? []) if (t.x > t.s0) { pos(t, t.lotS); K -= COST * t.lotS; }
     for (const t of part.get(m) ?? []) { const l = t.p!.f * t.lotS; K += (t.p!.px - t.e) * t.dir * l * 100; pos(t, -l); }
     for (const t of rem.get(m) ?? []) { const pt = t.p ? (t.p.px - t.e) * t.dir * t.p.f * t.lotS * 100 : 0; if (t.x > t.s0) { K += t.v + COST * t.lotS - pt; pos(t, -(t.p ? 1 - t.p.f : 1) * t.lotS); } else K += t.v; }
     if (open.length) open = open.filter((q) => { if (q.m > m) return true; closeQ(q); out.Q.push(q); return false; });
+    const F = formOn(m);
     for (const t of tgt.get(m) ?? []) {
+      if (!F) continue;
       if (off) { out.notKept.guard++; continue; }
-      if (form.g && !inPlus(m)) { out.notKept.plus++; continue; }
-      const q = plan(t); if (!q) continue;
+      if (F.g && !inPlus(m)) { out.notKept.plus++; continue; }
+      const q = plan(t, F); if (!q) continue;
       // taken back from the part banked at the first target
       K -= (q.t1p - q.e) * q.dir * q.q * 100; pos(q, q.q); open.push(q);
     }
     const i = m - P.pb, c = i >= 0 && i < P.c.length ? P.c[i] : NaN; if (Number.isNaN(c)) continue;
     px = c; traded = true;
     const v = K + A * c - B - base; if (v > top) { top = v; topM = m; }
-    if (!off && Number.isFinite(usual) && top > 0 && top >= 2 * usual && v <= (2 / 3) * top) {
+    if (F?.h && !off && Number.isFinite(usual) && top > 0 && top >= 2 * usual && v <= (2 / 3) * top) {
       off = true; const L = open; open = [];
       out.guards.push({ day, m, px: c, top, topM, usual, now: v, n: L.length, lots: L.reduce((a, q) => a + q.q, 0) });
       for (const q of L) { const g = { ...q, m, px: c, why: "guard" as const, add: 100 * q.q * (c - q.t1p) * q.dir, day }; closeQ(g); out.Q.push(g); }
     }
   }
   for (const q of open) out.Q.push(q);
+  if (opt.formAt) {
+    const F = formOn(mEnd), nowDay = tradingDayOf(mEnd * 60000), o = off && day === nowDay, plus = inPlus(mEnd);
+    out.now = { day: nowDay, off: o, plus, keep: !!F && !o && (!F.g || plus) && qEnd(mEnd, F.clock) != null }; out.tops = topBy;
+  }
   return out;
 }
+
+// ---- the quarter on a row of the page (engine.ts, Row.q): m / px = the minute and price it leaves at (why "open": still held, px =
+// the last price), t1 / t1p = the first target, bk = the part banked there
+export type QTag = { m: number; px: number; t1: number; t1p: number; bk: number; why: QOut["why"]; day: string };
+export const qTagOf = (q: Quarter): QTag => ({ m: q.m, px: q.px, t1: q.t1m, t1p: q.t1p, bk: q.bk, why: q.why, day: q.day });
+// the quarter's money at a trade's lot. The $17 a lot are charged once; the quarter carries the share of its own lot:
+//   l = its lot, rest = what the rest of the trade's result changes by (the quarter's part of the first target and its cost taken out),
+//   made = the quarter's own result from the entry, after its cost (null while it is held)
+export function qAt(q: Pick<QTag, "px" | "t1p" | "bk" | "why">, e: number, dir: number, lot: number, cost = COST) {
+  const l = qLotOf(lot, q.bk);
+  return { l, rest: cost * l - 100 * l * (q.t1p - e) * dir, made: q.why === "open" ? null : 100 * l * (q.px - e) * dir - cost * l };
+}
+// what the quarter changes in a trade's booked result (nothing of its own while it is held)
+export const qAdd = (q: QTag, e: number, dir: number, lot: number, cost = COST) => { const x = qAt(q, e, dir, lot, cost); return x.rest + (x.made ?? 0); };
 
 // the quarters set on the plan's trades, for an account line at its own lots (which quarters, and when they leave, follow the page)
 export function withQ(P: PTrade[], r: QRun | null): PTrade[] {
@@ -147,20 +179,27 @@ export function withQ(P: PTrade[], r: QRun | null): PTrade[] {
   const m = new Map(r.Q.map((q) => [q.key + "|" + q.s0, q]));
   return P.map((t) => { const q = m.get(t.key + "|" + t.s0); return q ? { ...t, t1p: q.t1p, bk: q.bk, qo: { m: q.m, px: q.px, t1: q.t1m } } : t; });
 }
-// at a lot: what the quarter made from the entry (its money on the day it closes) and what it changes in the trade's result
+// at a lot: what the quarter made from the entry after its cost (its money on the day it closes) and what it changes in the trade's
+// result (open = still held: nothing of its own booked yet)
 export function qMoney(t: PTrade, lot: number): { made: number; add: number } {
   if (!t.qo || t.t1p == null || t.bk == null) return { made: 0, add: 0 };
-  const q = qLotOf(lot, t.bk); return { made: 100 * q * (t.qo.px - t.e) * t.dir, add: 100 * q * (t.qo.px - t.t1p) * t.dir };
+  const x = qAt({ px: t.qo.px, t1p: t.t1p, bk: t.bk, why: t.qo.open ? "open" : "time" }, t.e, t.dir, lot); return { made: x.made ?? 0, add: x.rest + (x.made ?? 0) };
+}
+// a trade's result by trading day: its own on the day of its entry, its quarter's on the day the quarter closes
+export function dayMoney(t: STrade): [string, number][] {
+  const q = t.qo ? qMoney(t, t.lotS).made : 0, d = t.qo ? tradingDayOf(t.qo.m * 60000) : t.day;
+  return !q || d === t.day ? [[t.day, t.v]] : [[t.day, t.v - q], [d, q]];
 }
 // a trade with a quarter as two, for the equity curve: the rest (closed as now) and the quarter (v = the whole result, quarter included)
+// (the two parts carry no quarter any more, so a list can go through here twice)
 export function splitQ(T: STrade[]): STrade[] {
   if (!T.some((t) => t.qo)) return T;
   const out: STrade[] = [];
   for (const t of T) {
-    if (!t.qo || t.t1p == null || t.bk == null || t.qo.m <= t.qo.t1) { out.push(t); continue; }
-    const q = qLotOf(t.lotS, t.bk), l = t.lotS - q, made = qMoney(t, t.lotS).made, R: STrade = { ...t, lotS: l, v: t.v - made + COST * q };
+    if (!t.qo || t.t1p == null || t.bk == null || t.qo.m <= t.qo.t1) { out.push(t.qo ? { ...t, qo: undefined } : t); continue; }
+    const q = qLotOf(t.lotS, t.bk), l = t.lotS - q, made = qMoney(t, t.lotS).made, R: STrade = { ...t, qo: undefined, lotS: l, v: t.v - made };
     if (t.p) R.p = { ...t.p, f: l > 1e-9 ? (t.p.f * t.lotS - q) / l : 0 };
-    out.push(R, { ...t, p: undefined, lotS: q, x: t.qo.m, v: made - COST * q });
+    out.push(R, { ...t, qo: undefined, p: undefined, lotS: q, x: t.qo.m, v: made });
   }
   return out;
 }
@@ -171,11 +210,11 @@ export function quarterSum(T: STrade[], r: QRun | null): QSum {
   let total = 0; for (const t of T) { put(t.day, t.v); total += t.v; const w = tradingWeekOf(t.day); if (!wk.has(w)) wk.set(w, { n: 0, add: 0 }); }
   let add = 0; const stay = r ? r.Q.filter((q) => q.why !== "not running") : [];
   for (const q of r?.Q ?? []) {
-    const bank = 100 * q.q * (q.t1p - q.e) * q.dir; add += q.add; put(tradingDayOf(q.s0 * 60000), -bank); put(q.day, bank + q.add);
+    const bank = 100 * q.q * (q.t1p - q.e) * q.dir - COST * q.q; add += q.add; put(tradingDayOf(q.s0 * 60000), -bank); put(q.day, bank + q.add);
     const w = wk.get(tradingWeekOf(tradingDayOf(q.s0 * 60000)))!; w.add += q.add; if (q.why !== "not running") w.n++;
   }
   const lo = [...days].sort((a, b) => a[1] - b[1])[0];
-  return { k: r?.form.k ?? "off", label: r?.form.label ?? "Off (today)", n: stay.length, add, total: total + add, losing: [...days.values()].filter((v) => v < 0).length, worst: lo && lo[1] < 0 ? { day: lo[0], usd: lo[1] } : null,
+  return { k: r?.form.k ?? "off", label: r?.form.label ?? "Off (no quarter)", n: stay.length, add, total: total + add, losing: [...days.values()].filter((v) => v < 0).length, worst: lo && lo[1] < 0 ? { day: lo[0], usd: lo[1] } : null,
     weeks: [...wk].sort((a, b) => a[0].localeCompare(b[0])).map(([week, w]) => ({ week, ...w })), days, stopped: stay.filter((q) => q.why === "guard").length, entry: stay.filter((q) => q.why === "entry").length };
 }
 
@@ -192,11 +231,11 @@ export function quarterCard(x: QIn, four: FourData | null | undefined, d1: D1, b
 export const Q_FROM = "2026-10-26";
 export const qInPeriod = <X extends { s0: number }>(T: X[]) => { const a = tradingDayStart(Q_FROM) / 60000; return T.filter((t) => t.s0 >= a); };
 // the connector's answer: every form with and without, by week and by trading day; entry = the quarters of the trades entered in that hour or minute (UTC)
-export function quarterJson(x: QIn, four: FourData | null | undefined, d1: D1, bo: BoOpen[], forms: QForm[], entry = "") {
+export function quarterJson(x: QIn, four: FourData | null | undefined, d1: D1, bo: BoOpen[], forms: QForm[], entry = "", sw = "off (paper)") {
   const m2 = (v: number) => Math.round(v * 100) / 100, iso = (m: number) => new Date(m * 60000).toISOString(), wd = (w: { day: string; usd: number } | null) => (w ? { day: w.day, usd: m2(w.usd) } : null);
   const C = [quarterCard(x, four, d1, bo, null), ...forms.map((f) => quarterCard(x, four, d1, bo, f))], days = [...new Set(C.flatMap((c) => [...c.sum.days.keys()]))].sort();
-  return { note: "28 Dec note, parts 2 and 3: hold a quarter, ON PAPER (no trade, stop, lot or total of the page changes). Closed trades since 26 Oct at the page's lots, after cost; a quarter's money is on the trading day it closes, the weeks are the weeks of the entry; a quarter still held is at the last price. The minute candles hold no open price: a gap over the entry is filled at that minute's price nearest to the entry. Not in it: what a quarter would change in the Side stop",
-    switch: "off (paper)", forms: C.map((c) => ({ form: c.k, label: c.sum.label, quarters: c.sum.n, adds: m2(c.sum.add), total: m2(c.sum.total), losing_days: c.sum.losing, worst_day: wd(c.sum.worst), left_at_the_entry: c.sum.entry, closed_by_day_guard: c.sum.stopped,
+  return { note: "28 Dec note, parts 2 and 3: hold a quarter, every form ON PAPER beside the page without a quarter. Closed trades since 26 Oct at the page's lots, after cost; a quarter's money is on the trading day it closes, the weeks are the weeks of the entry; a quarter still held is at the last price. The minute candles hold no open price: a gap over the entry is filled at that minute's price nearest to the entry. Not in it: what a quarter would change in the Side stop",
+    switch: sw, forms: C.map((c) => ({ form: c.k, label: c.sum.label, quarters: c.sum.n, adds: m2(c.sum.add), total: m2(c.sum.total), losing_days: c.sum.losing, worst_day: wd(c.sum.worst), left_at_the_entry: c.sum.entry, closed_by_day_guard: c.sum.stopped,
       ...(c.run ? { not_kept_day_not_in_plus: c.run.notKept.plus, not_kept_after_day_guard: c.run.notKept.guard } : {}),
       ladder: c.line ? { total: m2(c.line.total), losing_days: c.line.losing, worst_day: wd(c.line.worst), deepest_fall_with_open_trades: { usd: m2(c.line.fall.usd), from_utc: c.line.fall.from, utc: c.line.fall.t } } : null,
       adds_by_week: c.run ? c.sum.weeks.map((w) => ({ week_of: w.week, quarters: w.n, adds: m2(w.add) })) : null,

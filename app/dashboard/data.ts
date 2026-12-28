@@ -1,7 +1,8 @@
 // Golden Dashboard: the figures of each section, worked out once for the page and for the connector's golden_dashboard tool (the
 // same code, the same numbers).
-import { ALL_TFS, COST, type GoldenData, type LiveBar, type OpenBook, type Row } from "../golden-demos/engine";
+import { ALL_TFS, COST, rowMapExitMs, type GoldenData, type LiveBar, type OpenBook, type Row } from "../golden-demos/engine";
 import { equityOf, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { qAt } from "../golden-demos/quarter";
 import { tradingWeekOf } from "../trading-day";
 import { DOTS, EXITS, FEW, PARTS, PRODUCTS, SHORT, closedOf, exitVal, openOf, partOf, rowOk, statOf, t0Of, type CT, type Filters, type Prod, type Product } from "./model";
 import { hmP, sg0, tfName } from "./ui-text";
@@ -14,7 +15,7 @@ export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, liv
   const out: Partial<Record<Product, Day>> = {};
   for (const [k] of PRODUCTS) { const p = prods[k]; if (!p) continue;
     const closed = closedOf(p, f, d0, Infinity), bk = openOf(p, f, live), usd = closed.reduce((a, t) => a + t.v, 0);
-    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won).length, lost: closed.filter((t) => !t.won).length, usd, d0, map: f.exit === "map" }; }
+    out[k] = { closed, bk, adj: f.cost ? 0 : COST, won: closed.filter((t) => t.won && !t.q).length, lost: closed.filter((t) => !t.won && !t.q).length, usd, d0, map: f.exit === "map" }; }
   return out;
 }
 // one open trade split in two (21 Dec, Live strip): the part already closed (at the first target: Golden Map exit Run /
@@ -33,7 +34,7 @@ export function todayTiles(D: Day) {
   for (const b of bk.rows) { if (!(b.f > 0)) continue;
     const g = b.lot - b.openLot, p = rowParts(b, D.adj).part; gone += g; shift += c * g - b.banked;
     if (!(Date.parse(b.hitT) < D.d0)) { partN++; partUsd += p; } }
-  return { closed: D.usd + partUsd, fullN: D.closed.length, fullUsd: D.usd, partN, partUsd, open: bk.pl.t + back + c * gone,
+  return { closed: D.usd + partUsd, fullN: D.closed.filter((t) => !t.q).length, fullUsd: D.usd, partN, partUsd, open: bk.pl.t + back + c * gone,
     stops: bk.riskMin.t + back + shift, rowStops: bk.risk.t + back + shift, tgt: bk.tgt.t + back + shift };
 }
 
@@ -46,7 +47,16 @@ export function dayLine(D: Day): DayPt[] {
   const c = COST - D.adj, adj = D.adj;
   // the parts closed: [minute ms, value after its share of the cost, the trade's full close ms (Infinity while open)]
   const parts: [number, number, number][] = [];
-  for (const t of D.closed) { const x1 = t.r.xp?.t1, e = Number(t.r.entry), fr = partF(t.r), m = x1?.hit && x1.t ? Math.floor(Date.parse(x1.t) / 60000) * 60000 : NaN;
+  // (a trade that held a quarter: its part at the first target without it, the rest at its own exit, the quarter when it closed)
+  const wq = (t: CT) => { const r = t.r; if (!D.map || !r.q || r.map0 == null || t.q) return null; const e = Number(r.entry), x0 = rowMapExitMs(r), split = t.whole != null, lot = t.whole ?? t.lot;
+    return { e, x0, lot, split, ...qAt(r.q, e, t.dir, lot, c), t1: r.q.t1 * 60000, qx: r.q.m * 60000, map0: r.map0, t1p: r.q.t1p }; };
+  for (const t of D.closed) { const y = wq(t);
+    if (t.q) continue;
+    if (y) { const b = partF(t.r) * y.lot - y.l, end = y.split ? t.x : y.x0;
+      if (b > 1e-9 && y.t1 >= D.d0 && y.t1 < end) parts.push([y.t1, ((y.t1p - y.e) * t.dir * 100 - c) * b, end]);
+      if (!y.split) { if (y.x0 < t.x) parts.push([y.x0, (y.map0 - c) * y.lot + y.rest, t.x]); if (y.qx < t.x) parts.push([y.qx, y.made ?? 0, t.x]); }
+      continue; }
+    const x1 = t.r.xp?.t1, e = Number(t.r.entry), fr = partF(t.r), m = x1?.hit && x1.t ? Math.floor(Date.parse(x1.t) / 60000) * 60000 : NaN;
     if (D.map && fr && x1?.px != null && Number.isFinite(e) && Number.isFinite(m) && m >= D.d0 && m < t.x) parts.push([m, ((x1.px - e) * t.dir * 100 - c) * fr * t.lot, t.x]); }
   for (const b of D.bk.rows) if (b.f > 0) { const m = Math.floor(Date.parse(b.hitT) / 60000) * 60000; if (!(m < D.d0)) parts.push([Number.isFinite(m) ? m : D.d0, rowParts(b, adj).part, Infinity]); }
   const full = D.closed.map((t) => [t.x, t.v] as const);
@@ -95,7 +105,7 @@ export function resultsData(p: Prod, f: Filters, from: number, to: number, four:
   const ts = closedOf(p, f, from, to, false), st = statOf(ts, null, f.cost);
   // the equity, minute by minute (closed + open trades marked at the 1-minute candles), Golden Map exit
   let eq: ReturnType<typeof equityOf> | null = null;
-  if (f.exit === "map" && ts.length) { const T: PTrade[] = []; for (const t of ts) { const x = ptOf(t.r, t.lot, t.v / t.lot); if (x) T.push(x); } eq = equityOf(sizeTrades(T, 1, 0, "none").T, four); }
+  if (f.exit === "map" && ts.length) { const T: PTrade[] = []; for (const t of ts) { const x = ptOf(t.r, t.lot, t.r.q && t.r.map0 != null ? t.r.map0 - (f.cost ? COST : 0) : t.v / t.lot); if (x) T.push(x); } eq = equityOf(sizeTrades(T, 1, 0, "none").T, four); }
   const byExit = EXITS.map(([k]) => closedOf(p, { ...f, exit: k }, from, to, false));
   const days = [...st.byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   let bal = 0;

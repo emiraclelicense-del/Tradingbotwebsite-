@@ -47,10 +47,10 @@ export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
   const c = COST - adj;
   return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
     // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
-    const moved = r.ls != null || b.f > 0, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
+    const moved = r.ls != null || b.f > 0 || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
     const emg = moved ? null : r.es != null ? e - dir * r.es : r.rtc?.on ? e - dir * r.rtc.ed : null;
     const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
-    return { key: r.tk ?? r.key, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
+    return { key: `${r.tk ?? r.key}${b.q ? "|q" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
       stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on) };
   });
 }
@@ -292,7 +292,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     const now = Date.now(), gap = Math.floor(now / 60000) - lastM;
     const S: Snap = { now, px: bk.px, pxMin: lastM,
       open: rows.map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: r.hit, stop: r.stop, emg: r.emg, m5Stop: r.m5Stop })),
-      closed: closed.map((t) => ({ key: t.r.tk ?? t.r.key, label: label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot }), v: t.v })),
+      closed: closed.map((t) => ({ key: `${t.r.tk ?? t.r.key}${t.q ? "|q" : ""}`, label: `${label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot })}${t.q ? " (quarter)" : ""}`, v: t.v })),
       whole: whole.map((x) => ({ t: x.t, v: x.whole })), m5Close,
       feedGap: gap > 3 && marketOpen(now) && marketOpen((lastM + 1) * 60000) ? { from: lastM + 1, to: Math.floor(now / 60000) } : null, demo: null };
     const got = check(S, M.current, aset);

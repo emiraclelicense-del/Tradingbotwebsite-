@@ -3,6 +3,7 @@
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
+import { dayMoney, qMoney, splitQ } from "./quarter";
 import { stopOf } from "./stop-of";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -25,14 +26,15 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   // 28 Dec note, part 2: the first target's price and the part banked there (Strike 1, Guard 0.3, else half), for the quarter
   t1p?: number; bk?: number;
   // the quarter held on (paper, quarter.ts): the minute and the price it leaves at, t1 = the first target's minute
-  qo?: { m: number; px: number; t1: number };
+  qo?: { m: number; px: number; t1: number; open?: boolean };
   // 28 Dec setup: the plan lot the 7% side limit reads when it differs from lot (Golden Grid: without the Afternoon lots)
   lc?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
 // its Golden Map exit is Run / Split (half) or Guard (30 %), the stop distance (M5-close stops of Rebound / Reclaim at $10)
-export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - COST): PTrade | null {
+// (v1 = without the quarter: map0 of a row that keeps one; the quarter itself goes along as qo)
+export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : (r.map0 ?? r.map) - COST): PTrade | null {
   const e = num(r.entry); if (!r.rl || r.rl.pl == null || v1 == null || e == null) return null;
   const s0 = Math.floor(Date.parse(r.rl.t0) / 60000); if (!Number.isFinite(s0)) return null;
   const x = Math.max(s0, Math.floor(rowMapExitMs(r) / 60000)), dir = r.side.toLowerCase() === "buy" ? 1 : -1;
@@ -41,7 +43,8 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : r.map - CO
   const so = stopOf(r), t1m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: r.es ?? (m5 ? 10 : st == null ? null : Math.abs(st - e)), day: tradingDayOf(s0 * 60000),
     ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}), rs: so == null ? null : Math.abs(so - e), ...(Number.isFinite(t1m) ? { t1m } : {}),
-    ...(t1?.px != null ? { t1p: t1.px, bk: u === "Strike" ? 1 : u === "Guard" ? 0.3 : 0.5 } : {}) };
+    ...(t1?.px != null ? { t1p: t1.px, bk: u === "Strike" ? 1 : u === "Guard" ? 0.3 : 0.5 } : {}),
+    ...(r.q ? { t1p: r.q.t1p, bk: r.q.bk, qo: { m: r.q.m, px: r.q.px, t1: r.q.t1, ...(r.q.why === "open" ? { open: true } : {}) } } : {}) };
 }
 
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
@@ -67,7 +70,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
         if (l <= 0) { skipped++; continue; }
       }
       if (cp) capped++; if (ct) cut++;
-      out.push({ ...t, lotS: l, v: t.v1 * l, capped: cp, cut: ct });
+      out.push({ ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct });
     }
   }
   return { T: out, capped, cut, skipped };
@@ -83,7 +86,9 @@ export type EqDD = { usd: number; t: string; from: string; hi: number };
 // came to 90 % of the highest closed balance (below 0 = touched); lowest = the lowest equity (account + its fall)
 // stop (optional, 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
 // and (1 - pct) x the highest closed balance; hit = the first minute it is reached (the figures here do not stop there)
-export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number }) {
+// a trade that keeps a quarter counts as two: the rest and the quarter (quarter.ts)
+export function equityOf(T0: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number }) {
+  const T = splitQ(T0);
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
   const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX,
     // the deepest fall below the highest closed balance in % of that balance (acct + closed high), at the close and inside the minute
@@ -139,7 +144,7 @@ export function equityOf(T: STrade[], four: FourData | null | undefined, acct = 
 // the figures of sized trades: profit, lots, the days (by entry, trading day), and the equity drawdowns
 export function planStats(S: ReturnType<typeof sizeTrades>, four: FourData | null | undefined, account: number) {
   const T = S.T, profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
-  const day = new Map<string, number>(); for (const t of T) day.set(t.day, (day.get(t.day) ?? 0) + t.v);
+  const day = new Map<string, number>(); for (const t of T) for (const [d, v] of dayMoney(t)) day.set(d, (day.get(d) ?? 0) + v);
   const ds = [...day.entries()].sort((a, b) => a[1] - b[1]);
   // the balance at the start of the worst day (for its % with compounding)
   const wd = ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null;
@@ -190,7 +195,7 @@ export function gridEquity(rows: Row[], lot: (r: Row) => number, four: FourData 
   // 18 Dec reply, item 2a: most lots open at once counts the trades still open too (from their entry to now, at their full
   // lot used, as the Open now card); the closed trades as in the equity (their part out at the first target leaves at that minute)
   const ev = new Map<number, number>(), at = (m: number, d: number) => ev.set(m, (ev.get(m) ?? 0) + d);
-  for (const t of S) if (t.x > t.s0) { at(t.s0, t.lotS); if (t.p) { at(t.p.m, -t.p.f * t.lotS); at(t.x, -(1 - t.p.f) * t.lotS); } else at(t.x, -t.lotS); }
+  for (const t of splitQ(S)) if (t.x > t.s0) { at(t.s0, t.lotS); if (t.p) { at(t.p.m, -t.p.f * t.lotS); at(t.x, -(1 - t.p.f) * t.lotS); } else at(t.x, -t.lotS); }
   for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const s0 = Math.floor(Date.parse(r.rl.t0) / 60000); if (Number.isFinite(s0)) at(s0, lot(r)); }
   let n = 0, best = 0, bestT = 0;
   for (const m of [...ev.keys()].sort((a, b) => a - b)) { n += ev.get(m)!; if (n > best + 1e-9) { best = n; bestT = m; } }

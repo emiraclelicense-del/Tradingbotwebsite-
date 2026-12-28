@@ -12,7 +12,7 @@ const wd = (w: { day: string; usd: number } | null) => (w ? `${usd0(w.usd)} on $
 const utc = (m: number) => new Date(m * 60000).toISOString().slice(5, 16).replace("T", " ");
 
 // k = what the figures depend on; make = the page's closed trades since 26 October (null = none yet)
-export default function QuarterCard({ name, k, data, ready, make, forms, lots, note }: { name: string; k: string; data: GoldenData; ready: boolean; make: () => QIn | null; forms: QForm[]; lots: string; note?: ReactNode }) {
+export default function QuarterCard({ name, k, data, ready, make, forms, lots, note, position }: { name: string; k: string; data: GoldenData; ready: boolean; make: () => QIn | null; forms: QForm[]; lots: string; note?: ReactNode; position?: ReactNode }) {
   const [st, setSt] = useState<{ k: string; C: QCard[] }>({ k: "", C: [] });
   const mk = useRef(make), fr = useRef(forms); useEffect(() => { mk.current = make; fr.current = forms; });
   useEffect(() => {
@@ -28,9 +28,9 @@ export default function QuarterCard({ name, k, data, ready, make, forms, lots, n
   }, [k, ready, data]);
   const C = st.k === k ? st.C : [], off = C[0], F = C.slice(1), done = C.length === forms.length + 1;
   const days = off ? [...new Set(C.flatMap((c) => [...c.sum.days.keys()]))].sort().reverse() : [];
-  return <section className="table-card">
+  return <section className="table-card gm-parts">
     <div className="table-title"><h2>Hold a quarter (paper) · {name}</h2><span className="tv-title-right">28 Dec parts 2 and 3 · since 26 Oct · closed trades, after cost · {lots}</span></div>
-    <p className="gm-plan-note">Position: <b>OFF</b>, all forms on paper: no trade, stop, lot or total of this page changes. At the first target a quarter of the lot is not closed; its stop is the entry from the next minute; it leaves after 6 hours (at the latest Friday 16:55 New York), or at the day&apos;s end (16:45 New York). <b>Day in plus</b> = kept only when the trades closed earlier that trading day are not below zero together. <b>Day guard</b> = all quarters close when the day has fallen to two thirds of a top of twice the usual one. {note}</p>
+    <p className="gm-plan-note">{position ?? <>Position: <b>OFF</b>, all forms on paper: no trade, stop, lot or total of this page changes.</>} At the first target a quarter of the lot is not closed; its stop is the entry from the next minute; it leaves after 6 hours (at the latest Friday 16:55 New York), or at the day&apos;s end (16:45 New York). <b>Day in plus</b> = kept only when the trades closed earlier that trading day are not below zero together. <b>Day guard</b> = all quarters close when the day has fallen to two thirds of a top of twice the usual one. {note}</p>
     {!off ? <p className="gm-plan-note">Working out the quarters on paper (a few seconds)…</p> : <>
       <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Form</th><th>Quarters</th><th>Adds</th><th>Total</th><th>Losing days</th><th>Worst day</th><th>Ladder total</th><th>Ladder losing days · worst day</th><th>Ladder: deepest fall with open trades</th></tr></thead>
         <tbody>{C.map((c, i) => <tr key={c.k} className={i ? "" : "gm-book-all"}><td><b>{c.sum.label}</b></td><td>{i ? <>{c.sum.n.toLocaleString("en-US")}<small className="gm-wd"> back at the entry {c.sum.entry}{c.sum.stopped ? ` · Day guard ${c.sum.stopped}` : ""}</small></> : "—"}</td>

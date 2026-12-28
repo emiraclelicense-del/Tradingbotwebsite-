@@ -12,6 +12,8 @@ import { dirname, join } from "node:path";
 import { dayRanges } from "./day-ranges";
 import { RECENT_DAYS, recentRows } from "./dashboard/demo-feed";
 import { tradingDayStart } from "./trading-day";
+import { qzOf } from "./golden-demos/quarter-switch";
+import { quarterSw, quarterTops, storeTops } from "./quarter-store";
 
 // 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of every Golden Breakout signal, stored at the
 // minute of the signal in one file beside the two site folders (C:\sites\data\bo-points.json on the server), never worked out
@@ -52,8 +54,13 @@ async function build(v: string): Promise<Snap> {
   // about 15 MB of JSON, about 2 MB gzip / 1.4 MB brotli
   // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
   // 24 Dec Golden Breakout: the taken Golden Grid trades (Golden Grid as it runs) for the Golden Grid point, once here
+  // 28 Dec note, part 2: with the position of the quarter switch (its money counts in the Side stop), and the day tops of that run
   let gt: [number, number][] | undefined;
-  try { gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null }).all) : undefined; } catch { gt = undefined; }
+  d.qsw = quarterSw();
+  try {
+    const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "ahead") });
+    gt = d.bo?.length ? gridTaken(g.all) : undefined; d.qt = g.quarter?.tops; storeTops(d.qt);
+  } catch { gt = undefined; }
   let bk: BoKeep | undefined;
   try { bk = boKeep(d, gt); } catch { bk = undefined; }
   const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
@@ -112,8 +119,9 @@ async function buildLight(from: string, v: string, key: string): Promise<Light> 
   const all = await loadGolden(createClient(url, pub, o), { live: false, since, dayApi: () => dayRanges(createClient(url, svc, o), true).then((x) => { tDay = Date.now() - t0; return x; }) });
   if (all.error) throw new Error(all.error);
   if (!all.four || !all.d1 || !Object.keys(all.d1).length) throw new Error("no candles");
+  all.qsw = quarterSw(); all.qt = quarterTops();
   const t1 = Date.now(), d = recentRows(all, from);
-  const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null }).all) : undefined;
+  const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "demo") }).all) : undefined;
   let bk: BoKeep | undefined;
   try { bk = gt && existsSync(BO_KEEP) ? (JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep) : undefined; } catch { bk = undefined; }
   const t2 = Date.now(), body = new Uint8Array(Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] })));

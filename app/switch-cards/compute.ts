@@ -14,13 +14,16 @@ import { HV_ACCT, hvGolden, hvRecord, hvTier, type HvSw } from "../golden-harves
 import { goldenRows, planSources } from "../golden-signals/report";
 import { buildSignals, figures, listOf, m15Held, M15_DEFAULT } from "../golden-signals/signals";
 import { tradingDayOf } from "../trading-day";
+import { qzOf } from "../golden-demos/quarter-switch";
+import { qAt } from "../golden-demos/quarter";
 import type { CardProduct } from "./list";
 
 export type Fig = { total: number; n: number; dd: number; worst: { day: string; usd: number } | null; losing: number; days: number };
 export type Did = { skipped: number; taken: number; changed: number };
 // grid / signals: [key, period minute (entry), close order minute, value at the lot after cost, trading day]; grid: q = the trade
 // for the equity minute by minute (entry, exit, price, lot, the part out at the first target)
-type T = { k: string; m: number; e: number; v: number | null; d: string; q?: PTrade };
+// dq = the money of its quarter when that closed on another trading day (28 Dec note, part 2: it counts on that day)
+type T = { k: string; m: number; e: number; v: number | null; d: string; q?: PTrade; dq?: [string, number] };
 // the account of the Golden Grid equity line (its fall in $ does not depend on it)
 const GRID_ACCT = 10000;
 export type Run = { p: "grid" | "signals"; t: T[] } | { p: "harvest"; t: PTrade[] };
@@ -46,14 +49,14 @@ export function runOf(p: CardProduct, data: GoldenData, f: Record<string, unknow
     return { p, t: listOf(sig, "Wide").map((s) => { const r = by.get(s.key), q = r ? ptOf(r, TL[s.tier], s.mapNet) : null;
       return { k: `${s.key}|${s.min}`, m: s.min, e: s.min, v: s.mapTierNet, d: tradingDayOf(s.min * 60000), ...(q ? { q } : {}) }; }) };
   }
-  const g = computeGolden(data, { ...BASE, ...(f as unknown as GoldenFilters), ...DAYS_ALL });
+  const g = computeGolden(data, { ...BASE, qz: qzOf(data), ...(f as unknown as GoldenFilters), ...DAYS_ALL });
   const t: T[] = [];
   for (const r of g.shown) {
     if (!r.rl?.inR || r.rl.pl == null || r.map == null) continue;
     const m = Math.floor(Date.parse(r.t) / 60000);
     if (!Number.isFinite(m)) continue;
-    const lot = g.lotOf(r), q = ptOf(r, lot);
-    t.push({ k: `${r.tk ?? r.key}|${r.rl.t0}`, m, e: rowMapExitMs(r), v: (r.map - COST) * lot, d: tradingDayOf(Date.parse(r.rl.t0)), ...(q ? { q } : {}) });
+    const lot = g.lotOf(r), q = ptOf(r, lot), d = tradingDayOf(Date.parse(r.rl.t0)), made = r.q && r.q.day !== d ? qAt(r.q, Number(r.entry), r.side.toLowerCase() === "buy" ? 1 : -1, lot).made : null;
+    t.push({ k: `${r.tk ?? r.key}|${r.rl.t0}`, m, e: rowMapExitMs(r), v: (r.map - COST) * lot, d, ...(q ? { q } : {}), ...(made != null ? { dq: [r.q!.day, made] as [string, number] } : {}) });
   }
   t.sort((a, b) => a.e - b.e);
   return { p: "grid", t };
@@ -95,7 +98,7 @@ function figOfRun(run: Run, data: GoldenData, from: number, to: number): Fig {
   // when no trade has a price)
   let cum = 0, pk = 0, dd = 0, total = 0;
   const day = new Map<string, number>();
-  for (const x of xs) { const v = x.v ?? 0; total += v; cum += v; if (cum > pk) pk = cum; if (cum - pk < dd) dd = cum - pk; day.set(x.d, (day.get(x.d) ?? 0) + v); }
+  for (const x of xs) { const v = x.v ?? 0; total += v; cum += v; if (cum > pk) pk = cum; if (cum - pk < dd) dd = cum - pk; day.set(x.d, (day.get(x.d) ?? 0) + v - (x.dq?.[1] ?? 0)); if (x.dq) day.set(x.dq[0], (day.get(x.dq[0]) ?? 0) + x.dq[1]); }
   const qs = xs.flatMap((x) => (x.q ? [x.q] : []));
   if (qs.length) dd = planStats(sizeTrades(qs, 1, GRID_ACCT, "none", false), data.four, GRID_ACCT).eq.peak.usd;
   const ds = [...day.entries()].sort((p, q) => p[1] - q[1]);

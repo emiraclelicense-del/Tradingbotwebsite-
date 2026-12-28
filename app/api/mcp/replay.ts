@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GRID_SW } from "../../golden-demos/engine";
 import { goldenForTools } from "../../golden-snapshot";
+import { quarterSw } from "../../quarter-store";
 import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../../golden-harvest/harvest";
 import { planSources } from "../../golden-signals/report";
 import { BOARD_PRODUCTS, board, boardLines } from "../../switch-cards/board";
@@ -85,7 +86,7 @@ const rowObj = (x: (string | number | null)[]) => {
 
 export async function replayTool(name: string, a: A, pub: Db) {
   if (name === "product_switches") {
-    const B = board(), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
+    const B = board({}, quarterSw()), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
     const out: Record<string, unknown> = {
       page: "Golden Dashboard (/), Switches tab: The switches of each product",
       on_count: Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], `${all.filter((l) => l.state[p] === "on").length} of ${all.length}`])),

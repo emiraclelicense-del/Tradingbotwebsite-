@@ -3,7 +3,8 @@
 //   page = the product's Ladder line (the account card) from the day the accounts started: the text /api/demo-feed serves, which is
 //          exactly what the EA (GoldenFollow_EA) copies (format in app/api/demo-feed/route.ts)
 //   demo = the EA's own record of every open and close (trade_entries.demo_info, one row per half of a trade):
-//          GF|product|page key|half A/B|lot|in price|in ms|out price|out ms|page entry|page entry ms|page stop|page target|why
+//          (half Q, 28 Dec note part 2: the quarter kept at the first target)
+//          GF|product|page key|half A/B/Q|lot|in price|in ms|out price|out ms|page entry|page entry ms|page stop|page target|why
 // Every gap is demo minus page; for prices minus = worse for the demo. Page results are after the page's cost a lot, demo results are
 // what the broker booked (spread in the prices, commission and swap in the result).
 import { tradingDayOf } from "../trading-day";
@@ -19,9 +20,10 @@ export const FOLLOW: { p: FollowP; name: string; start: number; floor: number; p
 export const WAIT_MS = 10 * 60000;   // a page trade this young that the demo does not hold yet is "waiting", not missed
 
 export type GfRow = { ea_key: string; side: string; timeframe?: string | null; result: string | null; profit_usd: number | string | null; demo_info: string | null };
-export type PageT = { key: string; dir: 1 | -1; lot: number; t0: number; e: number | null; x: number | null; px: number | null; v: number | null; stop: number | null };
+export type PageT = { key: string; dir: 1 | -1; lot: number; t0: number; e: number | null; x: number | null; px: number | null; v: number | null; stop: number | null;
+  q?: { lot: number; t1: number; x: number | null; px: number | null; v: number | null } };   // the quarter kept at its first target (x null = still held)
 export type DemoT = { key: string; login: string; dir: 1 | -1; lot: number; t: number; e: number; x: number | null; px: number | null; v: number | null; open: boolean; banked: number; why: string;
-  pageT0: number | null; stop: number | null; openLot: number };
+  pageT0: number | null; stop: number | null; openLot: number; q?: { lot: number; open: boolean; x: number | null; px: number | null; v: number; why: string } };
 export type State = "same" | "page open" | "demo open" | "both open" | "waiting" | "missed" | "extra";
 export type CmpT = { key: string; day: string; play: string; tf: string; dir: 1 | -1; state: State; page: PageT | null; demo: DemoT | null; note: string;
   dE: number | null; dX: number | null; dT: number | null; dTx: number | null; dLot: number | null; gap: number | null };
@@ -32,6 +34,7 @@ export type CmpSum = { pageN: number; demoN: number; same: number; missed: numbe
 export type Compare = { p: FollowP; name: string; from: string; feed: boolean; feedAt: number | null; start: number; login: string; balance: number; stopLine: number; openN: number; openLots: number; atStops: number | null;
   total: CmpSum; days: (CmpSum & { day: string })[]; trades: CmpT[] };
 
+const PAGE_COST = 17;   // the page's cost a lot
 const num = (s: string | undefined) => { if (s == null || s === "") return null; const v = Number(s); return Number.isFinite(v) ? v : null; };
 const PLAY: Record<string, string> = { BGXI: "Bounce", GBRK: "Break", GRB: "Rebound", GRC: "Reclaim", GBO: "Breakout" };
 const LV = ["Day", "New York", "4-hour"];   // BO_LEVELS of the Golden Breakout
@@ -45,19 +48,29 @@ export function labelOf(key: string): { play: string; tf: string } {
 export type Feed = { at: number | null; trades: Map<string, PageT>; notPlaced: Map<string, string> };
 export function parseFeed(text: string): Feed | null {
   const out: Feed = { at: null, trades: new Map(), notPlaced: new Map() };
+  const Q = new Map<string, NonNullable<PageT["q"]>>();
   let end = false;
   for (const l of text.split("\n")) {
     const f = l.trim().split("|"), dir = f[2] === "b" ? 1 : -1;
     if (f[0] === "H") out.at = num(f[2]);
     else if (f[0] === "O" && f.length >= 13) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[10]) ?? 0, e: num(f[4]), x: null, px: null, v: null, stop: num(f[5]) });
     else if (f[0] === "C" && f.length >= 9) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[4]) ?? 0, e: num(f[5]), x: num(f[6]), px: num(f[7]), v: num(f[8]), stop: null });
+    else if (f[0] === "Q" && f[4] === "H") Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[6]) ?? 0, x: null, px: null, v: null });
+    else if (f[0] === "R" && f.length >= 9) Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]) });
     else if (f[0] === "S") out.notPlaced.set(f[1], f[4] ?? "");
     else if (f[0] === "E") end = true;
+  }
+  // a trade with a quarter is one trade: open while its quarter is held, then with the whole result (exit price = the average of the lot)
+  for (const [k, q] of Q) {
+    const t = out.trades.get(k); if (!t) continue;
+    t.q = q; if (t.v == null) continue;
+    if (q.v == null || q.x == null) { t.v = t.x = t.px = null; t.stop = t.e; continue; }
+    t.v += q.v; t.x = Math.max(t.x ?? 0, q.x); if (t.e != null && t.lot > 0) t.px = t.e + (t.dir * (t.v / t.lot + PAGE_COST)) / 100;
   }
   return end ? out : null;   // a cut text is not used
 }
 
-// the halves A and B of one trade (one MT5 position each) put together
+// the halves A and B (and the quarter Q) of one trade (one MT5 position each) put together
 export function demoTrades(rows: GfRow[], p: FollowP): DemoT[] {
   const by = new Map<string, { half: string; login: string; lot: number; inPx: number; inMs: number; outPx: number | null; outMs: number | null; t0: number | null; sl: number | null; v: number; open: boolean; why: string; dir: 1 | -1; key: string }[]>();
   for (const r of rows) {
@@ -71,10 +84,10 @@ export function demoTrades(rows: GfRow[], p: FollowP): DemoT[] {
   }
   return [...by.values()].map((h) => {
     const lot = h.reduce((a, x) => a + x.lot, 0), w = (g: (x: (typeof h)[number]) => number) => h.reduce((a, x) => a + g(x) * x.lot, 0) / (lot || 1), open = h.some((x) => x.open);
-    const last = h.filter((x) => !x.open).sort((a, b) => (b.outMs ?? 0) - (a.outMs ?? 0))[0], sum = h.reduce((a, x) => a + x.v, 0);
+    const last = h.filter((x) => !x.open).sort((a, b) => (b.outMs ?? 0) - (a.outMs ?? 0))[0], sum = h.reduce((a, x) => a + x.v, 0), qh = h.find((x) => x.half === "Q");
     return { key: h[0].key, login: h[0].login, dir: h[0].dir, lot: Math.round(lot * 100) / 100, t: Math.min(...h.map((x) => x.inMs)), e: w((x) => x.inPx), x: open ? null : last?.outMs ?? null,
       px: open || h.some((x) => x.outPx == null) ? null : w((x) => x.outPx!), v: open ? null : sum, open, banked: open ? sum : 0, why: open ? "" : last?.why ?? "",
-      pageT0: h[0].t0, stop: h[0].sl, openLot: h.filter((x) => x.open).reduce((a, x) => a + x.lot, 0) };
+      pageT0: h[0].t0, stop: h[0].sl, openLot: h.filter((x) => x.open).reduce((a, x) => a + x.lot, 0), ...(qh ? { q: { lot: qh.lot, open: qh.open, x: qh.outMs, px: qh.outPx, v: qh.v, why: qh.open ? "" : qh.why } } : {}) };
   });
 }
 
@@ -122,7 +135,9 @@ const r2 = (v: number | null | undefined) => (v == null ? null : Math.round(v * 
 const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(ms).toISOString().slice(0, 19) + "Z");
 const sumJson = (s: CmpSum) => ({ page_trades: s.pageN, demo_trades: s.demoN, missed: s.missed, extra: s.extra, ...(s.waiting ? { waiting: s.waiting } : {}), page: r2(s.page), demo: r2(s.demo), gap: r2(s.gap),
   gap_from: { price_and_cost: r2(s.gPrice), lot: r2(s.gLot), missed: r2(s.gMissed), extra: r2(s.gExtra), closed_on_one_side: r2(s.gHalf) } });
-export const COMPARE_NOTE = "page = the product's Ladder line (the account card) since the start day, after the page's cost a lot; demo = the account's own trades with the broker's prices and costs, same lots; gap = demo - page; price gaps in dollars an ounce, minus = worse for the demo; missed = on the page, not in the account; waiting = a page trade under 10 minutes old the account does not hold yet";
+const qJson = (t: CmpT) => (t.page?.q || t.demo?.q ? { quarter: { page: t.page?.q ? { lot: t.page.q.lot, kept_utc: iso(t.page.q.t1), closed_utc: iso(t.page.q.x), exit: r2(t.page.q.px), result: r2(t.page.q.v) } : null,
+  demo: t.demo?.q ? { lot: t.demo.q.lot, open: t.demo.q.open, closed_utc: iso(t.demo.q.x), exit: r2(t.demo.q.px), result: r2(t.demo.q.v), why: t.demo.q.why || null } : null } } : {});
+export const COMPARE_NOTE = "page = the product's Ladder line (the account card) since the start day, after the page's cost a lot; demo = the account's own trades with the broker's prices and costs, same lots; gap = demo - page; price gaps in dollars an ounce, minus = worse for the demo; missed = on the page, not in the account; waiting = a page trade under 10 minutes old the account does not hold yet. A trade that keeps a quarter past its first target (Golden Grid, from 30 December) is one trade here: open until its quarter has closed, its whole result on the trading day of its entry (the page books the quarter on the day it closes)";
 export function compareJson(c: Compare, o: { trades?: "none" | "all" | "differences"; day?: string; limit?: number } = {}) {
   const list = c.trades.filter((t) => (!o.day || t.day === o.day) && (o.trades !== "differences" || !["same", "both open", "waiting"].includes(t.state) || !!t.dLot)), n = o.limit ?? 200;
   return { product: c.name, from: c.from, page_line_read: c.feed, page_line_at: iso(c.feedAt), mt5_login: c.login || null, start_balance: c.start, balance: r2(c.balance), account_stop_at: r2(c.stopLine), open_trades: c.openN, open_lots: r2(c.openLots),
@@ -130,5 +145,5 @@ export function compareJson(c: Compare, o: { trades?: "none" | "all" | "differen
     ...(o.trades && o.trades !== "none" ? { trades_shown: Math.min(n, list.length), trades_in_all: list.length, trades: list.slice(0, n).map((t) => ({ day: t.day, play: t.play, chart: t.tf, side: t.dir === 1 ? "buy" : "sell", state: t.state,
       page: t.page ? { entry_utc: iso(t.page.t0), entry: r2(t.page.e), exit_utc: iso(t.page.x), exit: r2(t.page.px), lot: r2(t.page.lot), result: r2(t.page.v) } : null,
       demo: t.demo ? { entry_utc: iso(t.demo.t), entry: r2(t.demo.e), exit_utc: iso(t.demo.x), exit: r2(t.demo.px), lot: r2(t.demo.lot), result: r2(t.demo.v), ...(t.demo.open && t.demo.banked ? { banked: r2(t.demo.banked) } : {}) } : null,
-      gap: { entry_price: r2(t.dE), entry_seconds: t.dT == null ? null : Math.round(t.dT / 1000), exit_price: r2(t.dX), exit_seconds: t.dTx == null ? null : Math.round(t.dTx / 1000), lot: r2(t.dLot), result: r2(t.gap) }, note: t.note || null, key: t.key })) } : {}) };
+      gap: { entry_price: r2(t.dE), entry_seconds: t.dT == null ? null : Math.round(t.dT / 1000), exit_price: r2(t.dX), exit_seconds: t.dTx == null ? null : Math.round(t.dTx / 1000), lot: r2(t.dLot), result: r2(t.gap) }, ...qJson(t), note: t.note || null, key: t.key })) } : {}) };
 }

@@ -6,11 +6,14 @@
 //  - the lots open (buy / sell) and the number of trades; a trade counts from its entry minute to its exit minute;
 //  - risk = the parts still running if each one hits the stop it has AT THAT MINUTE, after cost: the first stop of the row (stop-of.ts,
 //    as the tile "If stops hit"), after the part at the first target the runner stop of the Golden Map exit (the entry, a Bounce
-//    entry + $1), a Golden Breakout its trailing stop. At the last minute it is the tile's figure.
+//    entry + $1), a Golden Breakout its trailing stop. At the last minute it is the tile's figure;
+//  - a quarter held past the first target (28 Dec note, part 2) leaves at its own minute, its stop is the entry from the first target
+//    on; it counts as a trade of its own once the rest of its trade has left.
 // The same code for the page and the connector (golden_dashboard, section "day").
-import { COST, num, usedOf, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { COST, num, rowMapExitMs, usedOf, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import { minutePx } from "../golden-demos/four";
 import { stopOf } from "../golden-demos/stop-of";
+import { qAt } from "../golden-demos/quarter";
 import { boKey } from "../golden-breakout/breakout";
 import { closedOf, openOf, t0Of, type CT, type ExitK, type Filters, type Prod } from "./model";
 import { addDay, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
@@ -51,7 +54,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000, r2 = (v: number) => Math.
 // the stop of the rest after the part at the first target (engine.ts, book)
 const runnerStop = (r: Row, e: number, dir: number) => r3(r.play === 0 && !r.sch2 ? e + dir : e);
 
-type Tr = { r: Row; s0: number; x: number; e: number; dir: number; lot: number; v: number | null; won: boolean; part: { m: number; f: number; px: number } | null; stops: [number, number][] };
+type Tr = { r: Row; s0: number; x: number; e: number; dir: number; lot: number; v: number | null; won: boolean; part: { m: number; f: number; px: number } | null; stops: [number, number][]; n0?: number; q?: boolean };
 
 export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData, "four" | "bo">, live: LiveBar[] = [], now = Date.now()): DayChartData {
   const d0 = tradingDayStart(day), d1 = tradingDayEnd(day), m0 = d0 / 60000, m1 = d1 / 60000, PX = minutePx(data.four), c$ = f.cost ? COST : 0;
@@ -79,15 +82,31 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
     if (part && s != null) out.push([part.m, runnerStop(r, e, dir)]);
     return out;
   };
-  const bk = openOf(p, f, live);
-  for (const b of bk.rows) { const s0 = minOf(t0Of(b.r)); if (b.e == null || !(s0 < m1)) continue; seen.add(b.r);
+  // a trade that held a quarter, as two from the entry on: the rest (its part at the first target without the quarter) and the quarter
+  const two = (r: Row, whole: number, s0: number, e: number, dir: number, x0: number, vRest: number | null, xq: number, won: boolean) => {
+    const q = r.q!, w = qAt(q, e, dir, whole, c$), rest = whole - w.l, sh = partShare(r, "map"), part = sh && q.t1 < x0 ? { m: q.t1, f: rest > 1e-9 ? Math.max(0, sh * whole - w.l) / rest : 0, px: q.t1p } : null, s = stopOf(r);
+    if (x0 >= m0) T.push({ r, s0, x: x0, e, dir, lot: rest, v: vRest, won, part, stops: stopsOf(r, e, dir, x0, part, null) });
+    if (xq >= m0) T.push({ r, s0, x: xq, e, dir, lot: w.l, v: w.made, won, part: null, stops: s == null ? [] : [[-Infinity, s], [q.t1, e]], n0: x0, q: true });
+  };
+  const onMap = f.exit === "map", held = new Set<Row>(), bk = openOf(p, f, live);
+  for (const b of bk.rows) if (b.q) held.add(b.r);
+  for (const b of bk.rows) {
+    if (onMap && b.r.q && b.e != null) {
+      const s0 = minOf(t0Of(b.r)); if (!(s0 < m1) || seen.has(b.r)) continue;
+      const rest = bk.rows.some((x) => x.r === b.r && !x.q); if (!rest) continue;   // (its rest has closed: closedOf below gives both)
+      seen.add(b.r); two(b.r, b.whole ?? b.lot, s0, b.e, b.dir, Infinity, null, held.has(b.r) ? Infinity : b.r.q.m, false); continue;
+    } const s0 = minOf(t0Of(b.r)); if (b.e == null || !(s0 < m1)) continue; seen.add(b.r);
     const hm = minOf(Date.parse(b.hitT)), part = b.f > 0 && b.t1 != null ? { m: Number.isFinite(hm) ? hm : s0, f: b.f, px: b.t1 } : null;
     T.push({ r: b.r, s0, x: Infinity, e: b.e, dir: b.dir, lot: b.lot, v: null, won: false, part, stops: stopsOf(b.r, b.e, b.dir, Infinity, part, b.stopMin) }); }
   const add = (t: CT) => { const s0 = minOf(t.t0), x = minOf(t.x), e = num(t.r.entry); if (seen.has(t.r) || e == null || !(s0 < m1)) return;
+    if (onMap && t.r.q && t.r.map0 != null) { const lot = t.whole ?? t.lot, w = qAt(t.r.q, e, t.dir, lot, c$), xq = held.has(t.r) ? Infinity : t.r.q.m;
+      seen.add(t.r); two(t.r, lot, s0, e, t.dir, minOf(rowMapExitMs(t.r)), (t.r.map0 - c$) * lot + w.rest, xq, t.won); return; }
     const t1 = t.r.xp?.t1, sh = partShare(t.r, f.exit), pm = sh && t1?.hit && t1.t && t1.px != null ? minOf(Date.parse(t1.t)) : NaN;
     const part = Number.isFinite(pm) && pm < x ? { m: pm, f: sh, px: t1!.px! } : null;
     T.push({ r: t.r, s0, x, e, dir: t.dir, lot: t.lot, v: t.v, won: t.won, part, stops: stopsOf(t.r, e, t.dir, x, part, null) }); };
   for (const t of closedOf(p, f, d0, Infinity)) add(t);
+  // a quarter still held whose rest closed before this day
+  if (onMap) for (const b of bk.rows) if (b.q && !seen.has(b.r) && b.e != null && minOf(t0Of(b.r)) < m1) { seen.add(b.r); two(b.r, b.whole ?? b.lot, minOf(t0Of(b.r)), b.e, b.dir, minOf(rowMapExitMs(b.r)), 0, Infinity, false); }
 
   // one trade at minute m at the price c: [closed, open, the lots still running, at its stop]
   const at = (t: Tr, m: number, c: number): [number, number, number, number] => {
@@ -102,7 +121,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   for (let i = a, c = NaN; i <= z; i++) {
     if (!Number.isNaN(px[i])) c = px[i];
     const m = m0 + i; let closed = 0, open = 0, buy = 0, sell = 0, n = 0, risk = 0;
-    for (const t of T) { if (m < t.s0) continue; const [cl, o, q, s] = at(t, m, c); closed += cl; open += o; risk += s; if (q > 0) { n++; if (t.dir === 1) buy += q; else sell += q; } }
+    for (const t of T) { if (m < t.s0) continue; const [cl, o, q, s] = at(t, m, c); closed += cl; open += o; risk += s; if (q > 0) { if (m >= (t.n0 ?? -Infinity)) n++; if (t.dir === 1) buy += q; else sell += q; } }
     pts.push({ t: m * 60000, whole: r2(closed + open), closed: r2(closed), open: r2(open), buy: r2(buy), sell: r2(sell), n, risk: r2(risk) });
   }
   const last = pts.length ? minOf(pts[pts.length - 1].t) : m0, first = pts[0]?.t ?? d0;
@@ -120,7 +139,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   if (drop.v < 0) { const cAt = (ms: number) => { for (let i = minOf(ms) - m0; i >= a; i--) if (!Number.isNaN(px[i])) return px[i]; return NaN; }, ma = minOf(drop.from), mb = minOf(drop.to), ca = cAt(drop.from), cb = cAt(drop.to);
     for (const t of T) { const A = at(t, ma, ca), B = at(t, mb, cb), usd = B[0] + B[1] - A[0] - A[1]; if (usd < -0.5) losers.push({ r: t.r, dir: t.dir, lot: t.lot, t0: t0Of(t.r), usd, v: t.x <= last ? t.v : null }); }
     losers.sort((x, y) => x.usd - y.usd); losers.length = Math.min(5, losers.length); }
-  const done = T.filter((t) => t.x >= m0 && t.x <= last), run = T.filter((t) => t.s0 <= last && t.x > last);
+  const done = T.filter((t) => t.x >= m0 && t.x <= last && !t.q), run = T.filter((t) => t.s0 <= last && t.x > last && last >= (t.n0 ?? -Infinity));
   return { day, d0, d1, pts, running: day === tradingDayOf(now), won: done.filter((t) => t.won).length, lost: done.filter((t) => !t.won).length,
     buyN: run.filter((t) => t.dir === 1).length, sellN: run.filter((t) => t.dir === -1).length, noStop: T.filter((t) => t.s0 <= last && t.x >= m0 && !t.stops.length).length, hi, lo, drop, most, risk, losers };
 }

@@ -4,6 +4,8 @@
 import { BLANK, ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import { qAt } from "../golden-demos/quarter";
+import { qzOf } from "../golden-demos/quarter-switch";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
 import { HV_ACCT, HV_BO_RISK, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
@@ -34,7 +36,8 @@ export const DEFAULT_FILTERS: Filters = { product: "grid", play: -1, tf: [], sid
 // the engine runs of the three products (the switches of their own pages)
 const BASE = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false };
 // sw: the switches turned the other way on the dashboard's Switches tab (user 22 Dec; a what-if for this page only, not saved)
-export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}, lp: LotPlan | null = null) => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw, lp });
+// qHow (28 Dec note, part 2, hold a quarter): the page's position on the whole record, or each day's own position (the demo account)
+export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}, lp: LotPlan | null = null, qHow: "page" | "demo" = "page") => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw, lp, qz: qzOf(data, qHow) });
 // 24 Dec (team, compounding option): the products at an account line's lots (Fixed / Ladder / Weekly) for the period [from, to):
 // the trades of each product's account card (Golden Grid with its open trades; Golden Signals the Wide list without the tests, as
 // the dashboard's Golden Signals); a trade the line does not place is skipped with its reason
@@ -54,11 +57,11 @@ function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
   const rows = p.rows.map((r) => { const why = r.rl?.inR ? lp.skip.get(keyOf(r)) : undefined; return why ? { ...r, rl: { ...r.rl!, marks: [...r.rl!.marks, why as Rule], inR: false, inS: false, lh: false } } : r; });
   return { ...p, rows, lotOf: (r) => lp.lot.get(keyOf(r)) ?? p.lotOf(r), plan: lp };
 }
-export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean): Partial<Record<Product, Prod>> {
+export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean, qHow: "page" | "demo" = "page"): Partial<Record<Product, Prod>> {
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
   const out: Partial<Record<Product, Prod>> = {};
   if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc).filter(inP), ACC_SPEC.grid, mode, data.four, id());
-    out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp), loading), plan: lp }; }
+    out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp, qHow), loading), plan: lp }; }
   // 24 Dec (demo accounts): the open trades too (acctOpen, at their plan lot, open to the minute now), as Golden Grid's
   if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), ACC_SPEC.signals, mode, data.four, id()));
   if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan([...P.harvest.acct, ...(P.harvest.acctOpen ?? [])].filter(inP), ACC_SPEC.harvest, mode, data.four, id()));
@@ -157,7 +160,11 @@ export const exitVal = (p: Prod, r: Row, e: ExitK): number | null => {
 export const exitMs = (p: Prod, r: Row, e: ExitK): number => (e === "map" ? p.mapX?.get(keyOf(r)) : undefined) ?? p.g.exMs(r, e);
 
 // a closed trade at the product's lot (or one lot), after the cost (or before)
-export type CT = { r: Row; play: number; tf: string; dir: number; t0: number; x: number; day: string; lot: number; v: number; won: boolean; tier: string };
+// 28 Dec note, part 2 (a trade that held a quarter past its first target, Golden Map exit): one trade with its whole result, qd = the
+// quarter's money when it closed on another trading day (it counts on that day); while the quarter is held: the rest alone, the
+// quarter is in the open book. With byExit the two stand apart when they closed on different days (q = the quarter alone, not a trade
+// of its own; whole = the lot of the whole trade when lot is only the rest's or the quarter's)
+export type CT = { r: Row; play: number; tf: string; dir: number; t0: number; x: number; day: string; lot: number; v: number; won: boolean; tier: string; q?: boolean; qd?: { day: string; v: number }; whole?: number };
 export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit = true): CT[] {
   const out: CT[] = [], ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;   // Signals / Harvest rows are the product's already
   for (const r of p.rows) {
@@ -166,6 +173,16 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
     if (f.exit === "map" && r.mo) continue;
     const v1 = exitVal(p, r, f.exit); if (v1 == null) continue;
     const x = exitMs(p, r, f.exit), t0 = t0Of(r), at = byExit ? x : t0;
+    if (f.exit === "map" && r.q && r.map0 != null) {
+      const lot = f.oneLot ? p.one : p.lotOf(r), e = num(r.entry); if (!(lot > 0) || e == null) continue;
+      const c = f.cost ? COST : 0, dir = r.side.toLowerCase() === "buy" ? 1 : -1, q = qAt(r.q, e, dir, lot, c), day = tradingDayOf(t0), rest = (r.map0 - c) * lot + q.rest, v = rest + (q.made ?? 0), qx = r.q.m * 60000, other = q.made != null && r.q.day !== day;
+      const o = { r, play: r.play, tf: r.tf, dir, t0, day, lot, won: v > 0, tier: p.tier.get(keyOf(r)) ?? "" }, inP = (ms: number) => ms >= from && ms < to;
+      if (byExit && (q.made == null || other)) {
+        if (inP(x)) out.push({ ...o, x, lot: lot - q.l, v: rest, whole: lot });
+        if (other && inP(qx)) out.push({ ...o, x: qx, lot: q.l, v: q.made!, day: r.q.day, q: true, whole: lot });
+      } else { const xAll = q.made == null ? x : Math.max(x, qx); if (inP(byExit ? xAll : t0)) out.push({ ...o, x: xAll, v, ...(other ? { qd: { day: r.q.day, v: q.made! } } : {}) }); }
+      continue;
+    }
     if (!(at >= from && at < to)) continue;
     const lot = f.oneLot ? p.one : p.lotOf(r); if (!(lot > 0)) continue;
     const v = (v1 - (f.cost ? COST : 0)) * lot;
@@ -183,7 +200,7 @@ export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
   // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (21 Dec)
   // 24 Dec: under the Golden Map exit a trade whose Golden Map exit still runs (mo) stays open (Infinity)
-  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => (f.exit === "map" && r.mo ? Infinity : Math.floor(exitMs(p, r, f.exit) / 60000)));
+  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => (f.exit === "map" && r.mo ? Infinity : Math.floor(exitMs(p, r, f.exit) / 60000)), f.exit === "map");
 };
 export const sumOf = (b: BookSum) => b.t;
 export const entryNum = (r: Row) => num(r.entry);
@@ -197,9 +214,10 @@ export function statOf(ts: CT[], grand: number | null = null, cost = true): Stat
   const byDay = new Map<string, number>(), byWeek = new Map<string, number>();
   let total = 0, lotsN = 0, w = 0, l = 0, wSum = 0, lSum = 0, big = 0, mins = 0, t1n = 0, t1h = 0;
   for (const t of ts) {
+    if (t.q) { total += t.v; lotsN += t.lot; byDay.set(t.day, (byDay.get(t.day) ?? 0) + t.v); const k = tradingWeekOf(t.day); byWeek.set(k, (byWeek.get(k) ?? 0) + t.v); continue; }
     total += t.v; lotsN += t.lot; mins += Math.max(0, t.x - t.t0) / 60000;
     if (t.v > 0) { w++; wSum += t.v; } else if (t.v < 0) { l++; lSum += t.v; if (t.v < big) big = t.v; }
-    byDay.set(t.day, (byDay.get(t.day) ?? 0) + t.v);
+    byDay.set(t.day, (byDay.get(t.day) ?? 0) + t.v - (t.qd?.v ?? 0)); if (t.qd) byDay.set(t.qd.day, (byDay.get(t.qd.day) ?? 0) + t.qd.v);
     const k = tradingWeekOf(t.day); byWeek.set(k, (byWeek.get(k) ?? 0) + t.v);
     const t1 = t.r.xp?.t1; if (t1 && t1.px != null) { t1n++; if (t1.hit) t1h++; }
   }
@@ -207,11 +225,12 @@ export function statOf(ts: CT[], grand: number | null = null, cost = true): Stat
   let cum = 0, pk = 0, pkT = ts[0]?.x ?? 0, dd = 0, ddFrom = 0, ddTo = 0;
   for (const t of [...ts].sort((a, b) => a.x - b.x)) { cum += t.v; if (cum > pk) { pk = cum; pkT = t.x; } if (cum - pk < dd) { dd = cum - pk; ddFrom = pkT; ddTo = t.x; } }
   const ds = [...byDay.entries()].sort((a, b) => a[1] - b[1]);
-  return { n: ts.length, days: byDay.size, wins: w, losses: l, winRate: ts.length ? w / ts.length : 0, total, perTrade: ts.length ? total / ts.length : 0, perLot: lotsN ? total / lotsN : 0,
+  const n = ts.reduce((a, t) => a + (t.q ? 0 : 1), 0);
+  return { n, days: byDay.size, wins: w, losses: l, winRate: n ? w / n : 0, total, perTrade: n ? total / n : 0, perLot: lotsN ? total / lotsN : 0,
     avgWin: w ? wSum / w : 0, avgLoss: l ? lSum / l : 0, pf: lSum < 0 ? wSum / -lSum : null, biggestLoss: big, dd, ddFrom, ddTo,
     worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null, lowDay: ds.length ? { day: ds[0][0], usd: ds[0][1] } : null,
     losingDays: ds.filter((x) => x[1] < 0).length, weeks: byWeek.size, losingWeeks: [...byWeek.values()].filter((v) => v < 0).length,
-    share: grand ? total / grand : null, lots: lotsN, fees: cost ? COST * lotsN : 0, t1Hit: t1n ? t1h / t1n : null, avgMin: ts.length ? mins / ts.length : 0, byDay, byWeek };
+    share: grand ? total / grand : null, lots: lotsN, fees: cost ? COST * lotsN : 0, t1Hit: t1n ? t1h / t1n : null, avgMin: n ? mins / n : 0, byDay, byWeek };
 }
 export const FEW = 30;   // 18 Dec, Part 0.5: under 30 trades = "few trades"
 

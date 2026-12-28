@@ -11,6 +11,8 @@ import { COST, GRID_SW, PLAYS, addKm, computeGolden, num, reasonOf, rowMapExitMs
 import { goldenSnap } from "../../golden-snapshot";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "./candles";
+import { qAt } from "../../golden-demos/quarter";
+import { qzOf } from "../../golden-demos/quarter-switch";
 
 const FROM = "2026-10-26";
 export const HEAD = ["id", "day", "play", "chart", "side", "entryMin", "entry", "stop", "target", "targetMin", "exitMin", "exit", "exitUsed", "result1lot", "lot", "run", "strike", "guard", "taken", "skip", "dot", "h1adx", "h4adx", "tide", "dayRun", "m5stop", "how", "switch"];
@@ -50,7 +52,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
   const data = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
   if (!data || !Array.isArray(data.script) || data.error) throw new Error(data?.error || "no data");
   addKm(data.km, data.seen);
-  const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, ...sw });
+  const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, ...sw, qz: qzOf(data) });
   const dayAgg = new Map<string, { n: number; usd: number; won: number; lost: number; sk: number }>(), byWeek = new Map<string, (string | number | null)[][]>();
   const nowMin = Math.floor(Date.now() / 60000), t1Open = new Set<string>();
   for (const r of g.all as Row[]) {
@@ -59,7 +61,9 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
     const day = tradingDayOf(t0); if (day < FROM) continue;
     const a = dayAgg.get(day) ?? { n: 0, usd: 0, won: 0, lost: 0, sk: 0 }; dayAgg.set(day, a);
     const lot = g.lotOf(r), taken = !!x.inR, closed = r.map != null && x.pl != null;
-    if (taken) { a.n++; if (closed) { const v = (r.map! - COST) * lot; a.usd += v; if (v > 0) a.won++; else if (v < 0) a.lost++; } } else a.sk++;
+    // 28 Dec note, part 2 (hold a quarter): the result holds the quarter; its money is on the trading day it closed
+    const qm = r.q ? qAt(r.q, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, lot) : null, qOther = qm?.made != null && r.q!.day !== day ? qm.made : null;
+    if (taken) { a.n++; if (closed) { const v = (r.map! - COST) * lot; a.usd += v - (qOther ?? 0); if (qOther != null) { const o = dayAgg.get(r.q!.day) ?? { n: 0, usd: 0, won: 0, lost: 0, sk: 0 }; o.usd += qOther; dayAgg.set(r.q!.day, o); } if (v > 0) a.won++; else if (v < 0) a.lost++; } } else a.sk++;
     if (!closed) continue;   // the replay plays closed trades (an open trade has no exit yet)
     const dir = r.side.toLowerCase() === "buy" ? 1 : -1, t1 = r.xp?.t1;
     // "Stop (M5 close)": Bounce / Break M1-M6 by their stop; Rebound / Reclaim M1-M6 only when the script traded the zone (a zone
@@ -69,7 +73,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
       c2(t1?.px ?? null), t1?.hit ? minOf(t1.t) : null, Math.floor(rowMapExitMs(r) / 60000), c2(r.mx?.px ?? null), r.mx?.used ?? "Run", r2(r.map), Math.round(lot * 100) / 100,
       r2(x.pl), r2(x.sk ?? null), r2(x.gd ?? r.gdx?.v ?? null), taken ? 1 : 0, taken ? "" : reasonOf(r) ?? "", r.h1s?.dot ?? null, d1(r.h1s?.adx ?? null), d1(g.h4Show(t0) ?? null),
       r.f4?.tide?.n ?? null, d1(r.f4?.tide?.run ?? null), m5 ? 1 : 0, r.mapHow ?? "", null as string | null];
-    row[27] = [r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.rt?.on && r.rt.d ? "Reclaim target" : "", r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : ""].filter(Boolean).join(", ") || null;
+    row[27] = [r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.rt?.on && r.rt.d ? "Reclaim target" : "", r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : "", r.q && qm ? `Quarter ${qm.l.toFixed(2)} lot ${r.q.why === "open" ? "still held" : `kept to ${new Date(r.q.m * 60000).toISOString().slice(5, 16).replace("T", " ")} UTC at ${r.q.px.toFixed(2)}`}` : ""].filter(Boolean).join(", ") || null;
     // a Break's first-target minute is not always known (reached, its time not sent; or a skipped zone): found on the 1-minute
     // candles when the week is asked for, as in the team's replay files
     if (r.play === 1 && t1 && t1.px != null && t1.hit !== false && row[9] == null) t1Open.add(String(row[0]));

@@ -21,7 +21,7 @@ const PROD_OF: Record<CardProduct, Product> = { grid: "grid", signals: "signals"
 
 export default function ProductSwitches({ product, data, loading, gridSw = {} }: { product: Product; data: GoldenData; loading: boolean; gridSw?: Record<string, boolean> }) {
   // 23 Dec open list A1-A2: the board's layout after the clean-up (switch-cards/board.ts), the same rows as the connector
-  const B = useMemo(() => board(gridSw), [gridSw]), all = boardLines(B);
+  const B = useMemo(() => board(gridSw, data.qsw), [gridSw, data.qsw]), all = boardLines(B);
   const count = (p: CardProduct) => all.filter((l) => l.state[p] === "on").length;
   const pill = (s: BoardState) => <span className={`gd-pill gd-pill-${PILL[s][0]}`}>{PILL[s][1]}</span>;
   const rowsOf = (fm: BoardFam) => fm.cards.flatMap((c) => [

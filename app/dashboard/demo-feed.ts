@@ -1,9 +1,11 @@
 // 24 Dec (demo accounts): the text /api/demo-feed sends a demo account EA (format in app/api/demo-feed/route.ts)
 import { DEFAULT_FILTERS, closedOf, gridOf, openOf, planProds, productOf, type Product } from "./model";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
+import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
+import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
-import { addKm, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { COST, addKm, rowMapExitMs, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import type { AcctMode } from "../golden-demos/acct-lines";
 
 const f2 = (v: number | null | undefined, d = 2) => (v == null || !Number.isFinite(v) ? "" : v.toFixed(d));
@@ -26,26 +28,40 @@ function targetOf(r: Row, t1: number | null): [number, number | null] {
 export const RECENT_DAYS = 7;
 export function recentRows(data: GoldenData, from: string, days = RECENT_DAYS): GoldenData {
   const a = tradingDayStart(from) - days * 86400000, on = (t: string) => !(Date.parse(t) < a);
-  return { ...data, script: data.script.filter((x) => on(x.touch)), skipped: data.skipped.filter((x) => on(x.touch)), brk: data.brk.filter((x) => on(x.t)),
+  return { ...data, qtOn: true, script: data.script.filter((x) => on(x.touch)), skipped: data.skipped.filter((x) => on(x.touch)), brk: data.brk.filter((x) => on(x.t)),
     rr: { ...data.rr, rb: data.rr.rb.filter((x) => on(x.trig)), rc: data.rr.rc.filter((x) => on(x.trig)) } };
 }
 
 export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode): string {
-  const grid = gridOf(data, false), p0 = productOf(product, data, grid, false);
-  const a = tradingDayStart(from), b = Date.now() + 2 * 86400000;
-  const p = planProds({ [product]: p0 }, data, mode, a, b, {}, false)[product]!;
+  // 28 Dec note, part 2 (hold a quarter): each trading day with the position of the switch that was on that day
+  const grid = gridOf(data, false, {}, null, "demo"), p0 = productOf(product, data, grid, false), now = Date.now();
+  const a = tradingDayStart(from), b = now + 2 * 86400000;
+  const p = planProds({ [product]: p0 }, data, mode, a, b, {}, false, "demo")[product]!;
   const f = { ...DEFAULT_FILTERS, product };
   const bk = openOf(p, f, live), L = p.plan?.line;
-  const out: string[] = [`H|1|${Date.now()}|${clean(data.readAt ?? "")}|${bk.pxT ? Date.parse(bk.pxT) : ""}|${f2(bk.px, 3)}|${product}|${mode}|${from}|${L?.n ?? 0}|${f2(L?.profit)}|${L?.fNow ?? ""}`];
+  const out: string[] = [`H|1|${now}|${clean(data.readAt ?? "")}|${bk.pxT ? Date.parse(bk.pxT) : ""}|${f2(bk.px, 3)}|${product}|${mode}|${from}|${L?.n ?? 0}|${f2(L?.profit)}|${L?.fNow ?? ""}`];
+  const form = product === "grid" ? qzOf(data, "demo", now)?.form(tradingDayOf(now)) ?? null : null, keep = p.g.quarter?.now?.keep ? "1" : "0";
+  const key = (r: Row) => clean(r.tk ?? r.key), Q: string[] = [];
   for (const x of bk.rows) {
     const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a)) continue;
-    const [part, tp] = targetOf(r, x.t1);
-    out.push(["O", clean(r.tk ?? r.key), sd(x.dir), f2(x.lot), f2(x.e, 3), f2(x.stopMin ?? x.stop, 3), f2(tp, 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
+    // a quarter held: its stop is the entry, it leaves at `until` at the latest
+    if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
+    const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;
+    out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(x.stopMin ?? x.stop, 3), f2(tp, 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
+    // before its first target: the quarter it would keep, and whether it would be kept if the target were reached now
+    if (form && !x.hit && tp != null && part > 0 && r.play !== 2 && r.play !== 4) Q.push(["Q", key(r), sd(x.dir), f2(qLotOf(whole, part)), keep, "", "", "", String(t0), f2(x.e, 3)].join("|"));
   }
-  for (const c of closedOf(p, f, a, b)) {
-    const r = c.r, e = Number(r.entry), px = r.mx?.px ?? (r.play === 4 && r.map != null && Number.isFinite(e) ? e + (c.dir * r.map) / 100 : null);
-    out.push(["C", clean(r.tk ?? r.key), sd(c.dir), f2(c.lot), String(c.t0), f2(Number.isFinite(e) ? e : null, 3), String(c.x), f2(px, 3), f2(c.v)].join("|"));
+  for (const c of closedOf(p, f, a, b, false)) {
+    const r = c.r, e = Number(r.entry), px = r.mx?.px ?? (r.play === 4 && r.map != null && Number.isFinite(e) ? e + (c.dir * r.map) / 100 : null), q = r.q && r.map0 != null ? qAt(r.q, e, c.dir, c.lot, COST) : null;
+    // (with a quarter: this line is the rest without it, the quarter has a line of its own)
+    out.push(["C", key(r), sd(c.dir), f2(c.lot), String(c.t0), f2(Number.isFinite(e) ? e : null, 3), String(q ? rowMapExitMs(r) : c.x), f2(px, 3), f2(q ? c.v - (q.made ?? 0) : c.v)].join("|"));
   }
+  // the quarters that have closed (of closed trades, and of those whose rest still runs)
+  for (const r of p.rows) {
+    const t0 = Date.parse(r.rl?.t0 ?? r.t), e = Number(r.entry), lot = r.q ? p.lotOf(r) : 0, dir = r.side.toLowerCase() === "buy" ? 1 : -1; if (!r.q || !(lot > 0) || !(t0 >= a) || r.q.why === "open") continue;
+    const q = qAt(r.q, e, dir, lot, COST); out.push(["R", key(r), sd(dir), f2(q.l), String(r.q.t1 * 60000), f2(e, 3), String(r.q.m * 60000), f2(r.q.px, 3), f2(q.made)].join("|"));
+  }
+  out.push(...Q);
   if (L) {
     for (const x of L.refused) out.push(["S", clean(x.t.key), sd(x.t.dir), String(x.t.s0 * 60000), "7% side limit"].join("|"));
     for (const t of L.noStop) out.push(["S", clean(t.key), sd(t.dir), String(t.s0 * 60000), "no stop"].join("|"));

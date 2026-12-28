@@ -110,7 +110,7 @@ export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourD
 export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
   if (!r.rl) return null;
   const t = ptOf({ ...r, rl: { ...r.rl, pl: 0 } } as Row, lot, 0);
-  return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined, run: true } : null;
+  return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined, qo: undefined, run: true } : null;
 }
 // the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
 export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {

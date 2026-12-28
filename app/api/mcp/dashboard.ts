@@ -6,6 +6,7 @@ import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBa
 import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines";
 import { goldenForTools } from "../../golden-snapshot";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
+import { qLotOf } from "../../golden-demos/quarter";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
@@ -119,7 +120,9 @@ const statJson = (s: Stat) => ({ trades: s.n, days_traded: s.days, wins: s.wins,
   share_of_total_pct: s.share == null ? null : m2(s.share * 100), lots: m2(s.lots), spread_fees: m2(s.fees), first_target_hit_pct: s.t1Hit == null ? null : m2(s.t1Hit * 100),
   average_minutes_in_trade: Math.round(s.avgMin), few_trades: s.n < 30 });
 const tradeJson = (t: CT) => ({ key: t.r.tk ?? t.r.key, play: SHORT[t.play], chart: tfName(t.tf), side: t.dir === 1 ? "buy" : "sell", ...(t.tier ? { tier: t.tier } : {}),
-  entry_utc: utc(t.t0), exit_utc: utc(t.x), trading_day: t.day, lot: m2(t.lot), result_usd: m2(t.v), dot: t.r.h1s?.dot || null });
+  entry_utc: utc(t.t0), exit_utc: utc(t.x), trading_day: t.day, lot: m2(t.lot), result_usd: m2(t.v), dot: t.r.h1s?.dot || null,
+  // 28 Dec note, part 2: a quarter kept past the first target (alone when it closed on another day than the rest)
+  ...(t.q ? { its_quarter_alone: true } : t.r.q ? { quarter: { lot: m2(qLotOf(t.whole ?? t.lot, t.r.q.bk)), first_target_utc: utc(t.r.q.t1 * 60000), ...(t.r.q.why === "open" ? { still_held: true } : { closed_utc: utc(t.r.q.m * 60000), at: t.r.q.px, by: t.r.q.why }) } } : {}) });
 
 // section day: the day asked for, else the last trading day with a price (today while it runs)
 const dayOf = (a: Record<string, unknown>, data: GoldenData) => ymd(a.day) || (() => { const d = chartDays(data.four); return d[d.length - 1]; })() || tradingDayOf(Date.now());
@@ -164,7 +167,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
       from_stops_to_targets: { at_the_stops: m2(T.stops), now: m2(T.open), at_first_targets: m2(T.tgt), note: "the part still running of the open trades" },
       lots_open: { by_play: Object.fromEntries(SHORT.map((s, i) => [s, { lots: m2(bk.lots.play[i]), trades: bk.byPlay[i] }])), buy: { lots: m2(bk.lots.buy), trades: bk.rows.filter((b) => b.dir === 1).length },
         sell: { lots: m2(bk.lots.sell), trades: bk.rows.filter((b) => b.dir === -1).length }, past_first_target: bk.hitN },
-      open_trades: [...bk.rows].sort((x, y) => (y.pl == null ? -Infinity : y.pl + y.banked) - (x.pl == null ? -Infinity : x.pl + x.banked)).map((b) => { const rp = rowParts(b, adj); return { key: b.r.tk ?? b.r.key, play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
+      open_trades: [...bk.rows].sort((x, y) => (y.pl == null ? -Infinity : y.pl + y.banked) - (x.pl == null ? -Infinity : x.pl + x.banked)).map((b) => { const rp = rowParts(b, adj); return { key: b.r.tk ?? b.r.key, ...(b.q ? { quarter_kept_past_first_target: true, lot_of_the_whole_trade: m2(b.whole ?? b.lot) } : {}), play: SHORT[b.r.play], chart: tfName(b.r.tf), side: b.dir === 1 ? "buy" : "sell", tier: p.tier.get(b.r.tk ?? b.r.key) ?? null,
         opened_utc: utc(Date.parse(b.r.rl!.t0)), golden_map_still_running: !!b.r.mo, entry: b.e, stop: b.stopMin ?? b.stop, stop_on_m5_close: b.m5, first_target: b.t1, lot: m2(b.lot), lot_still_open: m2(b.openLot), part_closed_usd: m2(rp.part), open_usd: rp.open == null ? null : m2(rp.open),
         open_before_cost: b.plGross == null ? null : m2(b.plGross), cost: adj ? 0 : -m2(COST * b.lot), trade_usd: b.pl == null ? null : m2(b.banked + b.pl + adj * b.lot), past_first_target: b.hit, first_target_utc: b.hitT ? utc(Date.parse(b.hitT)) : null }; }),
       closed_today: D.closed.map(tradeJson),

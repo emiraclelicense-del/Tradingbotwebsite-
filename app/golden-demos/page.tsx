@@ -6,13 +6,15 @@ import PlanBox from "./plan-box";
 import AcctLinesCard from "./acct-lines-card";
 import { acctLine, GRID_SPEC, gridAcctTrades, gridPlanTrades, lotPlan } from "./acct-lines";
 import QuarterCard from "./quarter-card";
-import { Q_FORMS, qInPeriod } from "./quarter";
+import { PartsCard, QuarterSwitch } from "./parts-card";
+import { qzOf } from "./quarter-switch";
+import { Q_FORMS, qInPeriod, qLotOf } from "./quarter";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "./lots-bar";
 import FixedAccountCard from "./fixed-account-card";
 import { gridEquity, sizeTrades } from "./planner";
 import { supabase } from "../supabase";
 import { NYL_KS, GRID_BASE_LOT, SIDE_STOP_USD, ONE_LOT, SC_SCOPES, SWITCH_LIVE, GRID_SW, ALL_TFS, isoT, COST, ZL_K, ZL_MAX, DAY_OPTIONS, EMPTY_GOLDEN, GOLDEN_COLS, GoldenData, PAGE, PKT, PLAYS, RES_LABEL, RES_TONE, RR_V, RULE_GROUPS, RULE_INFO, RULE_LABEL, NEW_SWITCHES, SESSION_LABELS, TF_GROUPS, TIME_COLS, bounceSource, computeGolden, fedMark, isSwap, isoOfUnix, kOf, lateHours, loadGoldenFast, low6, num, nyDayOf, nyFirst, nyWeekOf, pktText, pktToday, RUN_LATE_NOTE, TP1_FIX_NOTE, sessionOf, sessionRange, stop100, tagOf, tfLabel, unixUtc, usd, utc } from "./engine";
-import type { ScScope, DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
+import type { GoldenFilters, ScScope, DayMode, Session, Res, Row, ScriptZone, RrRow, BrRow, Live, Rule, LiveBar, BookSum } from "./engine";
 import { watchTvSync } from "./tvwatch";
 import { DayStateBar, PaperLineTables } from "./paper-lines-view";
 import { PP_WHAT, type PpKey } from "./paper-lines";
@@ -25,7 +27,6 @@ const LAYOUT = ALL_LAYOUT.map((fm) => ({ ...fm, cards: fm.cards.filter((c) => !c
 const LINES = ALL_LINES.filter((l) => !notUsed("grid", l.k));
 import type { Fig } from "../switch-cards/compute";
 import { isOn } from "../dashboard/switch-fams";
-import { gridOf } from "../dashboard/model";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 
 const MAP_RULE = "Bounce M1-M6: Strike after a quiet day, otherwise Guard (Run if no Guard result); Bounce M10+: Run; Reclaim M10, M12, M15: Strike; Reclaim M1-M6: Strike after a quiet day and H1 ADX at entry from 15 to below 25, otherwise Run; Reclaim M20+, Rebound, Break: Run; moving-day trades: their paper value.";
@@ -153,12 +154,12 @@ export default function GoldenDemosPage() {
   }, []);
   const [hv, setHv] = useState<number | null>(null);   // the hovered minute of the open P/L line
   const { rr, hidden } = data;
-  const g0 = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af]);
+  const g0 = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, qz: qzOf(data) }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af]);
   // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every figure at that account line's lots (the page's
   // own trades of the period at their lot = the plan; the account card below keeps the page lots)
   const [lots, setLots] = useState<LotsMode>("page");
   const plan = useMemo(() => (lots === "page" || demo || loading ? null : lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc), GRID_SPEC, lots, data.four, `${lots}|${Math.random().toString(36).slice(2)}`)), [g0, lots, demo, loading, data.four]);
-  const g = useMemo(() => (plan ? computeGolden(data, { ...{ days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af }, lp: plan }) : g0), [g0, plan]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const g = useMemo(() => (plan ? computeGolden(data, { ...{ days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, qz: qzOf(data) }, lp: plan }) : g0), [g0, plan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const bk = useMemo(() => g.book(g.all, live), [g, live]);
   // 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
@@ -173,16 +174,6 @@ export default function GoldenDemosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [swKey]);
   const swKeys = useMemo(() => cardKeys("grid", swF), [swF]);
-  // 28 Dec (team note, part 1): the Golden Grid with Move-day targets 25 and 9 on paper beside the page (28 and 12), the same
-  // switches and period, one more engine run started after the page's own figures are shown
-  const p1On = md && mdU === 28 && mdS === 12;
-  const [p1, setP1] = useState<{ key: string; g: ReturnType<typeof computeGolden> | null }>({ key: "", g: null });
-  useEffect(() => {
-    if (loading || demo || !p1On) return;
-    const id = setTimeout(() => setP1({ key: fKey, g: computeGolden(data, { ...swF, days, dFrom, dTo, demo, loading: false, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, mdU: 25, mdS: 9 }) }), 600);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fKey, loading, demo, p1On]);
   const F = useFlips("grid", data, loading || demo, swF, swKeys, g.from, g.to, swOpen && !demo, plan ? lots : "page");
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   // 17 Dec item 8: worst drawdown / worst day / losing days / profit ÷ drawdown (Golden Map after cost, lots used)
@@ -670,10 +661,10 @@ export default function GoldenDemosPage() {
         <p className="gm-book-note">Past the first target, the part out there (Golden Map exit Run / Split half, Guard 30 %) is banked: Banked = that part at the first target; Open P/L = the rest at the price now, after the $17 cost of the whole lot; the trade now = Banked + Open P/L. Risk = banked + (stop − entry) × lot still open × 100 − $17 × lot. The M5-close stops (Bounce / Break M1-M6: entry ∓ $10; Rebound / Reclaim M1-M6: the row stop is the zone stop, here at entry ∓ $10) close on an M5 candle, so the loss can be larger: &quot;at least&quot;. At the first targets = every trade at its first target, a trade already past it at the price now.{bk.noStop ? ` ${bk.noStop} without a stop price (not in the risk).` : ""}</p>
         <div className="table-wrap"><table className="entries-table"><thead><tr><th>Strategy</th><th>Chart</th><th>Side</th><th>Opened (UTC)</th><th>Opened (PKT)</th><th>Entry</th><th>Stop</th><th>Lot</th><th>Stop type / status</th><th>Risk</th><th>Banked</th><th>Open P/L</th><th>First target</th><th>Target hit (UTC)</th><th>Target hit (PKT)</th></tr></thead>
           <tbody>{B.length === 0 ? <tr><td className="empty" colSpan={15}>No open trade right now.</td></tr> : B.map((b) => { const r = b.r, rk = b.e == null || b.stopMin == null ? null : b.banked + (b.stopMin - b.e) * b.dir * b.openLot * 100 - COST * b.lot;
-            return <tr key={`${r.play}|${r.tk ?? r.key}|${r.tf}`}>
-            <td><b>{PLAYS[r.play]}</b></td><td>{tfLabel(r.tf)}</td><td className={b.dir === 1 ? "positive" : "negative"}>{r.side.toUpperCase()}</td>
-            <td>{utc(r.rl!.t0)}</td><td>{pktText(r.rl!.t0)}</td><td>{r.entry || "—"}</td><td>{r.stop || "—"}{b.stopMin != null && b.stop != null && Math.abs(b.stopMin - b.stop) > 0.005 ? <span className="entry-sub">M5 close at $10: {b.stopMin.toFixed(2)}</span> : null}</td>
-            <td title="lot before the multipliers → lot used">{Math.abs(b.base - b.lot) > 0.001 ? `${lt(b.base)} → ${lt(b.lot)}` : lt(b.lot)}{b.f ? <span className="entry-sub">{lt(b.openLot)} still open</span> : null}</td><td>{r.mo ? <span title="24 Dec: the script closed it; its Golden Map exit (second close, target or two-close stop) has not come yet, so it is still open">open on the Golden Map</span> : r.exit || "open"}</td>
+            return <tr key={`${r.play}|${r.tk ?? r.key}|${r.tf}${b.q ? "|q" : ""}`}>
+            <td><b>{PLAYS[r.play]}</b>{b.q ? <span className="entry-sub">the quarter kept past its first target</span> : null}</td><td>{tfLabel(r.tf)}</td><td className={b.dir === 1 ? "positive" : "negative"}>{r.side.toUpperCase()}</td>
+            <td>{utc(r.rl!.t0)}</td><td>{pktText(r.rl!.t0)}</td><td>{r.entry || "—"}</td><td>{b.q ? `${b.stop?.toFixed(2)} (its entry)` : r.stop || "—"}{b.stopMin != null && b.stop != null && Math.abs(b.stopMin - b.stop) > 0.005 ? <span className="entry-sub">M5 close at $10: {b.stopMin.toFixed(2)}</span> : null}</td>
+            <td title="lot before the multipliers → lot used">{b.q ? <>{lt(b.lot)}<span className="entry-sub">of {lt(b.whole ?? b.lot)}</span></> : Math.abs(b.base - b.lot) > 0.001 ? `${lt(b.base)} → ${lt(b.lot)}` : lt(b.lot)}{b.f ? <span className="entry-sub">{lt(b.openLot)} still open</span> : null}</td><td>{r.mo ? <span title="24 Dec: the script closed it; its Golden Map exit (second close, target or two-close stop) has not come yet, so it is still open">open on the Golden Map</span> : b.q ? "quarter held" : r.exit || "open"}</td>
             <td className={rk == null ? "" : cls(rk)}>{rk == null ? "—" : `${b.m5 ? "≥ " : ""}${usd0(rk)}`}</td><td className={b.f ? cls(b.banked) : ""}>{b.f ? sg0(b.banked) : "—"}</td><td className={b.pl == null ? "" : cls(b.pl)}>{b.pl == null ? "—" : sg0(b.pl)}</td>
             <td>{b.t1 ?? "—"}</td><td>{b.hit ? (b.hitT ? utc(b.hitT) : "yes") : "not yet"}</td><td>{b.hit && b.hitT ? pktText(b.hitT) : ""}</td></tr>; })}</tbody></table></div>
       </section>;
@@ -887,7 +878,7 @@ export default function GoldenDemosPage() {
             {r.f4?.fedClose != null && <span className="entry-sub negative" title="switch 5a safety close">closed before Fed: {isoT(new Date(r.f4.fedClose - 10 * 60000).toISOString()).slice(0, 16).replace("T", " ")} UTC (10 minutes before the decision)</span>}
             {zlOn && r.zl && <span className="entry-sub" title="16 Dec addendum: Reclaim lot by zone size">Stop {r.zl.dist.toFixed(2)} USD · zone-size lot {r.zl.lot.toFixed(2)} · replaces lot used {r.zl.was}</span>}
             {r.rl && !r.rl.inR && r.rl.pl != null && <span className="entry-sub" title="Not taken: its paper results, 0.1 lot">Paper: Run {money(lm(r.rl.pl))} · Strike {money(lm(r.rl.sk))} · Split {money(lm(g.spAll(r)))}{r.play === 0 ? ` · Guard ${money(lm(r.rl.gd))}` : ""}</span>}</td>
-            <td>{r.rl?.inR && r.map != null ? <><b className={cls(r.map)}>{money(lm(r.map))}</b><span className="entry-sub">after cost {money(lm(r.map - COST))}</span></> : r.map != null ? <span className="entry-sub">not taken · paper {money(lm(r.map))}</span> : "—"}</td></>}
+            <td>{r.rl?.inR && r.map != null ? <><b className={cls(r.map)}>{money(lm(r.map))}</b><span className="entry-sub">after cost {money(lm(r.map - COST))}</span>{r.q && <span className="entry-sub" title={`hold a quarter: at the first target ${qLotOf(lotOf(r), r.q.bk).toFixed(2)} of the lot stayed, stop at the entry; the result holds it`}>quarter {qLotOf(lotOf(r), r.q.bk).toFixed(2)} {r.q.why === "open" ? "still held" : `out ${utc(new Date(r.q.m * 60000).toISOString())} at ${r.q.px.toFixed(2)}`}</span>}</> : r.map != null ? <span className="entry-sub">not taken · paper {money(lm(r.map))}</span> : "—"}</td></>}
           {!demo && <td>{dm.length ? dm.map((t) => <span key={t.id} className="entry-sub"><b className={cls(t.usd ?? 0)}>{t.result === "open" ? "Running" : money(t.usd)}</b> · {t.result.toUpperCase()}{t.pips != null ? ` · ${t.pips}p` : ""}</span>) : <span className="entry-sub">not traded</span>}</td>}
           <td>{r.moveFor ? <span className="entry-sub positive">{r.moveFor}</span> : null}{r.moveAgainst ? <span className="entry-sub negative">{r.moveAgainst}</span> : null}{!r.moveFor && !r.moveAgainst ? "—" : null}</td>
           <td>{r.other.map(([k, v]) => <span key={k} className="entry-sub">{k}: {typeof v === "number" ? <span className={cls(v)}>{usd(demo ? v : v * ONE_LOT)}</span> : v == null || v === "" ? "—" : v}</span>)}</td>
@@ -930,20 +921,13 @@ export default function GoldenDemosPage() {
             <td>{c1Stat.wkN}</td><td className={cls(c1Stat.wkDiff)}>{c1Stat.wkN ? usd(c1Stat.wkDiff) : "—"}</td><td>{c1Stat.n}</td><td className={cls(c1Stat.diff)}>{c1Stat.n ? usd(c1Stat.diff) : "—"}</td></tr></>}</tbody></table></div>
     </section>}
 
-    {!demo && p1On && <section className="table-card">
-      <div className="table-title"><h2>Move-day targets 28 and 12 against 25 and 9 (paper)</h2><span className="tv-title-right">28 Dec part 1 · {dayLabel} · Golden Map, lot used, after cost · by the week of the entry · 28 and 12 from the open of Mon 28 Dec 04:00 PKT</span></div>
-      {p1.key !== fKey || !p1.g ? <p className="gm-plan-note">Working out 25 and 9 on paper (a few seconds)…</p> : (() => { const A = g0.stDD, B = p1.g.stDD, wk = [...new Set([...g0.ddWeeks.keys(), ...p1.g.ddWeeks.keys()])].sort().reverse();
-        const ma = new Map(g0.shown.filter((r) => r.rl?.inR && r.map != null).map((r) => [r.tk ?? r.key, (r.map! - COST) * g0.lotOf(r)])); let ch = 0;
-        for (const r of p1.g.shown) { if (!r.rl?.inR || r.map == null) continue; const v = ma.get(r.tk ?? r.key); if (v == null || Math.abs(v - (r.map - COST) * p1.g.lotOf(r)) >= 0.005) ch++; }
-        const wd = (x: typeof A) => (x.lowDay ? `${usd(x.lowDay.usd)} ${x.lowDay.day.slice(5)}` : "none");
-        return <div className="table-wrap"><table className="entries-table"><thead><tr><th>Week of</th><th>28 and 12 (the page)</th><th>25 and 9 (paper)</th><th>Part 1 makes</th></tr></thead>
-          <tbody><tr><td><b>TOTAL</b><span className="entry-sub">{ch} trades changed</span></td><td className={cls(A.profit)}><b>{usd(A.profit)}</b><span className="entry-sub">{A.n} trades · losing days {A.losingDays} · worst {wd(A)}</span></td><td className={cls(B.profit)}>{usd(B.profit)}<span className="entry-sub">{B.n} trades · losing days {B.losingDays} · worst {wd(B)}</span></td><td className={cls(A.profit - B.profit)}><b>{usd(A.profit - B.profit)}</b></td></tr>
-            {wk.map((w) => { const a = g0.ddWeeks.get(w)?.profit ?? 0, b = p1.g!.ddWeeks.get(w)?.profit ?? 0; return <tr key={w}><td>{w}</td><td className={cls(a)}>{usd(a)}</td><td className={cls(b)}>{usd(b)}</td><td className={cls(a - b)}>{usd(a - b)}</td></tr>; })}</tbody></table></div>; })()}
-    </section>}
+    {!demo && <QuarterSwitch data={data} />}
+    {!demo && <PartsCard data={data} ready={!loading} k={swKey} label={dayLabel} f={{ ...swF, days, dFrom, dTo, demo, loading: false, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af } as GoldenFilters} />}
 
     {!demo && <QuarterCard name="Golden Grid" k={String(data.readAt)} data={data} ready={!loading} forms={Q_FORMS} lots="the lot used"
-      make={() => { const x = gridOf(data, false), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }; }}
-      note="Worked out with the switch settings the demo account and the connector use, whatever is chosen on this page." />}
+      make={() => { const x = computeGolden(data, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: null }), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }; }}
+      position={<>Every form on paper beside the page without a quarter; the form that is <b>on</b> is the one of the switch above.</>}
+      note="A form on paper leaves the skips as they are without a quarter (what it changes in the Side stop is in the page and in the lines above). Worked out with the switch settings the demo account and the connector use, whatever is chosen on this page." />}
 
     {!demo && byDay.weeks.length > 0 && <section className="table-card">
       <div className="table-title"><h2>By week and trading day · script</h2><span className="tv-title-right">trading day to 17:00 New York (02:45 PKT flat) · 0.1 lot · cost $17 a lot</span></div>

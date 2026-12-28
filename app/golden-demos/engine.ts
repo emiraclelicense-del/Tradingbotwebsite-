@@ -15,6 +15,9 @@ import EXIT_FIX from "./exit-times.json";
 import MIN_FIX from "./entry-exit-minutes.json";
 import D2_ROWS from "./d2-rows.json";
 import { ppFigures } from "./paper-lines";
+import { qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
+import { type QSw, type QZ } from "./quarter-switch";
+import { ptOf, type STrade } from "./planner";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 export { recalcNote, low6, no1min, bounceOld, bounceSource };
@@ -71,7 +74,9 @@ export const zoneLotOf = (entry: string, stop: string) => {
 // 24 Dec (open trades by the Golden Map exit): mo = the Golden Map exit is still running on the 1-minute candles (a second close,
 // Bounce / Reclaim target, move-day / good-morning target, Rebound 3-zone target or two-close stop that holds the trade past the
 // script's own close and has not left yet); the trade counts as open until that exit, its result stays the script's until then
-export type Row = { sch2?: { from: string; lot: number; t1st: string; exit1: string; v1: number; why: string; open: boolean }; ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; er?: boolean; ls?: number; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+// q / map0 (28 Dec note, part 2): the quarter held past the first target (quarter.ts); map is then the trade's result with it at the
+// lot used (while it is still held: without it), map0 = the Golden Map result without the quarter
+export type Row = { q?: QTag; map0?: number; sch2?: { from: string; lot: number; t1st: string; exit1: string; v1: number; why: string; open: boolean }; ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; er?: boolean; ls?: number; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 // 22 Dec (decided) "New York lock": on = the lock skipped the row (off = paper, it would have); k = the ATR setting; day = the
 // trading day's closed Golden Map (lot used, after cost) at the last closed minute before the entry; dist = the entry's distance from
@@ -119,7 +124,10 @@ export type BookSum = { t: number; buy: number; sell: number; play: number[] };
 // target (before cost); openLot = lot x (1 - f); pl = the open part at the price now, after the $17 cost of the WHOLE lot (the cost
 // stays with the trade until it closes), so banked + pl = the trade now, after cost
 export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir: number; stop: number | null; stopMin: number | null; m5: boolean; pl: number | null; tgt: number | null; t1: number | null; hit: boolean; hitT: string;
-  f: number; banked: number; openLot: number; plGross: number | null };
+  f: number; banked: number; openLot: number; plGross: number | null;
+  // 28 Dec note, part 2: q = this line is the quarter of a trade held past its first target (its rest is a line of its own while it
+  // is open); whole = the lot of the whole trade when a part of it is a quarter still held
+  q?: boolean; whole?: number };
 // lots = the lots still open (after the part banked); lotsAll = the whole lots (the cost); banked = the parts banked at the first targets
 export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; lotsAll: BookSum; banked: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
   px: number | null; pxT: string; rows: BookRow[]; line: BookPt[] };
@@ -705,7 +713,9 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
 export type DayRange = { r: number; y: number | null; a: number | null; q: boolean | null; t?: number; e20?: number; e50?: number; n?: number };   // n = 1-minute candles of the day   // t = daily trend reading (1 bullish, -1 bearish, 0 equal)
 // bo = the Golden Breakout signals (/api/day-ranges); gt = the taken Golden Grid trades [entry (unix s), side] for its Golden Grid
 // point, worked out once on the server (golden-snapshot.ts) so every page and the connector use the same breakouts
-export type GoldenData = { seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+// qsw = the positions of the quarter switch, qt = the highest day result of each closed trading day (Day guard), qtOn = use qt (a
+// copy with only the rows of the last days)
+export type GoldenData = { qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {
@@ -732,7 +742,7 @@ export type PpDay = { lab: number | null; e20: number | null; e50: number | null
 // lot on that line (key = tk ?? key); skip = a trade the line does not place, with its reason (7% side limit / Account stop).
 // Worked out from the page's own trades (acct-lines.ts lotPlan); the gates keep the page lots (they scale with the line's factor)
 export type LotPlan = { id: string; mode: "fixed" | "ladder" | "weekly"; acct: number; lot: Map<string, number>; skip: Map<string, string> };
-export type GoldenFilters = { bo2?: boolean; af?: boolean; qt?: boolean; qtP?: boolean; sch?: boolean; schP?: boolean; schH?: boolean; schO?: boolean; lp?: LotPlan | null; hl?: boolean; ss?: boolean; t2?: boolean; rm?: boolean; tg?: boolean; md?: boolean; mdP?: boolean; mdLn?: number; mdU?: number; mdS?: number; mdE?: number; gm?: boolean; gmP?: boolean; gmU?: number; gmS?: number; rtc?: boolean; rtcN?: number; rtcE?: number; nyl?: boolean; nylD?: number; nylK?: number; qa?: boolean; qa4?: boolean; qb?: boolean; qc?: boolean; qd?: boolean; qe?: boolean; sc?: boolean; scT?: ScScope | "4"; scN?: number; sc15?: boolean; scF?: boolean; bt?: boolean; btU?: number; btT?: "4" | "all"; btL?: boolean; rt?: boolean; rtU?: number; rtL?: number; wsw?: boolean; na11?: boolean; d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (15 Dec), on unless false
+export type GoldenFilters = { qz?: QZ | null; bo2?: boolean; af?: boolean; qt?: boolean; qtP?: boolean; sch?: boolean; schP?: boolean; schH?: boolean; schO?: boolean; lp?: LotPlan | null; hl?: boolean; ss?: boolean; t2?: boolean; rm?: boolean; tg?: boolean; md?: boolean; mdP?: boolean; mdLn?: number; mdU?: number; mdS?: number; mdE?: number; gm?: boolean; gmP?: boolean; gmU?: number; gmS?: number; rtc?: boolean; rtcN?: number; rtcE?: number; nyl?: boolean; nylD?: number; nylK?: number; qa?: boolean; qa4?: boolean; qb?: boolean; qc?: boolean; qd?: boolean; qe?: boolean; sc?: boolean; scT?: ScScope | "4"; scN?: number; sc15?: boolean; scF?: boolean; bt?: boolean; btU?: number; btT?: "4" | "all"; btL?: boolean; rt?: boolean; rtU?: number; rtL?: number; wsw?: boolean; na11?: boolean; d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
 const LAB_CACHE = new WeakMap<GoldenData, Map<string, unknown>>();
 // 24 Dec (switch cards): after one switch setting, keep only the readings that no switch changes (H1 bars, ADX, turns, the
@@ -821,7 +831,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 23 Dec paper lines (off unless true; on paper on every product): t2 = T2 (a taken Reclaim against the daily label at tide 2),
   // rm = RM (while the label is up, a taken Bounce / Reclaim sell at tide 0-2), tg = TG (no new trade on a day the Turn guard light is on)
   const t2 = f.t2 === true, rm = f.rm === true, tg = f.tg === true;
-  const newKey = `|${+schOn}${+(schOn && schH)}${+(schOn && schO)}|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}|${+bo2}${+afl}`;
+  // 28 Dec note, part 2: hold a quarter (null = off); worked out once the rows of every play are built (quarterPass)
+  const qz = f.qz ?? null;
+  const newKey = `|${+schOn}${+(schOn && schH)}${+(schOn && schO)}|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}|${+bo2}${+afl}|${qz?.id ?? ""}`;
   // filters shared by everything on the page (time, chart, session, side)
   // 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const { from, to, today, dayLabel } = periodRange(days, dFrom, dTo);
@@ -1583,6 +1595,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const dwOn = (m: Rule) => (m === "Double turn pause" ? dtp : m === "Bull→Bear Asia only" ? bba : false);
   // filled with the rows below (kept with them: the same key as the rows cache)
   const ppDays = labCached(data, `pp|${v1}|${swOn}|${c1On}|${fourKey}|${newKey}`, () => ({} as Record<string, PpDay>));
+  // the last gates again with the quarters' money in the Side stop (set by crossRows, used by quarterPass)
+  let lastGates: ((q: Map<Built, QTag>) => void) | null = null;
   const crossRows = (B: Built[]) => {
     const rows = B.filter((e) => e.row.rl && Number.isFinite(Date.parse(e.row.rl.t0))).sort((a, b) => T0(a.row) - T0(b.row));
     // Q1: on a quiet day, once a taken Reclaim M1-M6 got "Strike (quiet day, H1 ADX ...)", every later Reclaim M1-M6 of that trading
@@ -2050,6 +2064,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // used, with the hour lots when on) of that side's taken trades entered that trading day, each from its Golden Map exit minute;
     // at -SIDE_STOP_USD or lower a new trade on that side is not taken, nor any later one on that side that day (paper when off).
     // One walk in time for both (each reads only the trades before it); once as set (qt) and once with Quiet Tide on (paper)
+    // 28 Dec note, part 2f: on a day the quarter switch is on, the money of a quarter counts from the minute the quarter closes, on
+    // the trading day it closes; the rest of its trade counts at the trade's own exit
+    const before = rows.map((e) => e.row);
+    const gates = (Q: Map<Built, QTag> | null) => {
     const qtIn = (r: Row) => { const a = r.h1s?.adx, n = r.f4?.tide?.n; return a != null && a < 20 && (n === 0 || n === 1); };
     const qsWalk = (qtOn: boolean) => {
       const qS = new Set<Built>(), sS = new Set<Built>(), ssDone = new Map<string, { e: number; v: number }[]>(), ssOut = new Set<string>();
@@ -2061,7 +2079,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         const k = `${tradingDayOf(t)}|${dir}`, list = ssDone.get(k) ?? [];
         if (!ssOut.has(k) && sum(list.filter((c) => c.e <= t).map((c) => c.v)) <= -SIDE_STOP_USD) ssOut.add(k);
         if (ssOut.has(k)) { sS.add(e); if (ss) continue; }
-        if (r.map != null) { list.push({ e: exitMsOf(r), v: (r.map - COST) * lotPage(r) }); ssDone.set(k, list); }
+        const q = Q?.get(e), qa = q ? qAt(q, num(r.entry)!, dir, lotPage(r)) : null;
+        if (r.map != null) { list.push({ e: exitMsOf(r), v: (r.map - COST) * lotPage(r) + (qa?.rest ?? 0) }); ssDone.set(k, list); }
+        if (q && qa?.made != null) { const k2 = `${q.day}|${dir}`, l2 = ssDone.get(k2) ?? []; l2.push({ e: q.m * 60000, v: qa.made }); ssDone.set(k2, l2); }
         open.push({ dir, m: m0, xm: r.map != null ? Math.floor(exitMsOf(r) / 60000) : Infinity });
       }
       return { qS, sS };
@@ -2103,10 +2123,45 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const pp = { t2: a2, rm: am, tg: ag };
       e.row = on.length ? { ...r, pp, rl: { ...x, marks: [...x.marks, ...on], inR: false, inS: false, lh: false } } : { ...r, pp };
     }
+    };
+    gates(null);
+    lastGates = (Q) => { rows.forEach((e, i) => { e.row = before[i]; }); gates(Q); };
   };
   const rowsBy0 = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
-  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsAll(i).filter((e) => pf(e.t, e.tf, e.side)).map((e) => planRow(e.row));
+  // a row with a quarter: its result with the quarter at the lot used (a trade the line does not place keeps none)
+  const quarterRow = (r: Row): Row => { if (!r.q) return r; if (!r.rl?.inR) return { ...r, q: undefined }; const e = num(r.entry), l = lotOf(r); return r.map == null || e == null || !(l > 0) ? r : { ...r, map0: r.map, map: r.map + qAdd(r.q, e, r.side.toLowerCase() === "buy" ? 1 : -1, l) / l }; };
+  const rowsBy = (i: number, pf: typeof pass): Row[] => rowsAll(i).filter((e) => pf(e.t, e.tf, e.side)).map((e) => quarterRow(planRow(e.row)));
+  // 28 Dec note, part 2: HOLD A QUARTER on the page's taken trades (every play, chart and side, whatever the filters show), at the
+  // page's lots, the open trades with their open profit. A quarter changes no entry but through the Side stop of a day the switch is
+  // on: the last gates are worked out again until the same trades are taken
+  const quarterPass = (z: QZ) => labCached(data, `quarter|${v1}|${swOn}|${c1On}|${fourKey}|${newKey}`, (): { now: QNow | null; tops: Record<string, number>; guards: { day: string; m: number; px: number; n: number; lots: number }[] } => {
+    const B = [0, 1, 2, 3].flatMap((k) => rowsAll(k)), form = z.form(tradingDayOf(Date.now())) ?? { k: "on", label: "", clock: "6h" as const, g: true, h: true };
+    let out: ReturnType<typeof quarterRun> = null, tags = new Map<Built, QTag>(), sig = "";
+    for (let k = 0; k < 6; k++) {
+      afBase = B.map((e) => e.row);
+      const T: STrade[] = [], by = new Map<string, Built>();
+      for (const e of B) {
+        const r = e.row; if (!r.rl?.inR) continue;
+        const run = r.rl.pl == null || r.map == null, lot = lotNew(r), t = run ? ptOf({ ...r, rl: { ...r.rl, pl: 0 } } as Row, lot, 0) : ptOf(r, lot); if (!t) continue;
+        by.set(`${t.key}|${t.s0}`, e);
+        const [w] = withT1([{ ...t, lotS: lot, v: t.v1 * lot, capped: false, cut: false }], data.four);
+        // still open: past its first target the part banked there has left (Strike: the whole trade, on the 1-minute candles)
+        if (run && w.t1m != null && w.t1p != null && w.bk != null) { if (w.bk === 1) { const v1 = (w.t1p - w.e) * w.dir * 100 - COST; T.push({ ...w, x: w.t1m, v1, v: v1 * lot }); continue; } w.p = { m: w.t1m, f: w.bk, px: w.t1p }; }
+        T.push(run ? { ...w, run: true } : w);
+      }
+      out = quarterRun(T, data.four, data.d1, boOpen().map(([m, x, s]) => ({ t: m * 60, x: x === Infinity ? null : x * 60, s })), form, () => true, { formAt: z.form, tops: z.tops });
+      tags = new Map((out?.Q ?? []).flatMap((q: Quarter) => { const e = by.get(`${q.key}|${q.s0}`); return e ? [[e, qTagOf(q)] as const] : []; }));
+      const live = new Map([...tags].filter(([, q]) => z.live(tradingDayOf(q.t1 * 60000)))), s = [...live].map(([e, q]) => `${e.row.key}${q.m}${q.px}`).join();
+      if (!ss || !lastGates || s === sig) break;
+      sig = s; lastGates(live);
+    }
+    for (const [e, q] of tags) e.row = { ...e.row, q };
+    return { now: out?.now ?? null, tops: out?.tops ?? {}, guards: (out?.guards ?? []).map((g) => ({ day: g.day, m: g.m, px: g.px, n: g.n, lots: g.lots })) };
+  });
+  const quarter = qz ? quarterPass(qz) : null;
+  // (kept from an earlier run: the Afternoon lots of the rows' quarters need the taken rows too)
+  if (qz && !afBase) afBase = [0, 1, 2, 3].flatMap((k) => rowsAll(k)).map((e) => e.row);
   const scriptRows = (i: number): Row[] => rowsBy(i, pass);
   // 17 Dec account planner: the whole record (from 26 Oct; the chart / session / side filters, not the period)
   const REC0 = tradingDayStart("2026-10-26");
@@ -2272,7 +2327,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // else the script's exit time; a trade with no exit time at its day's 16:45 New York close). Worst day = the trading day (by
   // entry, to 17:00 New York) with the largest loss.
   type DD = { usd: number; peak: string; bottom: string };
-  type DDStat = { n: number; lots: number; profit: number; profit1: number; dd: DD; dd1: DD; worstDay: { day: string; usd: number } | null; lowDay: { day: string; usd: number } | null; losingDays: number; days: number; ratio: number | null; ratio1: number | null };
+  type DDStat = { n: number; lots: number; profit: number; profit1: number; dd: DD; dd1: DD; worstDay: { day: string; usd: number } | null; lowDay: { day: string; usd: number } | null; losingDays: number; days: number; ratio: number | null; ratio1: number | null; byDay: [string, number][] };
   const mapExitMs = rowMapExitMs;
   // 17 Dec (Golden Guard card, item 4): the same for each exit card, each exit at its own exit time (Run: the Run exit;
   // Strike: the first target minute; Split: its second half = the Run exit; Guard: the Guard's exit), else as the Golden Map
@@ -2283,7 +2338,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const m = Date.parse(t); return Number.isFinite(m) ? m : mapExitMs(r);
   };
   const ddStat = (rows: Row[], k: ExitK = "map"): DDStat => {
-    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && exVal(r, k) != null).map((r) => ({ e: exMs(r, k), l: lotOf(r), v: (exVal(r, k)! - COST) * lotOf(r), v1: ONE * (exVal(r, k)! - COST), d: tradingDayOf(Date.parse(r.rl!.t0)) })).sort((a, b) => a.e - b.e);
+    const w = rows.filter((r) => r.rl?.inR && r.rl.pl != null && exVal(r, k) != null).flatMap((r) => { const l = lotOf(r), a = { e: exMs(r, k), l, v: (exVal(r, k)! - COST) * l, v1: ONE * (exVal(r, k)! - COST), d: tradingDayOf(Date.parse(r.rl!.t0)), n: 1 };
+      // a quarter's money on its own closing minute and trading day
+      const made = k === "map" && r.q && r.map0 != null ? qAt(r.q, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, l).made : null;
+      return made == null ? [a] : [{ ...a, v: a.v - made, v1: a.v1 - (ONE * made) / l }, { e: r.q!.m * 60000, l: 0, v: made, v1: (ONE * made) / l, d: r.q!.day, n: 0 }]; }).sort((a, b) => a.e - b.e);
     const fall = (k: "v" | "v1"): DD => {
       let cum = 0, pk = 0, pkT = w.length ? w[0].e : 0, best: DD = { usd: 0, peak: "", bottom: "" };
       for (const x of w) { cum += x[k]; if (cum > pk) { pk = cum; pkT = x.e; } if (cum - pk < best.usd) best = { usd: cum - pk, peak: new Date(pkT).toISOString(), bottom: new Date(x.e).toISOString() }; }
@@ -2291,10 +2349,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     };
     const day = new Map<string, number>(); for (const x of w) day.set(x.d, (day.get(x.d) ?? 0) + x.v);
     const ds = [...day.entries()].sort((a, b) => a[1] - b[1]), profit = sum(w.map((x) => x.v)), profit1 = sum(w.map((x) => x.v1)), dd = fall("v"), dd1 = fall("v1");
-    return { n: w.length, lots: sum(w.map((x) => x.l)), profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null,
+    return { n: sum(w.map((x) => x.n)), lots: sum(w.map((x) => x.l)), profit, profit1, dd, dd1, worstDay: ds.length && ds[0][1] < 0 ? { day: ds[0][0], usd: ds[0][1] } : null,
       // 18 Dec reply, item 2b: the lowest day even when no day lost (the weekly tables show it for every week)
       lowDay: ds.length ? { day: ds[0][0], usd: ds[0][1] } : null, losingDays: ds.filter((x) => x[1] < 0).length, days: ds.length,
-      ratio: dd.usd < 0 ? profit / -dd.usd : null, ratio1: dd1.usd < 0 ? profit1 / -dd1.usd : null };
+      ratio: dd.usd < 0 ? profit / -dd.usd : null, ratio1: dd1.usd < 0 ? profit1 / -dd1.usd : null, byDay: [...day.entries()] };
   };
   const stDD = ddStat(shown), exDD = { run: ddStat(shown, "run"), strike: ddStat(shown, "strike"), split: ddStat(shown, "split"), guard: ddStat(shown, "guard") };
   // the same by trading week (the weekly Golden Map table) and for all the rows of that table
@@ -2316,7 +2374,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // endOf = the minute a trade the script closed leaves the window and today's line, Infinity = not yet (24 Dec: default its Golden
   // Map exit, open while that exit still runs (mo); the Golden Dashboard gives the exit chosen there). Before 24 Dec the script's close.
   const mapEndMin = (r: Row) => (r.mo ? Infinity : Math.floor(mapExitMs(r) / 60000));
-  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = mapEndMin): OpenBook => {
+  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = mapEndMin, withQ = true): OpenBook => {
+    // (withQ false = an exit other than the Golden Map: it holds no quarter)
+    const qOf = (r: Row) => (withQ ? r.q : undefined);
     const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
     let pm = -1, px: number | null = null;
     if (PX) for (let i = PX.c.length - 1; i >= 0; i--) if (!Number.isNaN(PX.c[i])) { pm = PX.pb + i; px = PX.c[i]; break; }
@@ -2328,8 +2388,11 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // open now: no result from the script yet, or its exit (endOf) after the newest minute with a price
     const isOpen = (r: Row) => r.rl!.pl == null || (pm > 0 ? endOf(r) > pm : endOf(r) === Infinity);
     const op = rows.filter((r) => r.rl && taken(r) && isOpen(r)).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
-    const out = op.map((r): BookRow => {
-      const lot = lotFn(r), e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
+    // 28 Dec note, part 2: the quarter still held at the newest price (a newer live minute can have taken it to its stop, the entry)
+    const qHeld = (r: Row) => { const q = qOf(r); if (!q || (q.why !== "open" && q.m <= pm)) return false; const e = num(r.entry)!, buy = r.side.toLowerCase() === "buy"; return !lv.some((b) => b.m > q.t1 && (buy ? b.l <= e : b.h >= e)); };
+    const outRest = op.map((r): BookRow => {
+      const q0 = qOf(r) ? qAt(r.q!, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, lotFn(r)) : null, held = q0 != null && qHeld(r), whole = lotFn(r);
+      const lot = held ? whole - q0!.l : whole, e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
       const m5 = /M5 close/.test(r.stop) || r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)");
       // 22 Dec note 1: a Rebound under the two-close stop (on) risks the emergency distance
       const rtcStop = r.rtc?.on && e != null ? e - dir * r.rtc.ed : null;
@@ -2338,21 +2401,29 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const k3 = r.mx?.used === "Rebound 3-zone target" || (r.play === 2 && !!r.a1?.on), s0 = Math.floor(Date.parse(r.rl!.t0) / 60000);
       const t1 = k3 ? (e != null && stop != null ? Math.round((e + dir * 3 * Math.abs(e - stop)) * 1000) / 1000 : null) : r.xp?.t1?.px ?? null;
       let hit = !k3 && !!r.xp?.t1?.hit, hitT = k3 ? "" : r.xp?.t1?.t ?? "";
+      if (qOf(r) && !hit) { hit = true; hitT = new Date(r.q!.t1 * 60000).toISOString(); }
       if (!hit && t1 != null && lv.length) { const m = firstReach(s0, dir, t1, lv); if (m != null) { hit = true; hitT = new Date(m * 60000).toISOString(); } }
       // the part out at the first target (Golden Map exit Run / Split 1/2, Guard 30 %), banked once the target is hit
-      const u = k3 ? "Rebound 3-zone target" : usedOf(r), f = hit && t1 != null && e != null ? (u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0) : 0;
-      const banked = f && e != null ? (t1! - e) * dir * f * lot * 100 : 0, openLot = lot * (1 - f);
+      const u = k3 ? "Rebound 3-zone target" : usedOf(r), f0 = hit && t1 != null && e != null ? (u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0) : 0;
+      // (with a quarter held: the part of the lot without it; a quarter that has closed: its result in the banked part)
+      const f = held && f0 ? Math.max(0, f0 * whole - q0!.l) / lot : f0;
+      const banked = f0 && e != null ? (t1! - e) * dir * (q0 ? f0 * whole - q0.l : f0 * lot) * 100 + (q0 && !held ? (q0.made ?? 0) + COST * q0.l : 0) : 0, openLot = held ? whole * (1 - f0) : lot * (1 - f);
       // 24 Dec (team, message 2, point 1): past the first target the rest has the stop its Golden Map exit works with then: the runner
       // stop at the entry (Bounce: entry + $1), in place of the old stop $20 away
-      const rs = f > 0 && e != null ? Math.round((r.play === 0 && !r.sch2 ? e + dir * 1 : e) * 1000) / 1000 : null;
+      const rs = f0 > 0 && e != null ? Math.round((r.play === 0 && !r.sch2 ? e + dir * 1 : e) * 1000) / 1000 : null;
       // the trade at a price: the part banked + the open part at that price - the cost of the whole lot
       const c = (x: number) => (e == null ? null : banked + (x - e) * dir * openLot * 100 - COST * lot);
       const tx = t1 == null ? px : px != null && (px - t1) * dir > 0 ? px : t1;
       const plGross = px == null || e == null ? null : (px - e) * dir * openLot * 100;
-      return { r, lot, base: lotBase(r), e, dir, stop: rs ?? r.ls ?? rtcStop ?? stop, stopMin: rs ?? r.ls ?? stopMin, m5: rs != null || r.ls != null ? false : m5, pl: plGross == null ? null : plGross - COST * lot, tgt: tx == null ? null : c(tx), t1, hit, hitT, f, banked, openLot, plGross };
+      return { r, lot, base: lotBase(r), e, dir, stop: rs ?? r.ls ?? rtcStop ?? stop, stopMin: rs ?? r.ls ?? stopMin, m5: rs != null || r.ls != null ? false : m5, pl: plGross == null ? null : plGross - COST * lot, tgt: tx == null ? null : c(tx), t1, hit, hitT, f, banked, openLot, plGross, ...(held ? { whole } : {}) };
     });
+    // the quarters still held: stop at the entry, no target
+    const out = [...outRest, ...rows.filter((r) => r.rl && taken(r) && qHeld(r)).map((r): BookRow => {
+      const whole = lotFn(r), e = num(r.entry)!, dir = r.side.toLowerCase() === "buy" ? 1 : -1, l = qAt(r.q!, e, dir, whole).l, plGross = px == null ? null : (px - e) * dir * l * 100, pl = plGross == null ? null : plGross - COST * l;
+      return { r, lot: l, base: lotBase(r), e, dir, stop: e, stopMin: e, m5: false, pl, tgt: pl, t1: null, hit: true, hitT: new Date(r.q!.t1 * 60000).toISOString(), f: 0, banked: 0, openLot: l, plGross, q: true, whole };
+    })];
     for (const b of out) {
-      add(lots, b, b.openLot); add(lotsAll, b, b.lot); add(banked, b, b.banked); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null) noTgt++;
+      add(lots, b, b.openLot); add(lotsAll, b, b.lot); add(banked, b, b.banked); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null && !b.q) noTgt++;
       // at the stops: the part banked stays; the open part at the stop; the cost of the whole lot
       if (b.e == null || b.stop == null) noStop++; else { add(risk, b, b.banked + (b.stop - b.e) * b.dir * b.openLot * 100 - COST * b.lot); add(riskMin, b, b.banked + (b.stopMin! - b.e) * b.dir * b.openLot * 100 - COST * b.lot); }
       if (b.pl != null) add(pl, b, b.pl); if (b.tgt != null) add(tgt, b, b.tgt);
@@ -2366,13 +2437,17 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const hitOf = new Map(out.filter((b) => b.f > 0).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
       const partOf = (r: Row) => { const o = hitOf.get(r); if (o) return o; const t1 = r.xp?.t1, u = r.play === 2 && r.a1?.on ? "Rebound 3-zone target" : usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
         const m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN; return f && Number.isFinite(m) ? { m, f } : { m: Infinity, f: 0 }; };
-      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).map((r) => ({ s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r) }))
+      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).flatMap((r) => { const a = { s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r), n0: -Infinity };
+          if (!r.q || !withQ) return [a];
+          // the quarter as a line of its own from the entry on (it counts as a trade once the rest has left)
+          const l = qAt(r.q, a.e, a.dir, a.lot).l, m1 = a.lot - l, u = usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
+          return [...(m1 > 1e-9 ? [{ ...a, lot: m1, p: f ? { m: r.q.t1, f: Math.max(0, f * a.lot - l) / m1 } : { m: Infinity, f: 0 } }] : []), { ...a, lot: l, end: qHeld(r) ? Infinity : r.q.m, p: { m: Infinity, f: 0 }, n0: a.end }]; })
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
         let bp = 0, sp = 0, bn = 0, sn = 0, bl = 0, sl = 0, ba = 0, sa = 0;
         for (const x of cs) if (x.s0 <= m && x.end > m) { const ol = m >= x.p.m ? x.lot * (1 - x.p.f) : x.lot, v = (c - x.e) * x.dir * ol * 100 - COST * x.lot;
-          if (x.dir === 1) { bp += v; bn++; bl += ol; ba += x.lot; } else { sp += v; sn++; sl += ol; sa += x.lot; } }
+          const n = m >= x.n0 ? 1 : 0; if (x.dir === 1) { bp += v; bn += n; bl += ol; ba += x.lot; } else { sp += v; sn += n; sl += ol; sa += x.lot; } }
         const r2 = (v: number) => Math.round(v * 100) / 100;
         line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl), r2(ba), r2(sa)]);
       }
@@ -2706,6 +2781,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (!r.rl || r.rl.pl == null) continue;
       const day = nyDayOf(Date.parse(r.rl.t0));
       for (const [m, k] of [[d, day], [w, nyWeekOf(day)]] as const) { const o = m.get(k) ?? { n: 0, usd: 0, rn: 0, rusd: 0, map: 0, mn: 0 }; if (r.rl.inR) { o.n++; o.usd += ONE * r.rl.pl; if (r.map != null) { o.mn++; o.map += ONE * r.map; } } if (r.rl.raw) { o.rn++; o.rusd += ONE * r.rl.pl; } m.set(k, o); }
+      // a quarter that closed on another trading day: its money there (the week stays the week of the entry)
+      if (r.rl.inR && r.q && r.map0 != null && r.q.day !== day) { const l = lotOf(r), made = qAt(r.q, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, l).made; if (made) { const v = (ONE * made) / l, o = d.get(r.q.day) ?? { n: 0, usd: 0, rn: 0, rusd: 0, map: 0, mn: 0 }; o.map += v; d.set(r.q.day, o); d.get(day)!.map -= v; } }
     }
     const srt = (m: Map<string, DayAgg>) => [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
     return { days: srt(d), weeks: srt(w) };
@@ -2720,5 +2797,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
   // Golden Dashboard: the dot of every H1 candle that closed in (from, to] (e = its close time, ms)
   const h1Dots = (from: number, to: number) => h1Turns(dtN).st.filter((x) => x.e > from && x.e <= to).map((x) => ({ e: x.e, dot: x.dot }));
-  return { qtSc, paperLines, ppDays, moveDay, goodMorning, mdLine: mdLn, mdU, mdS, mdE, gmU, gmS, rbTwo, nyLock, calculatedAt: new Date().toISOString(), book, h1Dots, exVal, exMs, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, lotFull, lotLc, boF, afF, boRaw, afRaw, afDayOf, bo2On: bo2, afOn: afl, baseLot: GRID_BASE_LOT, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { quarter, qtSc, paperLines, ppDays, moveDay, goodMorning, mdLine: mdLn, mdU, mdS, mdE, gmU, gmS, rbTwo, nyLock, calculatedAt: new Date().toISOString(), book, h1Dots, exVal, exMs, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, lotFull, lotLc, boF, afF, boRaw, afRaw, afDayOf, bo2On: bo2, afOn: afl, baseLot: GRID_BASE_LOT, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

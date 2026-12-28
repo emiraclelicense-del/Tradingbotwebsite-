@@ -13,6 +13,11 @@ import { readFile, stat } from "node:fs/promises";
 //     target = where `part at target` of the lot is closed (Strike 1, Guard 0.3, Run / Split 0.5; a Rebound on its 3-zone
 //     target 1 at that target; a Golden Breakout 0 = no target, its stop trails)
 //   C|key|b/s|lot|entry ms|entry|exit ms|exit price|result usd   (closed in the period: the EA closes what it still holds)
+//     with a quarter (28 Dec note, part 2) this is the rest of the trade alone: result and exit without the quarter
+//   Q|key|b/s|quarter lot|state|stop|first target ms|leaves at the latest ms|entry ms|entry   (hold a quarter; bots before v1.14 skip it)
+//     state 1 / 0 = the first target is still to come and a quarter would be kept / not kept if it were reached now (stop and times
+//     empty); H = held: its stop is the entry, it stays while this line is here
+//   R|key|b/s|quarter lot|first target ms|entry|exit ms|exit price|result usd   (a quarter that has closed)
 //   S|key|b/s|entry ms|reason   (not placed by the line: 7% side limit, no stop, Account stop)
 //   E|end
 // The age line: A|seconds since it was worked out (the EA opens nothing new on an old answer).

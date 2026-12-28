@@ -6,6 +6,8 @@
 import { GRID_BASE_LOT } from "../golden-demos/engine";
 import { HV_LOTS } from "../golden-demos/planner";
 import { M15_DEFAULT } from "../golden-signals/signals";
+import { nextSet, posText, setOf, type QSw } from "../golden-demos/quarter-switch";
+import { tradingDayOf } from "../trading-day";
 import { CARD_FAMILIES, LAYOUT, PP_SW, notUsed, lineOn, paperOf, swOf, type CardProduct, type Line } from "./list";
 
 export type BoardState = "on" | "off" | "paper" | "not used";
@@ -17,7 +19,7 @@ export const BOARD_PRODUCTS: CardProduct[] = ["grid", "signals", "harvest"];
 const SW_LABEL = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s.label] as const)));
 export const LOT_WHAT = `size only · base lot: Golden Grid ${GRID_BASE_LOT} · Golden Harvest its own lot plan (${HV_LOTS.gate} a Golden Grid trade) · Golden Signals the tier lots (not used there)`;
 
-export function board(gridSw: Record<string, boolean> = {}): BoardFam[] {
+export function board(gridSw: Record<string, boolean> = {}, qsw?: QSw): BoardFam[] {
   const F: Record<CardProduct, object> = { grid: swOf("grid", gridSw), signals: swOf("signals"), harvest: swOf("harvest") };
   const st = (p: CardProduct, l: Line): BoardState => (notUsed(p, l.k) ? "not used" : paperOf(F[p], l.k) || (PP_SW.has(l.k) && !lineOn(F[p], l)) ? "paper" : lineOn(F[p], l) ? "on" : "off");
   const line = (l: Line): BoardLine => ({ k: l.k, label: l.label, parts: l.merge ? [...l.merge.main, ...l.merge.cond].map((k) => SW_LABEL.get(k) ?? k) : [], paper: l.merge ? l.merge.paper.map(([lab]) => lab) : [],
@@ -28,8 +30,13 @@ export function board(gridSw: Record<string, boolean> = {}): BoardFam[] {
   const m15: BoardLine = { k: "m15", label: "Signals M15 filter", parts: [], paper: tests ? [`${tests} tests with the filter (paper)`] : [],
     state: { grid: "not used", signals: M15_DEFAULT.wide ? "on" : "off", harvest: "not used" },
     note: { grid: "a Golden Signals list switch", signals: `on for the Wide tier${tests ? `; ${tests} on paper` : ""}`, harvest: "Harvest keeps every signal" } };
+  // 28 Dec note, part 2: hold a quarter (kept on the server, a change counts from the next trading day)
+  const day = tradingDayOf(Date.now()), l = qsw?.grid ?? [], now = setOf(l, day), next = nextSet(l, day), on = !!now && now.pos !== "off";
+  const quarter: BoardLine = { k: "quarter", label: "Hold a quarter", parts: [], paper: ["6 hours without the Day guard, by the clock alone, day's end, running day"],
+    state: { grid: on ? "on" : next && next.pos !== "off" ? "paper" : "off", signals: "paper", harvest: "paper" },
+    note: { grid: `${on ? posText(now) : "off today"}${next ? `; from trading day ${next.from}: ${posText(next)}` : ""}`, signals: "6 hours by the clock, on paper", harvest: "on paper for now" } };
   const i = fams.findIndex((f) => f.fold);
-  fams.splice(i < 0 ? fams.length : i, 0, { fam: "Golden Signals list", what: "acts on the signal lists only", fold: false, cards: [{ lines: [m15] }] });
+  fams.splice(i < 0 ? fams.length : i, 0, { fam: "Golden Signals list", what: "acts on the signal lists only", fold: false, cards: [{ lines: [m15] }] }, { fam: "Exit after the first target", what: "a quarter of the lot stays, its stop at the entry (Golden Grid page, Hold a quarter)", fold: false, cards: [{ lines: [quarter] }] });
   return fams;
 }
 export const boardLines = (b: BoardFam[]) => b.flatMap((f) => f.cards.flatMap((c) => c.lines));

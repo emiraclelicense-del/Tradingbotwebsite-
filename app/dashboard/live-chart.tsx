@@ -9,6 +9,7 @@
 // layer); the H1 market condition strip at the foot; the open trades list, the panel, the alerts and their log. Times on the chart
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
 import { supabase } from "../supabase";
@@ -63,7 +64,11 @@ type Seg = { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestam
 const STRIP_H = 16;
 const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo < hi) { const k = (lo + hi) >> 1; if (B[k].m < m) lo = k + 1; else hi = k; } return lo; };
 
-export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, dots = [] }: {
+// topAt / top (29 Dec): the place of the boxes at the top of the page and the function that draws them from the figures of every
+// second (openNow, total, hi): one row of boxes for the page, none a second time under the chart (full screen keeps its own panel)
+export type LiveNow = { openNow: number; total: number; hi: number };
+export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
+  topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
   candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
@@ -403,7 +408,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
     <div className="gd-live-cw"><div ref={el} className="gd-live-chart" />{cdTag}</div>
 
     {(!fs || fsMore) && <>
-    <div className="gd-live-panel">
+    {(fs || !top) && <div className="gd-live-panel">
       <div><span>Open now</span><b className={tone(Math.round(openNow))}>{money(openNow)}</b></div>
       <div><span>Closed today</span><b className={tone(Math.round(tiles.closed))}>{money(tiles.closed)}</b></div>
       <div><span>Today&apos;s total</span><b className={tone(Math.round(total))}>{money(total)}</b><small>high so far {money(hi)}</small></div>
@@ -411,7 +416,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       <div><span>Lots buy / sell / net</span><b>{lots(lotsB)} / {lots(lotsS)} / {lots(lotsB - lotsS)}</b></div>
       <div><span>At the stops</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.stops : 0)))}>{money(tiles.closed + (bk.n ? tiles.stops : 0))}</b><small>emergency stop for second-close trades</small></div>
       <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
-    </div>
+    </div>}
 
     <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
@@ -423,6 +428,7 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
         : <tr><td colSpan={13} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
     {fs && under}
     </>}
+    {top && topAt ? createPortal(top({ openNow, total, hi }), topAt) : null}
   </div>;
 }
 export type { Bar };

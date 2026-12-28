@@ -455,6 +455,11 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:420px){.gd-opn{gap:4px}.gd-opn-l{font-size:12px}.gd-opn b{font-size:13px}.gd-opn-dot{width:7px;height:7px}.gd-strip4 .gd-sbox{padding:12px 10px}}
 @media (max-width:360px){.gd-strip4 .gd-sv{font-size:21px}.gd-strip4 .gd-sn{font-size:11.5px}}
 .gd-strip4 .gd-sn{white-space:normal}.gd-strip4 .gd-sn b{white-space:nowrap}.gd-opn{flex-wrap:wrap;row-gap:0}
+/* 29 Dec: one row of 7 boxes at the top (in place of 4 there and 7 under the live chart); 4 a row on a small window, 2 on a phone */
+.gd-strip5.gd-strip7{grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}.gd-strip7 .gd-sbox{padding:12px 14px;border-radius:14px}
+.gd-strip4.gd-strip7 .gd-sv{font-size:21px;column-gap:6px}.gd-strip7 .gd-sl{font-size:13px}.gd-strip7 .gd-sn{font-size:12px}
+@media (max-width:1100px){.gd-strip5.gd-strip7{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:640px){.gd-strip5.gd-strip7{grid-template-columns:repeat(2,minmax(0,1fr))}.gd-strip7 .gd-sbox{padding:10px 12px}.gd-strip7 .gd-sbox:last-child{grid-column:1/-1}}
 
 /* 21 Dec, Today fixes: the chart buttons wrap (no sideways swiping); titles 20 px on phones; the Lots open labels on one
    line; the gold chart's full screen and its price-axis handle */

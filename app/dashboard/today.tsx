@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { COST, swNames, type LiveBar, type OpenBook } from "../golden-demos/engine";
 import { dayLine, rowParts, todayData, todayResults, todayTiles, type Day, type DayPt, type TodayResults } from "./data";
 import GoldChart, { type Candle, type Mark } from "./gold-chart";
-import LiveChart from "./live-chart";
+import LiveChart, { type LiveNow } from "./live-chart";
 import { BUY_COL, PLAY_COL, PRODUCTS, SELL_COL, SHORT, oneName, type CT, type Filters, type Prod, type Product } from "./model";
 import { setPctAcct } from "./ui-text";
 import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, usd0, useWidth, when } from "./ui";
@@ -22,28 +22,36 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   const pxT = !loading && D?.bk.pxT ? Date.parse(D.bk.pxT) : 0;
   const pxNow = !loading && D ? D.bk.px : null;
   useEffect(() => { onPx?.(pxT, pxNow); }, [pxT, pxNow, onPx]);
+  const [topAt, setTopAt] = useState<HTMLDivElement | null>(null);
   if (loading) return <><p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>{dayChart}</>;
   if (!D || !p || !R) return <><p className="gd-empty">No data.</p>{dayChart}</>;
   const bk = D.bk;
   const T = todayTiles(D), { open, stops, tgt, rowStops } = T;
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
 
+  // 1. the boxes at the top. 29 Dec (user): the 4 boxes and the 7 under the live chart said the same twice; now one row here, with
+  // the price of every second (LiveChart draws it into the place below); in the chart's full screen the panel stays under the chart
+  const amt = (v: number) => <b className={tone(Math.round(v))}>{money(v)}</b>;
+  const top = ({ openNow, total, hi }: LiveNow) => <>
+    <Box label="Open now" v={openNow} notes={[`${bk.n} open · ${lots(bk.lots.t)} lots`]}
+      tip={`The part of the open trades still running, after the cost of its own lots, at the price now (at the last 1-minute close when no price of the second comes${bk.pxT ? `: ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT` : ""})`} />
+    <Box label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed`, `${T.partN} part-closed`]}
+      tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost) ${sg0(T.fullUsd)}, by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %) ${sg0(T.partUsd)}, each after its own share of the $17 cost`} />
+    <Box label="Today's total" v={total} notes={[<span key="h">high so far {amt(hi)}</span>]} tip="Closed today + open now: the day if every open trade closed at the price now" />
+    <Box label="Fall from the high" v={total - hi} notes={["from the day's best minute"]} tip="Today's total now, less its highest minute of the day" />
+    <Box label="Lots, net" v={0} text={lots(bk.lots.buy - bk.lots.sell).replace("-", "−")} notes={[`buy ${lots(bk.lots.buy)} · sell ${lots(bk.lots.sell)}`]} tip="The lots still open: buys less sells" />
+    <Box label="At the stops" v={T.closed + (bk.n ? stops : 0)} notes={bk.n ? [<span key="s">open trades {amt(stops)}</span>, bk.m5n ? "at least; can be more" : "at the stops"] : ["no open trade"]}
+      tip={`The day if every open trade hits its stop: closed today + the part still running at the stops. ${bk.m5n} of the open trades have a stop that acts on an M5 close, so they can end beyond it. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
+    <Box label="At the targets" v={T.closed + (bk.n ? tgt : 0)} notes={bk.n ? [<span key="t">open trades {amt(tgt)}</span>, "at the first targets"] : ["no open trade"]}
+      tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
+  </>;
+
   return <div className="gd-sec">
-    {/* 1. the 4 boxes (21 Dec, second pack): each big number is the day's result; desktop 4 across, phone 2 x 2 */}
-    <div className="gd-strip5 gd-strip4">
-      <Box label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed`, `${T.partN} part-closed`]}
-        tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost) ${sg0(T.fullUsd)}, by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %) ${sg0(T.partUsd)}, each after its own share of the $17 cost`} />
-      <Box label="If closed now" v={T.closed + (bk.n ? open : 0)} notes={[<span key="o" className="gd-opn"><i className={`gd-opn-dot ${tone(Math.round(bk.n ? open : 0))}`} /><span className="gd-opn-l">Open now</span><b className={tone(Math.round(bk.n ? open : 0))}>{money(bk.n ? open : 0)}</b></span>, `${bk.n} open · ${lots(bk.lots.t)} lots`]}
-        tip={`Closed today + open now (only the part still running, after the cost of its own lots)${bk.pxT ? `, at the last 1-minute close ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT (${hmU(Date.parse(bk.pxT))} UTC)` : ""}`} />
-      <Box label="If stops hit" v={T.closed + (bk.n ? stops : 0)} notes={bk.n ? [<span key="s">open trades <b className={tone(Math.round(stops))}>{money(stops)}</b></span>, bk.m5n ? "at least; can be more" : "at the stops"] : ["no open trade"]}
-        tip={`The day if every open trade hits its stop: closed today + the part still running at the stops. ${bk.m5n} of the open trades have a stop that acts on an M5 close, so they can end beyond it. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
-      <Box label="If targets hit" v={T.closed + (bk.n ? tgt : 0)} notes={bk.n ? [<span key="t">open trades <b className={tone(Math.round(tgt))}>{money(tgt)}</b></span>, "at the first targets"] : ["no open trade"]}
-        tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
-    </div>
+    <div ref={setTopAt} className="gd-strip5 gd-strip4 gd-strip7" />
 
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom; drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
-      <LiveChart candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null}
+      <LiveChart candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 
@@ -90,10 +98,10 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   </div>;
 }
 
-// one of the 5 boxes: profit green, loss red, zero in the text colour as $0
-function Box({ label, v, notes, cls = "", tip }: { label: string; v: number; notes: React.ReactNode[]; cls?: string; tip?: string }) {
+// one of the boxes at the top: profit green, loss red, zero in the text colour as $0 (text: shown in place of the dollars)
+function Box({ label, v, text, notes, cls = "", tip }: { label: string; v: number; text?: string; notes: React.ReactNode[]; cls?: string; tip?: string }) {
   // 28 Dec: the % of the account smaller beside the dollars (one size for both ran out of the box), under them when the box is narrow
-  const t = money(v), k = t.indexOf(" ("), usd = k < 0 ? t : t.slice(0, k), pct = k < 0 ? "" : t.slice(k + 1);
+  const t = text ?? money(v), k = t.indexOf(" ("), usd = k < 0 ? t : t.slice(0, k), pct = k < 0 ? "" : t.slice(k + 1);
   return <div className={`gd-sbox ${cls}`} title={tip}><span className="gd-sl">{label}</span><span className={`gd-sv ${tone(Math.round(v))}`}><span>{usd}</span>{pct ? <span className="gd-sv-p">{pct}</span> : null}</span>{notes.map((n, i) => <span key={i} className="gd-sn">{n}</span>)}</div>;
 }
 // $0 for zero (no sign), otherwise signed

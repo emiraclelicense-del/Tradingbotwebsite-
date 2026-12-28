@@ -77,7 +77,7 @@ export function kReader(m: M1[]) {
     return Math.abs(c1 - F.e50[i]) <= 0.3 * a && (F.e50[i] - F.e50[i - 5]) * dr > 0 ? 1 : 0;
   };
   return (tm: number, dr: number, play: number): KReading | null => {
-    if (tm >= LAST || tm < T[0] + 30 * 86400) return null;
+    if (tm > LAST || tm < T[0] + 30 * 86400) return null;   // (28 Dec: every reading ends at the candle before the entry minute)
     const b = bisectLeft(T, tm);
     if (b < 1440 || T[b - 1] < tm - 3 * 86400) return null;
     const i15 = lastClosed(F15.S, 900, tm), i4 = lastClosed(S4, 14400, tm);

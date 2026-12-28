@@ -1,5 +1,6 @@
 // Touch & Go / Bounce / Golden Gate history: the data and the numbers of the page, shared by the page and the website connector (/api/mcp)
 import { bounceRecalc, bounceGuard, olderVersion } from "../golden-demos/recalc-data";
+import { LIVE_FILL } from "../live-fill";
 export type Result = "target" | "be" | "worked" | "fail" | "closed" | "blocked";
 // the reopen swap test (8 Dec) starts with the 9 Dec window: an older "REOPEN SKIP" tag came from a recalculation, not the test
 export const RS_FROM = "2026-12-08T23:00";
@@ -268,7 +269,8 @@ export async function loadTv(supabase: any, source: TvSource): Promise<{ trades:
     const g = gate ? bounceGuard(t.key, t.tf, t.virtualInfo ?? null) : null;
     return g ? { ...t, virtualInfo: g.v, guardSrc: g.src, oldVer } : { ...t, oldVer };
   };
-  const trades = (data ?? []).map(toTrade);
+  // (28 Dec: a Golden Bounce written at its live fill has no result yet: it comes here with the script's report at its close)
+  const trades = (data ?? []).filter((r) => (r as { reason?: string }).reason !== LIVE_FILL).map(toTrade);
   let otherRows: TvTrade[] = [];
   if (lux) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- rows straight from Supabase

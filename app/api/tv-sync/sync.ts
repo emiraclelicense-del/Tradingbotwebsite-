@@ -2,6 +2,7 @@ import { fillK } from "../../golden-demos/kfill";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { addDay, tradingDayOf } from "../../trading-day";
+import { LIVE_FILL } from "../../live-fill";
 
 // Webhook bridge -> tv_trades (TradingView History tab).
 // Reads the bridge (env TV_BRIDGE_URL = "http://<server>/<topic>", kept secret: the same topic feeds the MT5 EAs)
@@ -35,7 +36,7 @@ function merge(base: Row | undefined, add: Row): Row {
   const other = hist === add ? base : add;
   return { ...hist, best_run: hist.best_run ?? other.best_run, runs: hist.runs ?? other.runs,
     entry: add.entry ?? base.entry, stop_loss: hist.stop_loss ?? other.stop_loss, take_profit: add.take_profit ?? base.take_profit,
-    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? other.reason ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, virtual_info: pickV(hist.virtual_info, other.virtual_info), from_history: base.from_history || add.from_history };
+    tp_hit: hist.tp_hit ?? other.tp_hit, filled: hist.filled ?? other.filled, max_move: hist.max_move ?? other.max_move, max_against: hist.max_against ?? other.max_against, trend: hist.trend ?? other.trend ?? null, market: hist.market ?? other.market ?? null, adx: hist.adx ?? other.adx ?? null, after_sl: hist.after_sl ?? other.after_sl ?? null, after_sl_result: hist.after_sl_result ?? other.after_sl_result ?? null, opened_at: hist.opened_at ?? other.opened_at ?? null, pot: hist.pot ?? other.pot ?? null, exit_price: hist.exit_price ?? other.exit_price ?? null, reason: hist.reason ?? (other.reason === LIVE_FILL ? null : other.reason) ?? null, er20: hist.er20 ?? other.er20 ?? null, range_ratio: hist.range_ratio ?? other.range_ratio ?? null, gate_info: hist.gate_info ?? other.gate_info ?? null, virtual_info: pickV(hist.virtual_info, other.virtual_info), from_history: base.from_history || add.from_history };
 }
 
 const COLS = "key, symbol, tf, side, closed_at, result, best_run, runs, entry, stop_loss, take_profit, tp_hit, filled, max_move, max_against, from_history";
@@ -176,6 +177,10 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   const firstSl = new Map<string, string>();
   // E1 fill alert of each setup ("E1 LIMIT FILLED", live = the moment it filled): its time = opened, until the chart history brings the exact one
   const firstFill = new Map<string, number>();
+  // 28 Dec (late entries): a Golden Bounce the script takes itself has its history item only when the script's own trade closes, minutes
+  // after the entry. Its "E1 LIMIT FILLED" alert carries what the page needs to take it at once (side, levels, pot, released or
+  // not), so the row is written at the fill as a running one; the script's own report replaces it
+  const liveFills = new Map<string, { t: number; row: Row }>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
@@ -256,6 +261,15 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
       const k = `${lpre}${symbol}|${tf}|${id[0]}`;
       if (a.event === "limits" || !firstSl.has(k)) firstSl.set(k, fmt(a.sl)!);
       if (a.event === "fill" && typeof a.filled === "number" && a.filled >= 1 && typeof env.time === "number" && !(firstFill.get(k)! <= env.time)) firstFill.set(k, env.time);
+      if (a.event === "fill" && lpre === "BGXI|" && typeof a.filled === "number" && a.filled >= 1 && typeof env.time === "number" && /^\d+$/.test(tf) && (a.side === "buy" || a.side === "sell") && Array.isArray(a.limits) && !liveFills.has(k)) {
+        const nums = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []), lims = nums(a.limits), pot = potOf(a.pot), rel = a.rel === "B" || a.rel === "C" ? a.rel : "";
+        // the gate line of the row: the pot, and (a skipped pot not released = the moving day let it in, 2 x H1 ATR or more from the day's open)
+        const g = new Array(33).fill(""); g[29] = "NONE"; g[31] = pot ?? "SKIP";
+        const at = new Date(env.time * 1000).toISOString();
+        if (lims.length) liveFills.set(k, { t: env.time, row: { key: k, symbol, tf, side: a.side, closed_at: at, opened_at: at, result: "be", best_run: null, runs: null, entry: lims.join(", "), stop_loss: fmt(a.sl), take_profit: nums(a.tp).join(" / ") || null,
+          tp_hit: null, filled: a.filled, max_move: null, max_against: null, pot, reason: LIVE_FILL, gate_info: `${g.join(",")}~-1~0~0~${(pot ?? "SKIP") === "SKIP" && !rel ? "2.00" : ""}~~0~${rel}`,
+          virtual_info: `${candleOpen(tf, env.time, true)}|OPEN|||`, from_history: false } });
+      }
       continue;
     }
     if (a.event === "virtual" && id && typeof a.v === "string") { virt.set(`${lpre}${symbol}|${tf}|${id[0]}`, a.v); continue; }
@@ -292,6 +306,13 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     }
     if (error) return Response.json({ error: error.message }, { status: 500 });
     for (const old of (data ?? []) as unknown as Row[]) { stored.set(old.key, old as unknown as Record<string, unknown>); const add = rows.get(old.key); rows.set(old.key, add ? merge(old, add) : old); }
+  }
+  // a fill without a row yet (today's): written once the 1-minute candle before its minute is stored (the lot readings need it)
+  const waiting = [...liveFills].filter(([k, f]) => !rows.has(k) && tradingDayOf(f.t * 1000) === tradingDayOf(Date.now()));
+  if (waiting.length) {
+    const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1);
+    const last = Math.floor(Date.parse(String((data as { t: string }[] | null)?.[0]?.t ?? "")) / 1000);
+    for (const [k, f] of waiting) if (last >= f.t - (f.t % 60) - 60) rows.set(k, f.row);
   }
   for (const [k, t] of firstFill) { const r = rows.get(k); if (r && !r.opened_at) rows.set(k, { ...r, opened_at: new Date(t * 1000).toISOString() }); }
   for (const [k, v] of virt) { const r = rows.get(k); if (r) rows.set(k, { ...r, virtual_info: pickV(v, r.virtual_info) }); }

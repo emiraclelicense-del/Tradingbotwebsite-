@@ -552,6 +552,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
   .gd-live-fs-min .gd-live-tfs>*,.gd-live-fs-min .gd-live-tools>*,.gd-live-fs-min .gd-live-layers>*{flex-shrink:0}.gd-live-fs-min .gd-live-cd{display:none}}
 .gd-live-cw{position:relative;display:flex;flex-direction:column}
 .gd-live-left{position:absolute;right:0;z-index:3;pointer-events:none;text-align:center;font-size:11px;line-height:15px;color:#fff;font-variant-numeric:tabular-nums;border-radius:2px}
+.gd-live-old{position:absolute;left:8px;top:22px;z-index:3;pointer-events:none;font-size:12px;padding:2px 8px;border-radius:8px;background:var(--gd-card2);color:var(--gd-muted);border:1px solid var(--gd-border)}
 .gd-live-left.up{background:var(--gd-up)}.gd-live-left.dn{background:var(--gd-dn)}
 .gd-live-fs-min .gd-live-cw{flex:1 1 auto;min-height:200px}
 .gd-live-fs>*{flex-shrink:0}.gd-live-fs-min{overflow:hidden}.gd-live-fs-min .gd-live-chart{flex:1 1 auto;height:auto;min-height:200px}

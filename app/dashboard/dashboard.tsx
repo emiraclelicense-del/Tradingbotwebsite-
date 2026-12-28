@@ -200,7 +200,7 @@ export default function GoldenDashboard() {
   const dayProd = useMemo(() => { const seen = new Map<string, Prod | undefined>(), today = tradingDayOf(d0 + 3600000), q = prods0[f.product];
     return (day: string) => { if (day === today) return prods[f.product]; if (lotsM === "page" || !q) return q;
       if (!seen.has(day)) seen.set(day, planDay(f.product, q, data, lotsM, tradingDayStart(day), tradingDayEnd(day))); return seen.get(day); }; }, [prods, prods0, f.product, lotsM, data, d0]);
-  const dots = useMemo(() => (loading ? [] : grid.h1Dots(d0 - CANDLE_DAYS * 86400000, Date.now() + 3600000)), [grid, d0, loading]);
+  const dots = useMemo(() => (loading ? [] : grid.h1Dots(0, Date.now() + 3600000)), [grid, d0, loading]);
 
   const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
   const isGrid = f.product === "grid", bt = isGrid && src === "bt";

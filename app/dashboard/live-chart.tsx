@@ -16,7 +16,7 @@ import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
-import { atrOf, bars, bucket, ema5At, indOf, indStep, liveTail, profile, rsiOf, zigzag, zzDefault, type Bar, type C1, type HLC, type Profile } from "./live-ind";
+import { atrOf, bars, bucket, ema5At, indOf, indStep, joinBars, liveTail, profile, rsiOf, zigzag, zzDefault, type Bar, type C1, type EmaSeed, type Ind, type Profile } from "./live-ind";
 import { BUY_COL, PLAY_COL, SELL_COL, SHORT, type CT, type Product } from "./model";
 import type { Mark } from "./gold-chart";
 import { csvDownload, lots, sg0, tfName, tone } from "./ui";
@@ -25,6 +25,7 @@ import { csvDownload, lots, sg0, tfName, tone } from "./ui";
 const PKT = 300, TFS: [string, number][] = [["M1", 1], ["M2", 2], ["M3", 3], ["M4", 4], ["M5", 5], ["M6", 6], ["M10", 10], ["M12", 12], ["M15", 15], ["M30", 30], ["H1", 60], ["H4", 240]];
 const T = (m: number) => ((m + PKT) * 60) as LC.UTCTimestamp;   // a UTC minute -> the chart's time (PKT on the axis)
 const hmP = (ms: number) => new Date(ms + PKT * 60000).toISOString().slice(11, 16);
+const dayP = (ms: number) => new Date(ms + PKT * 60000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
 const cents = (v: number) => { const r = Math.round(v * 100) / 100; return `${r < 0 ? "−" : r > 0 ? "+" : ""}$${Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
@@ -73,6 +74,15 @@ function boxes(P: number, L: { rsi: boolean; atr: boolean; strip: boolean }) {
   return { foot, ind: a + r, y0, rsi: L.rsi ? [y0, y1] : null, atr: L.atr ? [y1, y2] : null } as { foot: number; ind: number; y0: number; rsi: [number, number] | null; atr: [number, number] | null };
 }
 type IndNow = { m: number; atr: number | null; rsi: number | null };
+// 29 Dec (user): the candles before the page's own 3 days (/api/live-history): 3 weeks and more at once, older ones when the chart is
+// moved to its left end, back to 1 September 2026. They end before the minute `before`; from there on the page's own candles count
+type Hist = { before: number; end: number; more: boolean; ind: Ind; ema: EmaSeed; b: Bar[] };
+async function readHist(tf: number, before: number): Promise<Hist> {
+  const r = await fetch(`/api/live-history?tf=${tf}&before=${before}`), j = await r.json() as Omit<Hist, "b"> & { b?: number[][]; error?: string }; if (!r.ok || !j.b) throw new Error(j.error ?? `error ${r.status}`);
+  return { ...j, b: j.b.map(([m, o, h, l, c, v, e]) => ({ m, o, h, l, c, v, e, last: m + tf - 1 })) };
+}
+/** older candles put before the ones there are */
+const older = (o: Hist, n: Hist): Hist => { const m0 = n.b.length ? n.b[0].m : n.before, b = o.b.filter((x) => x.m < m0); return b.length ? { ...n, b: [...b, ...n.b], ind: o.ind, more: o.more } : n; };
 const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo < hi) { const k = (lo + hi) >> 1; if (B[k].m < m) lo = k + 1; else hi = k; } return lo; };
 
 // topAt / top (29 Dec): the place of the boxes at the top of the page and the function that draws them from the figures of every
@@ -122,24 +132,26 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
   const rows = useMemo(() => liveRows(bk, adj), [bk, adj]);
 
   // the candles of the timeframe, the M5 EMA at each one, the profiles and the ZigZag
-  const B = useMemo(() => bars(candles, tf), [candles, tf]);
-  const E5 = useMemo(() => ema5At(candles), [candles]);
-  // the older candles that start the ATR and the RSI (the page itself has 3 days), read once an hour for the timeframe shown
-  const [hist, setHist] = useState<{ tf: number; b: HLC[] } | null>(null), [histErr, setHistErr] = useState("");
-  const histTo = candles.length ? Math.ceil(candles[0].m / 60) * 60 + 60 : 0;   // an hour into the page's own candles, so none is missing between
+  const [hists, setHists] = useState<Record<number, Hist>>({}), [histErr, setHistErr] = useState("");
+  const firstM = candles.length ? candles[0].m : 0, lastM = candles.length ? candles[candles.length - 1].m : 0;
+  // where the server's candles end and the page's begin: a midnight (UTC) the page has candles from, the same one for a day or two
+  const histTo = useMemo(() => { if (!firstM) return 0; const d = Math.floor(lastM / 1440) * 1440;
+    return d - 1440 >= firstM ? d - 1440 : d >= firstM ? d : lastM - firstM > 120 ? Math.ceil(firstM / 60) * 60 + 60 : firstM; }, [firstM, lastM]);
+  const H = hists[tf], hRef = useRef(hists); hRef.current = hists;
   useEffect(() => {
-    if (!histTo) return; let stop = false, id: ReturnType<typeof setTimeout> | undefined; setHistErr("");
+    if (!histTo || hRef.current[tf]?.before === histTo) { setHistErr(""); return; } let stop = false, id: ReturnType<typeof setTimeout> | undefined; setHistErr("");
     const read = async () => {
-      try { const r = await fetch(`/api/ind-history?tf=${tf}&before=${histTo}`), j = await r.json() as { b?: number[][]; error?: string }; if (!r.ok || !j.b) throw new Error(j.error ?? `error ${r.status}`);
-        if (!stop) { setHist({ tf, b: j.b.map(([m, h, l, c]) => ({ m, h, l, c })) }); setHistErr(""); } }
+      try { const n = await readHist(tf, histTo); if (!stop) { setHists((x) => ({ ...x, [tf]: x[tf] ? older(x[tf], n) : n })); setHistErr(""); } }
       catch (e) { if (!stop) { setHistErr(e instanceof Error ? e.message : "not reachable"); id = setTimeout(() => { void read(); }, 20000); } }
     };
     void read(); return () => { stop = true; clearTimeout(id); };
   }, [tf, histTo]);
-  // no value without them, or when they end before the page's first candle (a wrong ATR would look like a right one)
-  const I = useMemo(() => (hist?.tf === tf && B.length && hist.b.length && hist.b[hist.b.length - 1].m >= B[0].m ? indOf(hist.b, B) : null), [hist, B, tf]);
-  const indBad = histErr || (hist?.tf === tf && B.length && !I ? "they end before the chart's first candle" : "");
-  const lastM = candles.length ? candles[candles.length - 1].m : 0;
+  // used only when they reach the page's own candles without a hole (a wrong ATR would look like a right one)
+  const hOk = !!H && !!firstM && firstM <= H.before && lastM >= H.before && (firstM === H.before || H.end >= firstM);
+  const B = useMemo(() => (hOk && H ? joinBars(H.b, bars(candles.filter((c) => c.m >= H.before), tf)) : bars(candles, tf)), [candles, tf, hOk, H]);
+  const E5 = useMemo(() => (hOk && H ? ema5At(candles.filter((c) => c.m >= H.before), H.ema) : ema5At(candles)), [candles, hOk, H]);
+  const I = useMemo(() => (hOk && H && B.length ? indOf(H.ind, B) : null), [hOk, H, B]);
+  const indBad = histErr || (H && firstM && !hOk && H.before === histTo ? "they end before the page's own candles" : "");
   const day0 = useMemo(() => { // the trading day's start (17:00 New York) of the last candle, in minutes; its open = the first candle at or after 18:05
     if (!lastM) return 0; const ny = nyMinuteOfDay(lastM * 60000), back = (ny - 17 * 60 + 1440) % 1440; return lastM - back; }, [lastM]);
   const VP = useMemo<Profile | null>(() => (L.vp && day0 ? profile(candles, day0, lastM) : null), [L.vp, candles, day0, lastM]);
@@ -181,7 +193,7 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
     const chart = LC.createChart(el.current, { autoSize: true, layout: { background: { color: "transparent" }, textColor: css("--gd-muted", "#9aa"), fontFamily: "inherit", fontSize: 11 },
       grid: { vertLines: { color: css("--gd-grid", "#223") }, horzLines: { color: css("--gd-grid", "#223") } }, rightPriceScale: { borderColor: css("--gd-border", "#334"), scaleMargins: { top: 0.08, bottom: 0.2 } },
-      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7, minBarSpacing: 1 },
+      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7, minBarSpacing: 0.5 },
       crosshair: { mode: LC.CrosshairMode.Normal }, handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
       localization: { priceFormatter: (p: number) => p.toFixed(2) } });
@@ -306,15 +318,18 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the data ----
-  const follow = useRef(true), lastTf = useRef(0);
+  const follow = useRef(true), shown = useRef<{ tf: number; B: Bar[] } | null>(null);
+  // the session of a candle's start, worked out once per half hour (three weeks of M1 are 20,000 candles)
+  const sessMem = useRef(new Map<number, Session>()), sessAt = (m: number) => { const k = Math.floor(m / 30), x = sessMem.current; let s = x.get(k); if (!s) { s = sessionOf(new Date(m * 60000).toISOString()); x.set(k, s); } return s; };
   useEffect(() => {
     const A = api.current; if (!A || !B.length) return;
     const ts = A.chart.timeScale(), keep = ts.getVisibleLogicalRange(), atEnd = ts.scrollPosition() > -2;
+    if (!hOk) ts.applyOptions({ fixLeftEdge: false });
     A.cs.setData(B.map((b) => ({ time: T(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
     A.vs.setData(L.vol ? B.map((b) => ({ time: T(b.m), value: b.v, color: b.c >= b.o ? "rgba(76,203,139,0.35)" : "rgba(255,107,107,0.35)" })) : []);
     A.ds.setData(L.duka && duka.size ? B.map((b) => { let s = 0; for (let m = b.m; m < b.m + tf; m++) s += duka.get(m) ?? 0; return { time: T(b.m), value: s }; }) : []);
     room();   // the volume stands on the strip (and the RSI / ATR boxes) when they are on
-    A.es.setData(L.ema ? B.map((b) => ({ time: T(b.m), value: E5.get(b.last) ?? b.c })) : []);
+    A.es.setData(L.ema ? B.map((b) => ({ time: T(b.m), value: E5.get(b.last) ?? b.e ?? b.c })) : []);
     A.as.setData(L.asia ? B.map((b) => { const hm = ((b.m + PKT) % 1440 + 1440) % 1440; return { time: T(b.m), value: hm >= 300 && hm < 540 ? 1 : 0 }; }) : []);
     A.zs.setData(ZZ.map(([i, v]) => ({ time: T(B[i].m), value: v })));
     A.vp.P = VP; A.vp.on = L.vp; A.vp.t0 = T(B.find((b) => b.m >= day0)?.m ?? day0);
@@ -323,19 +338,19 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
     A.ss.on = L.sess; A.ss.segs = [];
     if (L.sess && tf <= 60) { const hmP = (m: number) => { const q = (((m + PKT) % 1440) + 1440) % 1440; return `${String(Math.floor(q / 60)).padStart(2, "0")}:${String(q % 60).padStart(2, "0")}`; };
       let i0 = 0;
-      for (let i = 1; i <= B.length; i++) { const s0 = sessionOf(new Date(B[i0].m * 60000).toISOString());
-        if (i < B.length && sessionOf(new Date(B[i].m * 60000).toISOString()) === s0) continue;
+      for (let i = 1; i <= B.length; i++) { const s0 = sessAt(B[i0].m);
+        if (i < B.length && sessAt(B[i].m) === s0 && B[i].m - B[i - 1].m < 1440) continue;
         const end = i < B.length ? hmP(B[i - 1].m + tf) : "now";   // the end of its last candle
         A.ss.segs.push({ t0: T(B[i0].m), t1: i < B.length ? T(B[i].m) : null, tl: T(B[i - 1].m), s: s0, lab: `${SESSION_LABELS[s0]} ${hmP(B[i0].m)}–${end} PKT` }); i0 = i; } }
     A.st.on = L.strip; A.st.segs = !L.strip ? [] : tf > 60 ? B.flatMap((b, i) => { const dot = dotAt.get(Math.floor(b.last / 60)); return dot ? [{ t0: T(b.m), t1: i + 1 < B.length ? T(B[i + 1].m) : null, tl: T(b.m), dot }] : []; })
       : dots.flatMap((d) => { const i0 = firstAt(B, d.e / 60000), i1 = firstAt(B, d.e / 60000 + 60);
       return d.dot && i1 > i0 ? [{ t0: T(B[i0].m), t1: i1 < B.length ? T(B[i1].m) : null, tl: T(B[i1 - 1].m), dot: d.dot }] : []; });
-    // a new timeframe with few candles (H4, H1 on 3 days) is fitted to the width, the others go to the newest candle
-    const newTf = lastTf.current !== tf; lastTf.current = tf;
-    if (newTf && B.length < 160) { follow.current = true; ts.fitContent(); }
-    else if (newTf && ts.options().barSpacing > 30) { follow.current = true; ts.applyOptions({ barSpacing: 7 }); ts.scrollToRealTime(); }   // back from such a wide fit
-    else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange(keep); else if (follow.current) ts.scrollToRealTime();
-  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0]);
+    // a new timeframe starts at the newest candle; else the same candles stay on the screen, also when older ones were put before them
+    const was = shown.current, k = was && was.tf === tf && was.B.length ? was.B[was.B.length - 1].m : null, sh = was && k != null ? firstAt(B, k) - (was.B.length - 1) : 0; shown.current = { tf, B };
+    if (k == null) { follow.current = true; ts.scrollToRealTime(); }
+    else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange({ from: keep.from + sh, to: keep.to + sh }); else if (follow.current) ts.scrollToRealTime();
+    if (hOk) ts.applyOptions({ fixLeftEdge: true });   // not past the first candle into empty space (without the older ones the few there are would be stretched)
+  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0, hOk]);
 
   // the price lines: open trades, the day's open, the profiles, the lines placed by hand
   useEffect(() => {
@@ -439,7 +454,14 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
       else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* the box fills the window instead */ }
   };
   const backNow = () => { follow.current = true; api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
-  useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { follow.current = ts.scrollPosition() > -2; }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
+  // older candles when the left end comes on the screen
+  const moreId = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), moreBusy = useRef(false), moreRef = useRef<() => Promise<void>>(async () => {}), [olderOn, setOlderOn] = useState(false);
+  moreRef.current = async () => {
+    const r = api.current?.chart.timeScale().getVisibleLogicalRange(); if (!r || r.from > 40 || moreBusy.current || !hOk || !H?.more || !H.b.length || shown.current?.tf !== tf) return;
+    moreBusy.current = true; setOlderOn(true);
+    try { const o = await readHist(tf, H.b[0].m); setHists((x) => (x[tf] ? { ...x, [tf]: o.b.length ? older(o, x[tf]) : { ...x[tf], more: false } } : x)); } catch { /* the next move asks again */ } finally { moreBusy.current = false; setOlderOn(false); }
+  };
+  useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { follow.current = ts.scrollPosition() > -2; clearTimeout(moreId.current); moreId.current = setTimeout(() => { void moreRef.current(); }, 120); }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
   const pick = (k: string) => { setSel((s) => (s === k ? null : k)); const r = rows.find((x) => x.key === k), A = api.current; if (!r || !A) return;
     follow.current = false; const from = T(bucket(Math.floor(r.t0 / 60000), tf) - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
 
@@ -509,11 +531,11 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
         {log.length ? <ul>{[...log].reverse().slice(0, 200).map((x, i) => <li key={i}><b>{new Date(x.t + PKT * 60000).toISOString().slice(5, 10)} {hmP(x.t)}</b> {x.text}</li>)}</ul> : <p className="gd-sub">No alert yet.</p>}
       </div>}
     </div>}
-    <p className="gd-caption">{hover ? <>{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)}{(() => { const x = indAt(hover.t / 60000); return x?.atr != null && x.rsi != null ? <> · ATR ${x.atr.toFixed(2)} · RSI {x.rsi.toFixed(2)}</> : null; })()}{hover.p != null && <> · cursor {hover.p.toFixed(2)}</>}{hover.p != null && pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}{(() => { const d = L.strip ? dots.find((x) => hover.t >= x.e && hover.t < x.e + 3600000) : null; return d?.dot ? <> · H1 {d.dot}</> : null; })()}</>
+    <p className="gd-caption">{hover ? <>{dayP(hover.t) !== dayP(sec || Date.now()) ? `${dayP(hover.t)} ` : ""}{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)}{(() => { const x = indAt(hover.t / 60000); return x?.atr != null && x.rsi != null ? <> · ATR ${x.atr.toFixed(2)} · RSI {x.rsi.toFixed(2)}</> : null; })()}{hover.p != null && <> · cursor {hover.p.toFixed(2)}</>}{hover.p != null && pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}{(() => { const d = L.strip ? dots.find((x) => hover.t >= x.e && hover.t < x.e + 3600000) : null; return d?.dot ? <> · H1 {d.dot}</> : null; })()}</>
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
       : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub" title="the seconds come from PrimeXBT's MT5 terminal; shifted by the distance at the last minute closes so they end on the page's OANDA 1-minute candles">(PrimeXBT, aligned: {tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to OANDA` : ", measuring its distance to OANDA: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
-    <div className="gd-live-cw"><div ref={el} className="gd-live-chart" style={{ "--gd-ind": `${(L.rsi ? RSI_H : 0) + (L.atr ? ATR_H : 0)}px` } as CSSProperties} />{cdTag}</div>
+    <div className="gd-live-cw"><div ref={el} className="gd-live-chart" style={{ "--gd-ind": `${(L.rsi ? RSI_H : 0) + (L.atr ? ATR_H : 0)}px` } as CSSProperties} />{cdTag}{olderOn && <span className="gd-live-old">reading older candles…</span>}</div>
 
     {(!fs || fsMore) && <>
     {(fs || !top) && <div className="gd-live-panel">

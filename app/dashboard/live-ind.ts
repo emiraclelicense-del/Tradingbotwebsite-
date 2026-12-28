@@ -3,7 +3,7 @@
 // as the replay (app/replay/replay-app.js: profile, zzDraw), so the two charts agree.
 import { nyMinuteOfDay } from "../trading-day";
 export type C1 = { m: number; o: number; h: number; l: number; c: number; v?: number };   // m = UTC minute
-export type Bar = { m: number; o: number; h: number; l: number; c: number; v: number; last: number };   // last = its last 1-minute candle's minute
+export type Bar = { m: number; o: number; h: number; l: number; c: number; v: number; last: number; e?: number };   // last = its last 1-minute candle's minute; e = the M5 EMA 50 there (older candles from the server)
 
 // the candle a minute falls in: up to H1 on the clock (every timeframe divides the hour); H4 counted from the trading day's
 // start (17:00 New York), as TradingView counts it from the session
@@ -24,12 +24,15 @@ export function bars(c1: C1[], tf: number): Bar[] {
   return out;
 }
 // the M5 EMA 50 at every 1-minute candle (the M5 candle still forming counted as it stands), as the replay draws it
-export function ema5At(c1: C1[]): Map<number, number> {
-  const k = 2 / 51, out = new Map<number, number>();
-  let prev: number | null = null, cur: number | null = null, last: number | null = null;
-  for (const c of c1) { const q = Math.floor(c.m / 5); if (last !== null && q !== last) prev = cur; last = q; cur = prev == null ? c.c : prev + k * (c.c - prev); out.set(c.m, cur); }
-  return out;
+// (seed = where it stands before the first of them, so its first hours are right as well)
+export type EmaSeed = { prev: number | null; cur: number | null; last: number | null };
+export function ema5Run(c1: C1[], seed?: EmaSeed): { at: Map<number, number>; end: EmaSeed } {
+  const k = 2 / 51, at = new Map<number, number>();
+  let { prev, cur, last } = seed ?? { prev: null, cur: null, last: null };
+  for (const c of c1) { const q = Math.floor(c.m / 5); if (last !== null && q !== last) prev = cur; last = q; cur = prev == null ? c.c : prev + k * (c.c - prev); at.set(c.m, cur); }
+  return { at, end: { prev, cur, last } };
 }
+export const ema5At = (c1: C1[], seed?: EmaSeed) => ema5Run(c1, seed).at;
 // vu = the part of each row from up candles (close >= open), as TradingView's Up/Down profile colours it
 export type Profile = { lo: number; step: number; v: Float64Array; vu: Float64Array; mx: number; p: number; up: number; dn: number; poc: number; vah: number; val: number };
 // volume by price from the 1-minute candles in [a, z] (minutes): each candle's volume spread over its range, value area 70 %
@@ -63,7 +66,7 @@ export function zigzag(B: Bar[], dev: number): [number, number][] {
 // 29 Dec (user): the ATR 14 and the RSI 14 of the chart's timeframe, live, as TradingView works them out (ta.atr(14) and
 // ta.rsi(close, 14)): the plain average of the first 14 values, then Wilder's smoothing (13/14 of the old + 1/14 of the new).
 // One step per candle, so the candle still forming is one step from the state after the last closed one.
-export const IND_N = 14, IND_WARM = 300;   // IND_WARM = the candles before the chart's first one that start them (what is older weighs nothing)
+export const IND_N = 14, IND_WARM = 300;   // IND_WARM = the candles before the first one shown that start them (what is older weighs nothing)
 export type HLC = { m: number; h: number; l: number; c: number };
 export type Ind = { n: number; pc: number; tr: number; up: number; dn: number };
 export const IND0: Ind = { n: 0, pc: NaN, tr: 0, up: 0, dn: 0 };
@@ -74,14 +77,18 @@ export function indStep(s: Ind, b: HLC): Ind {
 }
 export const atrOf = (s: Ind) => (s.n >= IND_N ? s.tr : null);
 export const rsiOf = (s: Ind) => (s.n <= IND_N ? null : s.dn === 0 ? 100 : s.up === 0 ? 0 : 100 - 100 / (1 + s.up / s.dn));
-/** ATR and RSI at every candle of B; hist = the older candles (it may reach into B: then the candle both have is put together);
- *  before = the state before B's last candle, to work that one out again with the live price */
-export function indOf(hist: HLC[], B: Bar[]): { atr: (number | null)[]; rsi: (number | null)[]; before: Ind } {
-  let s = IND0, before = IND0, same: HLC | null = null;
-  for (const h of hist) { if (!B.length || h.m < B[0].m) s = indStep(s, h); else { if (h.m === B[0].m) same = h; break; } }
-  const atr: (number | null)[] = [], rsi: (number | null)[] = [];
-  B.forEach((b, i) => { before = s; s = indStep(s, i === 0 && same ? { m: b.m, h: Math.max(b.h, same.h), l: Math.min(b.l, same.l), c: b.c } : b); atr.push(atrOf(s)); rsi.push(rsiOf(s)); });
+/** ATR and RSI at every candle of B, from the state s before its first one; before = the state before B's last candle, to work that one
+ *  out again with the live price */
+export function indOf(s: Ind, B: Bar[]): { atr: (number | null)[]; rsi: (number | null)[]; before: Ind } {
+  let before = s; const atr: (number | null)[] = [], rsi: (number | null)[] = [];
+  for (const b of B) { before = s; s = indStep(s, b); atr.push(atrOf(s)); rsi.push(rsiOf(s)); }
   return { atr, rsi, before };
+}
+/** the older candles and the page's own after them (the one both have a part of is put together) */
+export function joinBars(old: Bar[], own: Bar[]): Bar[] {
+  const z = old[old.length - 1], a = own[0];
+  if (!z || !a || z.m !== a.m) return [...old, ...own];
+  return [...old.slice(0, -1), { m: z.m, o: z.o, h: Math.max(z.h, a.h), l: Math.min(z.l, a.l), c: a.c, v: z.v + a.v, last: a.last }, ...own.slice(1)];
 }
 /** the last candle of B and the ones after it, with the price of every second (s = its own 1-minute candles) added after B's last minute */
 export function liveTail(B: Bar[], s: C1[], tf: number): Bar[] {

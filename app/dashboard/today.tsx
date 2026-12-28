@@ -12,7 +12,7 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 const SHOW_UNDER = false;
-export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx, dayMinute }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void; dayMinute?: React.ReactNode }) {
+export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx, dayChart }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void; dayChart?: React.ReactNode }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product], p = prods[f.product];
@@ -22,8 +22,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
   const pxT = !loading && D?.bk.pxT ? Date.parse(D.bk.pxT) : 0;
   const pxNow = !loading && D ? D.bk.px : null;
   useEffect(() => { onPx?.(pxT, pxNow); }, [pxT, pxNow, onPx]);
-  if (loading) return <><p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>{dayMinute}</>;
-  if (!D || !p || !R) return <><p className="gd-empty">No data.</p>{dayMinute}</>;
+  if (loading) return <><p className="gd-empty">Reading today&apos;s trades and the latest gold prices…</p>{dayChart}</>;
+  if (!D || !p || !R) return <><p className="gd-empty">No data.</p>{dayChart}</>;
   const bk = D.bk;
   const T = todayTiles(D), { open, stops, tgt, rowStops } = T;
   const hm = (t: number) => `${utc ? hmU(t) : hmP(t)} ${utc ? "UTC" : "PKT"}`;
@@ -44,7 +44,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom; drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
       <LiveChart candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null}
-        under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayChart pts={pts} k="whole" utc={utc} /></div>} />
+        under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 
     {/* 23 Dec (user): the older chart, the stops-to-targets bar and the open trades table are hidden for now (the live chart above
@@ -62,15 +62,8 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
     <OpenTable bk={bk} adj={D.adj} utc={utc} tier={p.tier} />
     </>}
 
-    {/* 4. the whole day */}
-    <Card title="Whole day, minute by minute" sub={<>closed today + open now · {pts.length ? <>{hm(pts[pts.length - 1].t)} <b className={tone(Math.round(R.now))}>{sg0(R.now)}</b></> : "no trade yet"}</>} cls="gd-big">
-      <DayChart pts={pts} k="whole" utc={utc} />
-      {R.high && <small className="gd-sub">Green above zero, red below. Given back from the high: {sg0(R.now - R.high.whole)}.</small>}
-    </Card>
-
-    {/* 28 Dec (user): the minute-by-minute charts and the closed-trade bars together, one under the other */}
-    <Card title="Open profit by the minute" sub="only the part still running · a trade leaves at its Golden Map exit" cls="gd-big"><DayChart pts={pts} k="open" utc={utc} /></Card>
-    {dayMinute}
+    {/* 4. 28 Dec (team note, Part 2): the one day chart, in place of the whole-day line, the open profit and the closed-only card */}
+    {dayChart}
     <Card title="Today's closed trades" sub="In the order they closed; green = profit, red = loss"><ClosedBars closed={D.closed} utc={utc} /></Card>
 
     {/* 5. today's results, by play, skipped today */}
@@ -160,31 +153,29 @@ function marksOf(D: Day, p: Prod, d0: number, f: Filters): Mark[] {
   return out;
 }
 
-// today minute by minute: k = "open" (the part still running) or "whole" (closed today + open). 21 Dec: one line, green
+// today minute by minute, closed today + open, under the full-screen live chart. 21 Dec: one line, green
 // above zero and red below (the same path clipped under the zero line), y labels on the left, dashed zero, the high and the low marked
-function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc: boolean }) {
+function DayLine({ pts, utc }: { pts: DayPt[]; utc: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hv, setHv] = useState<number | null>(null);
   const cid = useId().replace(/:/g, "");
-  if (pts.length < 2) return <div ref={ref}><p className="gd-empty">{key === "open" ? "No open trade today yet." : "No trade today yet."}</p></div>;
+  if (pts.length < 2) return <div ref={ref}><p className="gd-empty">No trade today yet.</p></div>;
   const hm = (t: number) => (utc ? hmU(t) : hmP(t)), zone = utc ? " UTC" : " PKT", ph = W <= 640;
   const H = ph ? 230 : 300, L = ph ? 36 : 52, R = 14, T = 24, B = ph ? 34 : 40, fs = ph ? 10 : 11;
-  const vs = pts.map((x) => x[key]), mn = Math.min(...vs), mx = Math.max(...vs), lo = Math.min(0, mn), hi = Math.max(0, mx), sp = hi - lo || 1;
+  const vs = pts.map((x) => x.whole), mn = Math.min(...vs), mx = Math.max(...vs), lo = Math.min(0, mn), hi = Math.max(0, mx), sp = hi - lo || 1;
   const X = (n: number) => L + (n / (pts.length - 1)) * (W - L - R), Y = (v: number) => T + (1 - (v - lo) / sp) * (H - T - B);
   const k = hv ?? pts.length - 1, pt = pts[k], nT = ph ? 4 : 7, iLo = vs.indexOf(mn), iHi = vs.indexOf(mx), y0 = Y(0);
   // 21 Dec (item 6): two colours only, green above zero and red below; a stretch flat at zero is grey #8A9692 (it is in
   // neither coloured path, so the two never overlap there)
-  const at0 = (v: number) => Math.abs(v) < 0.5, P = (n: number) => `${X(n).toFixed(1)},${Y(pts[n][key]).toFixed(1)}`;
+  const at0 = (v: number) => Math.abs(v) < 0.5, P = (n: number) => `${X(n).toFixed(1)},${Y(pts[n].whole).toFixed(1)}`;
   let d = "", dz = "", pen = -1;
-  for (let n = 1; n < pts.length; n++) { const flat = at0(pts[n - 1][key]) && at0(pts[n][key]);
+  for (let n = 1; n < pts.length; n++) { const flat = at0(pts[n - 1].whole) && at0(pts[n].whole);
     if (flat) dz += `M${P(n - 1)} L${P(n)} `; else { d += pen === n - 1 ? `L${P(n)} ` : `M${P(n - 1)} L${P(n)} `; pen = n; } }
   const ticks = niceTicks(lo, hi);
   const anchor = (i: number) => (i > pts.length * 0.75 ? "end" : i < pts.length * 0.25 ? "start" : "middle");
   return <div ref={ref}>
-    <p className="gd-caption" style={{ visibility: hv == null ? "hidden" : "visible" }}>{when(pt.t, utc)}{zone} · <b className={tone(Math.round(pt[key]))}>{money(pt[key])}</b>{key === "whole"
-      ? <> · closed by then <b className={tone(Math.round(pt.whole - pt.open))}>{money(pt.whole - pt.open)}</b> · open <b className={tone(Math.round(pt.open))}>{money(pt.open)}</b></>
-      : <> · buy {pt.buyN} <b className={tone(Math.round(pt.buy))}>{money(pt.buy)}</b> · sell {pt.sellN} <b className={tone(Math.round(pt.sell))}>{money(pt.sell)}</b></>}</p>
-    <svg width={W} height={H} className="gd-dayc" role="img" aria-label={`${key === "open" ? "Open profit" : "The whole day"} minute by minute: high ${sg0(mx)} at ${hm(pts[iHi].t)}, low ${sg0(mn)} at ${hm(pts[iLo].t)}`}
+    <p className="gd-caption" style={{ visibility: hv == null ? "hidden" : "visible" }}>{when(pt.t, utc)}{zone} · <b className={tone(Math.round(pt.whole))}>{money(pt.whole)}</b> · closed by then <b className={tone(Math.round(pt.whole - pt.open))}>{money(pt.whole - pt.open)}</b> · open <b className={tone(Math.round(pt.open))}>{money(pt.open)}</b></p>
+    <svg width={W} height={H} className="gd-dayc" role="img" aria-label={`The whole day minute by minute: high ${sg0(mx)} at ${hm(pts[iHi].t)}, low ${sg0(mn)} at ${hm(pts[iLo].t)}`}
       onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setHv(Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - b.left - L) / (W - L - R)) * (pts.length - 1))))); }} onPointerLeave={() => setHv(null)}>
       <defs><clipPath id={cid}><rect x={0} y={y0} width={W} height={H} /></clipPath><clipPath id={`${cid}a`}><rect x={0} y={0} width={W} height={y0} /></clipPath></defs>
       {ticks.map((v) => <text key={v} x={L - 6} y={Y(v) + 4} textAnchor="end" fontSize={fs} className="gd-axis">{v === 0 ? "0" : kfmt(v)}</text>)}
@@ -198,7 +189,7 @@ function DayChart({ pts, k: key, utc }: { pts: DayPt[]; k: "open" | "whole"; utc
         <text x={X(iHi)} y={Math.max(12, Y(mx) - 9)} fontSize={fs + 1} fontWeight={700} className="gd-lbl" textAnchor={anchor(iHi)}>high {sg0(mx)} · {hm(pts[iHi].t)}</text></>}
       {mn < 0 && <><circle cx={X(iLo)} cy={Y(mn)} r={4} className="gd-f-neg" />
         <text x={X(iLo)} y={Math.min(H - B + 12, Y(mn) + 17)} fontSize={fs + 1} fontWeight={700} className="gd-lbl" textAnchor={anchor(iLo)}>low {sg0(mn)} · {hm(pts[iLo].t)}</text></>}
-      {hv != null && <><line x1={X(k)} x2={X(k)} y1={T} y2={H - B} className="gd-cross" /><circle cx={X(k)} cy={Y(pt[key])} r={4} className="gd-dotm" /></>}
+      {hv != null && <><line x1={X(k)} x2={X(k)} y1={T} y2={H - B} className="gd-cross" /><circle cx={X(k)} cy={Y(pt.whole)} r={4} className="gd-dotm" /></>}
     </svg>
   </div>;
 }

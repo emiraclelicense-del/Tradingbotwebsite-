@@ -2,10 +2,10 @@
 // section with the SAME numbers the page shows (the page and this tool use the same code: app/dashboard/data.ts).
 import { BO_LEVELS, BO_MARKS, boMarks, boStats } from "../../golden-breakout/breakout";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar } from "../../golden-demos/engine";
+import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar, type GoldenData } from "../../golden-demos/engine";
 import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines";
 import { goldenForTools } from "../../golden-snapshot";
-import { tradingDayOf, tradingDayStart } from "../../trading-day";
+import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
@@ -16,6 +16,7 @@ import { exitsData, type Agg } from "../../dashboard/data-exits";
 import { loadZoneRows, zonesData } from "../../dashboard/data-zones";
 import { signalsData, testsProd } from "../../dashboard/data-signals";
 import { dayData } from "../../dashboard/data-day";
+import { FIRST_DAY, chartDays, dayChart } from "../../dashboard/day-chart";
 import { combosData, MIN_DAYS, MIN_TRADES, type Combo } from "../../dashboard/data-combos";
 import { causeText, loadRowChanges, riskData, type Causes } from "../../dashboard/data-risk";
 import { COMPARE_NOTE, compareJson } from "../../demo-accounts/follow";
@@ -42,7 +43,7 @@ export const DASH_TOOL = {
     + "signals = section I for a period: the standard stat block of Top, Core and Wide (tier lots), all signals, each of the three tests (lot 0.5) and Golden Harvest (its own lots), Golden Map exit; then for all signals, the tests and Golden Harvest: by part of the day, by play and by dot. "
     + "risk = section J for a period: the risk tiles (deepest fall minute by minute with open trades, below the best closed balance, closed drawdown, worst day, most lots open at once with the time, open risk now at the stops, losing days and weeks), the live demo account of the product (Grid = account 5, Signals = 6, Harvest = 7) against the script by day and week with the gap split into slippage, missed trades, lot and demo-only trades, its open risk as % of the balance and the distance to the account stop, the change-watch flags (daily trend turned: EMA 20 / EMA 50 of the daily closes with the distance every day), data health (last row received, zones logged, taken trades without an exit), the drawdowns of the closed balance with the time to the next high, the longest losing runs in trades and days, and the 10 worst days and weeks with what lost (play, chart, dot, hour PKT). "
     + "combinations = section K for a period: groups of 2 and of 3 of play, chart, dot and part of the day (PKT) with at least 100 trades on at least 10 days; the luck test by day at ONE lot (each day the group's trades against the average of the other trades of the same day; score = the average day difference / its standard error), the bar sqrt(2 ln N) for N groups, each group past or below it; the two lists (strongest leads, earns less than the rest; a group of 3 inside a listed group of 2 folded under it unless it passes against that parent) and the plain rankings (top 20 by total, per trade, profit factor, the 20 steadiest, the bottom 20, the 10 that improved most / fell most: last 2 weeks against the 6 weeks before, per trade). Leads to test, never rules. "
-    + "day = section L for one trading day (parameter day, YYYY-MM-DD): the day's result, trades, lots, cost, the day's drawdown with the open trades and the most lots open, the rows taken / skipped by a rule (each rule counted) / not traded by play, the four plays (standard stat block), every exit compared by play, the dot at each H1 close and the day's trades. "
+    + "day = one trading day (parameter day, YYYY-MM-DD, default the last one; with lots = ladder etc. the line starts that day unless days / from / to are given): day_by_minute = the page's card 'The day, minute by minute' for any trading day since 26 Oct 2026, every trade with the open ones: per minute whole, closed, open, lots buy, lots sell, trades, risk at the stops, with high, low and the biggest drop; then (closed trades only) the day's result, trades, lots, cost, the day's drawdown with the open trades and the most lots open, the rows taken / skipped by a rule (each rule counted) / not traded by play, the four plays (standard stat block), every exit compared by play, the dot at each H1 close and the day's trades. "
     + "results = section B for a period (trades by the trading day of their entry, as the Golden Grid page): the standard stat block, the tiles (a day, deepest fall with open trades minute by minute, closed drawdown, below the best balance, worst day), the plain-words leads, every day (balance and the day's lowest equity), every week with its lowest day and TOTAL, the four plays, each play by exit / side / daily trend, trades by result, buy and sell by week, trades a day. "
     + "versions = Golden Grid only, the version row (20 Dec pack): Golden Origin (the page as it runs), Golden Shield, Golden Power and Golden Balance side by side for a period - live (default: the page works Shield / Power / Balance out itself from Golden Origin's trades: R1 daily Supertrend 7/3 trend side, R2 trend switch, R3 S1, R4 Fed day, R5 weekly cap, R7 stand-aside, exits E1-E4) or source=backtest (the team's back-test files 2021-2026, engine zones; year=2021..2026 or all): total at the lot used and at 1 lot, trades, won, win rate, losing days, worst day, weakest week, fall at the day closes, every week (live) / every year, every day (live). "
     + "switches = Golden Grid only, the Switches tab for a version (shield default, power, balance): today's switch states, what each switch did (days closed, trades skipped, net saved = minus what the skipped trades would have made) live and over the six back-test years, and the switch log of the period. "
@@ -66,7 +67,7 @@ export const DASH_TOOL = {
       lot: { type: "string", description: "used (default: the lot each trade had on its product) or one (every trade at 1 lot)" },
       cost: { type: "string", description: "on (default: after $17 a lot) or off" },
       rows: { type: "number", description: "results: how many trades to list, newest first (default 0, max 3000)" },
-      day: { type: "string", description: "day: the trading day YYYY-MM-DD (default: the last trading day with rows)" },
+      day: { type: "string", description: "day: the trading day YYYY-MM-DD (default: the last trading day, today while it runs)" },
       version: { type: "string", description: "switches: golden_shield (default), golden_power or golden_balance" },
       source: { type: "string", description: "versions / switches: live (default, the team zones since 26 Oct 2026) or backtest (the team's files, engine zones 2021-2026)" },
       year: { type: "string", description: "versions / switches with source=backtest: 2021-2026 or all (default)" },
@@ -120,6 +121,9 @@ const statJson = (s: Stat) => ({ trades: s.n, days_traded: s.days, wins: s.wins,
 const tradeJson = (t: CT) => ({ key: t.r.tk ?? t.r.key, play: SHORT[t.play], chart: tfName(t.tf), side: t.dir === 1 ? "buy" : "sell", ...(t.tier ? { tier: t.tier } : {}),
   entry_utc: utc(t.t0), exit_utc: utc(t.x), trading_day: t.day, lot: m2(t.lot), result_usd: m2(t.v), dot: t.r.h1s?.dot || null });
 
+// section day: the day asked for, else the last trading day with a price (today while it runs)
+const dayOf = (a: Record<string, unknown>, data: GoldenData) => ymd(a.day) || (() => { const d = chartDays(data.four); return d[d.length - 1]; })() || tradingDayOf(Date.now());
+
 // db = the server client (the zones log is not readable with the publishable key)
 export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db = pub) {
   const section = pick(a.section, SECTIONS, "today");
@@ -129,7 +133,9 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   if (data.error) throw new Error(data.error);
   const grid = gridOf(data, false), p0 = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
   // 24 Dec (compounding option): lots = fixed / ladder / weekly - the product at that line of its account card for the section's period
-  const lm = lotsArg(a.lots), lper = (() => { const dF = ymd(a.from), dT = ymd(a.to); return periodRange(section === "today" ? "today" : dF || dT ? "custom" : pick(a.days, DAYS, "all"), dF, dT); })();
+  const lm = lotsArg(a.lots), lper = (() => { const dF = ymd(a.from), dT = ymd(a.to);
+    if (section === "day" && !dF && !dT && a.days == null) { const d = dayOf(a, data); return { ...periodRange("custom", d, d), from: tradingDayStart(d), to: tradingDayEnd(d) }; }
+    return periodRange(section === "today" ? "today" : dF || dT ? "custom" : pick(a.days, DAYS, "all"), dF, dT); })();
   const planAll = (P: Partial<Record<Product, ReturnType<typeof productOf>>>) => (lm ? { ...P, ...planProds(P, data, lm, lper.from, lper.to, {}, false) } : P);
   const p = lm ? planAll({ [f.product]: p0 })[f.product]! : p0;
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",
@@ -258,10 +264,16 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
 
   // the Day view (section L)
   if (section === "day") {
-    const all = [...new Set(p.rows.filter((r) => r.rl).map((r) => tradingDayOf(Date.parse(r.rl!.t0 ?? r.t))))].sort();
-    const d = ymd(a.day) || all[all.length - 1] || tradingDayOf(Date.now()), X = dayData(p, f, d, data), st = X.R.st, eq = X.R.eq;
+    const d = dayOf(a, data), X = dayData(p, f, d, data), st = X.R.st, eq = X.R.eq;
+    // 28 Dec (day chart): every minute of the day with EVERY trade, the open ones too - the page's card "The day, minute by minute"
+    const C = d >= FIRST_DAY ? dayChart(p, f, d, data, d === tradingDayOf(Date.now()) ? await liveToday(pub) : []) : null, z = C?.pts[C.pts.length - 1], pt = (x: { v: number; t: number }) => ({ usd: m2(x.v), utc: utc(x.t)!.slice(11) });
     const dd = (x: { usd: number; t: string; from: string } | undefined) => (x && x.usd < 0 ? { usd: m2(x.usd), low_utc: utc(Date.parse(x.t)), from_utc: utc(Date.parse(x.from)) } : null);
-    return { ...base, section: "day (L)", day: d, trading_day_utc: `${utc(X.from)} to ${utc(X.to)}`, basis: `trades by the trading day of their entry, closed only; ${filters.exit} exit, ${filters.lot}, ${filters.cost}`,
+    return { ...base, section: "day (L)", day: d, trading_day_utc: `${utc(X.from)} to ${utc(X.to)}`, basis: `result, trades, plays and the lists: trades by the trading day of their entry, closed only; day_by_minute: every trade, the open ones included; ${filters.exit} exit, ${filters.lot}, ${filters.cost}`,
+      day_by_minute: !C || !z ? null : { note: "the card 'The day, minute by minute': at every 1-minute close whole = closed + open. closed = the trades closed in full by then (by exit time) and the parts closed at their first target, each after its own share of the cost; open = the parts still running, after the cost of their own lots; lots and trades = still running; risk_at_stops = the parts still running if each one hits the stop it has at that minute, after cost (a stop that acts on an M5 close can end beyond it)",
+        still_running: C.running, now_or_end: { utc: utc(z.t)!.slice(11), whole: m2(z.whole), closed: m2(z.closed), open: m2(z.open), lots_buy: z.buy, lots_sell: z.sell, trades: z.n, risk_at_stops: m2(z.risk), day_if_all_stops_hit: m2(z.closed + z.risk) }, won: C.won, lost: C.lost,
+        high: pt(C.hi), low: pt(C.lo), biggest_drop: C.drop.v < 0 ? { usd: m2(C.drop.v), from_utc: utc(C.drop.from)!.slice(11), to_utc: utc(C.drop.to)!.slice(11) } : null, given_back_from_high: m2(Math.min(0, z.whole - C.hi.v)),
+        most_lots: { lots: C.most.lots, utc: utc(C.most.t)!.slice(11) }, highest_risk: pt(C.risk), trades_without_stop: C.noStop,
+        columns: ["utc", "whole", "closed", "open", "lots_buy", "lots_sell", "trades", "risk_at_stops"], rows: C.pts.map((x) => [utc(x.t)!.slice(11), x.whole, x.closed, x.open, x.buy, x.sell, x.n, x.risk]) },
       result: m2(st.total), trades: st.n, won: st.wins, lost: st.losses, lots: m2(st.lots), cost: m2(-st.fees), before_cost: m2(st.total + st.fees),
       days_drawdown: dd(eq?.peak), most_lots_open_at_once: eq ? { lots: m2(eq.mostLots), utc: eq.mostLotsT ? utc(Date.parse(eq.mostLotsT)) : null } : null,
       rows: { all: X.rows, taken_with_the_rules: X.taken, skipped_by_a_rule: X.skipped, not_traded_by_the_script: X.notTraded, by_play: Object.fromEntries(X.playRows.map((r) => [SHORT[r.k], { taken: r.taken, skipped: r.skipped, not_traded: r.notTraded }])),

@@ -65,6 +65,13 @@ export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, m
   if (P.breakout?.acct) out.breakout = withPlan(P.breakout, lotPlan(P.breakout.acct.filter(inP), ACC_SPEC.breakout, mode, data.four, id()));
   return out;
 }
+// one product at an account line's lots for ONE trading day (28 Dec, the day chart): the line of its account card with the trades
+// entered that day, as the page's period Today has it. Golden Grid without a second engine run: a trade's result does not depend on
+// its lot, so the line only sets the lots and leaves out the trades it does not place (the same figures as planProds)
+export function planDay(product: Product, p: Prod, data: GoldenData, mode: AcctMode, from: number, to: number): Prod {
+  const P = product === "grid" ? gridPlanTrades(p.g.shown, p.g.lotOf, p.g.lotLc) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
+  return withPlan(p, lotPlan(P.filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), ACC_SPEC[product], mode, data.four, `${mode}|${from}|${to}|${++planN}`));
+}
 export type G = ReturnType<typeof gridOf>;
 
 // a product: its rows (every row with the rules' reading, deduplicated by trade) and the lot of each row

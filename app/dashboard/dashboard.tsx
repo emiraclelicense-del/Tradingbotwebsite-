@@ -8,10 +8,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, oneName, planProds, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, oneName, planDay, planProds, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
-import DayMinuteCard from "./day-minute-card";
+import DayChartCard from "./day-chart-card";
+import { chartDays } from "./day-chart";
 import Timeframes from "./timeframes";
 import Results from "./results";
 import Switches from "./switches";
@@ -20,7 +21,7 @@ import ProductSwitches from "./product-switches";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
 const ReplayView = dynamic(() => import("../replay/replay-view"), { ssr: false, loading: () => <p className="gd-empty">Loading the replay…</p> });
 import { watchTvSync } from "../golden-demos/tvwatch";
-import { tradingDayOf, tradingDayStart } from "../trading-day";
+import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 import { hmP, hmU, tfName } from "./ui";
 import { BacktestView, VersionRow, YearRow, useVersionsData, useVersionsFile } from "./versions-view";
 import { vName, type DataSrc, type VersionK } from "./versions";
@@ -194,6 +195,11 @@ export default function GoldenDashboard() {
   }, [loading, gridP, f, data, vd]);
   const vdx = useMemo(() => (vd && vlive ? { ...vd, live: vlive.days, swLive: vlive.sw, swNow: vlive.now, liveOpen: vlive.open, liveFile: vd.live } : vd), [vd, vlive]);
   const live: LiveBar[] = useMemo(() => candles.filter((c) => c.m * 60000 >= d0).map((c) => ({ m: c.m, h: c.h, l: c.l, c: c.c })), [candles, d0]);
+  // 28 Dec (day chart): the product on any trading day at the lots line chosen, the line starting that day as it does for Today
+  const cDays = useMemo(() => (loading ? [] : chartDays(data.four)), [data, loading]);
+  const dayProd = useMemo(() => { const seen = new Map<string, Prod | undefined>(), today = tradingDayOf(d0 + 3600000), q = prods0[f.product];
+    return (day: string) => { if (day === today) return prods[f.product]; if (lotsM === "page" || !q) return q;
+      if (!seen.has(day)) seen.set(day, planDay(f.product, q, data, lotsM, tradingDayStart(day), tradingDayEnd(day))); return seen.get(day); }; }, [prods, prods0, f.product, lotsM, data, d0]);
   const dots = useMemo(() => (loading ? [] : grid.h1Dots(d0 - CANDLE_DAYS * 86400000, Date.now() + 3600000)), [grid, d0, loading]);
 
   const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
@@ -263,9 +269,10 @@ export default function GoldenDashboard() {
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
             : s.k === "results" && isToday ? <><Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
               /* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */
-              dayMinute={prods[f.product] && <DayMinuteCard f={f} p={prods[f.product]!} four={data.four} utc={utc} high={high} period={{ from: per.from, to: per.to }} />} />
+              dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
               <AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
-            : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null} high={high} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />{f.product === "breakout" && <Breakouts rows={prods.breakout?.bo} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />}<AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
+            : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null}
+                dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays.filter((d) => tradingDayStart(d) >= per.from && tradingDayStart(d) < per.to)} prodOf={() => prods[f.product]} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots of the period`} showLosers />} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />{f.product === "breakout" && <Breakouts rows={prods.breakout?.bo} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />}<AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
             : s.k === "switches" && isGrid ? (<><GridSwitches g={prods.grid?.g ?? grid} product="grid" data={data} loading={loading} fromMs={per.from} toMs={per.to} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} /><SwitchLog />{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)
             : s.k === "switches" ? <><GridSwitches g={grid0} product={f.product} data={data} loading={loading} fromMs={per.from} toMs={per.to} onSw={flipSw} onReset={() => setGsw({})} from="" to="" label={per.dayLabel} /><ProductSwitches product={f.product} data={data} loading={loading} /><SwitchLog /></>
             : s.k === "replay" ? <ReplayView />

@@ -18,7 +18,7 @@ export const isSiteRow = (r: { key?: unknown; from_history?: unknown; result?: u
 const H4 = 240, ADX_EDGE = 0.06, SPLIT2_LOW = 8, SPLIT2_X = 2, SPLIT_BE = 1;
 // Golden_Break.pine blockAt: the stop order is off in the closed hours (16:45-18:15 New York, Friday 16:45 to Sunday 19:00) and around the
 // US jobs report (first Friday of the month, 07:30-09:00 New York)
-const offAt = (m: number) => {
+export const offAt = (m: number) => {
   const n = nyMin(m), d = new Date(m * 60000 - 5 * 3600000), w = d.getUTCDay();
   return w === 6 || (w === 0 && n < 1140) || (w === 5 && (n >= 1005 || (d.getUTCDate() <= 7 && n >= 450 && n < 540))) || (n >= 1005 && n < 1095);
 };
@@ -86,7 +86,7 @@ function breakRun(px: Px, m5: M5Bars, f: number, to: number, b: number, entry: n
 
 // Golden_Bounce.pine planTrade: M1-M6 $5 and $8; higher charts four steps of the stop distance (M20 / M30: without the $3 added to the
 // stop), each at most $8 (M15 and up $9): a longer way is cut into more steps, the first four of them are the targets
-const tpSteps = (tf: number, d: number) => {
+export const tpSteps = (tf: number, d: number) => {
   if (tf <= 6) return [5, 8];
   const R = tf === 20 || tf === 30 ? d - 3 : d, max = tf < 15 ? 8 : 9, n = Math.min(12, Math.max(4, Math.ceil((4 * R) / max - 1e-9))), step = R > max ? Math.min(4 * R, n * max) / n : R;
   return [1, 2, 3, 4].map((k) => k * step);

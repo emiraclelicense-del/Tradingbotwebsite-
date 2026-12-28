@@ -77,19 +77,20 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
 
 // 28 Dec (waiting orders, on PAPER; scripts/demo-feed.ts "wait"): the levels near the price as the page would take them now, each with
 // its lot, stop and target ("wait"), or why the line refuses it. A level the rules skip is not in the list
-export type WaitLine = { key: string; st: string; play: number; tf: string; side: string; type: string; level: string; stop: string; lot: string; target: string; part: string };
-export function waitList(data: GoldenData, w: Waits, product: Product, from: string, mode: AcctMode): { px: number; near: number; list: WaitLine[]; have: Set<string> } {
+export type WaitLine = { key: string; st: string; play: number; tf: string; side: string; type: string; level: string; stop: string; lot: string; target: string; part: string; q: string; keep: string };
+export function waitList(data: GoldenData, w: Waits, product: Product, from: string, mode: AcctMode): { px: number; near: number; list: WaitLine[]; due: { key: string; until: number }[]; have: Set<string> } {
   const rows = recentRows(data, from), now = Date.now(), have = new Set<string>([...rows.script, ...rows.skipped, ...rows.brk, ...rows.rr.rb, ...rows.rr.rc].map((x) => x.key));
   const o = waitRows(w, data.four, (k) => have.has(k), { dTrend: (data.quiet?.[tradingDayOf(now)] as { t?: number } | undefined)?.t }), list: WaitLine[] = [];
-  if (!o.list.length) return { px: o.px, near: 0, list, have };
+  if (!o.list.length) return { px: o.px, near: 0, list, due: o.due, have };
   // the nearest level counts first in the 7% side limit, and all of them after the trades already there
   addKm(o.km); addSeen(Object.fromEntries([...o.list].sort((a, b) => Math.abs(a.level - o.px) - Math.abs(b.level - o.px)).map((x, i) => [x.key, now + i])));
   const text = demoFeedText({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode);
   const line = new Map(text.split("\n").filter((l) => /^[OS]\|/.test(l)).map((l) => [l.split("|")[1], l.split("|")]));
+  const quarter = new Map(text.split("\n").filter((l) => l.startsWith("Q|")).map((l) => [l.split("|")[1], l.split("|")]));
   for (const x of o.list) {
     const l = line.get(x.key.replace(/\|/g, " ")); if (!l) continue;
-    const on = l[0] === "O";
-    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? l[7] : "" });
+    const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined;
+    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? l[7] : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
   }
-  return { px: o.px, near: o.list.length, list, have };
+  return { px: o.px, near: o.list.length, list, due: o.due, have };
 }

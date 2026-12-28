@@ -20,11 +20,18 @@ import { readFile, stat } from "node:fs/promises";
 //   R|key|b/s|quarter lot|first target ms|entry|exit ms|exit price|result usd   (a quarter that has closed)
 //   S|key|b/s|entry ms|reason   (not placed by the line: 7% side limit, no stop, Account stop)
 //   E|end
+// 28 Dec (waiting orders, GoldenFollow v1.15; only with &wait=1 and only for a product named in <folder>/wait_on.txt, no file = off): the
+// orders that can wait at the broker now, before the E line (golden-demos/waiting.ts), from a list at most WAIT_OLD seconds old:
+//   WH|seconds since the list was worked out|last price
+//   W|key|b/s|lot|level|l/s limit or stop order|stop|target|part at target|quarter lot|quarter kept 1/0|play|chart
+//   D|key|until ms   (the page's candles have reached the level, its row is expected until then)
+//   N|key            (the row is there: the O, C and S lines say what the page did with it, none of them = the rules skip it)
 // The age line: A|seconds since it was worked out (the EA opens nothing new on an old answer).
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DIR = process.env.DEMO_FEED_DIR || "C:\\sites\\data\\demofeed";
+const WAIT_OLD = 120;
 const PRODS = ["grid", "signals", "harvest", "breakout"];
 
 function tokenOk(given: string | null, expected: string) {
@@ -33,6 +40,16 @@ function tokenOk(given: string | null, expected: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 const plain = (t: string, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+/** the waiting-order lines of a product, "" = off, too old or not whole */
+async function waitLines(product: string, from: string): Promise<string> {
+  try {
+    const on = (await readFile(`${DIR}/wait_on.txt`, "utf8")).split(/[\s,]+/); if (!on.includes(product)) return "";
+    const L = (await readFile(`${DIR}/wait_${product}.txt`, "utf8")).trimEnd().split("\n"), h = L[0].split("|"), age = Math.round((Date.now() - Number(h[1])) / 1000);
+    if (h[0] !== "WH" || h[3] !== from || L.at(-1) !== "WE|end" || !(age <= WAIT_OLD)) return "";
+    return `WH|${age}|${h[2]}\n${L.slice(1, -1).map((l) => `${l}\n`).join("")}`;
+  } catch { return ""; }
+}
 
 export async function GET(request: Request) {
   const token = process.env.EA_LOG_TOKEN;
@@ -44,7 +61,8 @@ export async function GET(request: Request) {
   const file = `${DIR}/${product}_${from}.txt`;
   try {
     const [body, st] = await Promise.all([readFile(file, "utf8"), stat(file)]);
-    return plain(`A|${Math.round((Date.now() - st.mtimeMs) / 1000)}\n${body}`);
+    const w = q.get("wait") === "1" ? await waitLines(product, from) : "", age = `A|${Math.round((Date.now() - st.mtimeMs) / 1000)}\n`;
+    return plain(age + (w && body.endsWith("E|end\n") ? `${body.slice(0, -6)}${w}E|end\n` : body));
   } catch {
     return plain(`ERR|not worked out yet for ${product} from ${from}\n`, 503);
   }

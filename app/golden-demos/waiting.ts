@@ -8,6 +8,7 @@ import { minutePx, type FourData } from "./four";
 import { kReader, type M1 } from "./kread";
 import { pulseRule, type BrRow, type RrRow, type ScriptZone } from "./engine";
 import { LIVE_FILL } from "../live-fill";
+import { offAt, tpSteps } from "./site-rows";
 import { BREAK_TFS, closedAt, hours, lonHour, nyMin, type H1, type Px } from "./h1";
 
 /** a zone of zone_log: [chart, id (ms), side 1 / -1, top, bottom, SL, marked, first touch, left the list, mitigated] (minutes, 0 = not yet) */
@@ -16,7 +17,9 @@ export type WZone = [tf: string, zid: number, dir: number, top: number, bottom: 
 export type WGate = { t: number; buy: string; sell: string };
 export type Waits = { at: number; zones: WZone[]; gates: Record<string, WGate>; armed: Record<string, { pot: string; rel: string }> };
 export type Wait = { key: string; play: number; tf: string; dir: number; type: "limit" | "stop"; level: number; stop: number };
-export type WaitRows = { px: number; list: Wait[]; script: ScriptZone[]; skipped: ScriptZone[]; brk: BrRow[]; rb: RrRow[]; rc: RrRow[]; km: Record<string, (number | string)[]> };
+/** a level the page's candles have reached while its row is not there yet: the row is expected until minute `until` */
+export type Due = { key: string; until: number };
+export type WaitRows = { px: number; due: Due[]; list: Wait[]; script: ScriptZone[]; skipped: ScriptZone[]; brk: BrRow[]; rb: RrRow[]; rc: RrRow[]; km: Record<string, (number | string)[]> };
 
 const RR_TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"]);
 const RR_WIN = 6900, H4 = 240, OLD_H = 72, REB_MIN_D = 4;
@@ -35,7 +38,7 @@ export const h1Of = hours, h1At = closedAt;
 
 /** the waiting levels within `range` $ of the last price, each as a row entered at minute `nowM`; dTrend = the daily trend of Golden Flow V1 (quiet[day].t) */
 export function waitRows(w: Waits, four: FourData | null | undefined, has: (key: string) => boolean, opt: { nowM?: number; range?: number; dTrend?: number } = {}): WaitRows {
-  const out: WaitRows = { px: NaN, list: [], script: [], skipped: [], brk: [], rb: [], rc: [], km: {} };
+  const out: WaitRows = { px: NaN, due: [], list: [], script: [], skipped: [], brk: [], rb: [], rc: [], km: {} };
   const px = minutePx(four); if (!px) return out;
   let last = px.c.length - 1; while (last >= 0 && Number.isNaN(px.c[last])) last--;
   const end = px.pb + last, now = Math.min(opt.nowM ?? Math.floor(Date.now() / 60000), end + 1), p0 = px.c[Math.min(last, now - 1 - px.pb)], R = opt.range ?? 12;
@@ -51,6 +54,9 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
     const v = reader(now * 60, dr, play); kv.set(k, v); return v;
   };
   const add = (key: string, x: Omit<Wait, "key">) => { out.list.push({ key, ...x }); const v = reading(x.play, x.dir); if (v) out.km[key.replace("XAUUSD|", "")] = v; };
+  // a Break comes within 3 minutes (the site writes it), every other play up to 2 minutes after its chart's candle
+  const barEnd = (m: number, tf: string) => { const f = Math.max(1, Number(tf) || 1); return (Math.floor(m / f) + 1) * f + 2; };
+  const due = (key: string, m: number, until: number) => { if (m < now && until >= now && !has(key)) out.due.push({ key, until }); };
   const t0 = isoM(now), pulse = pulseAt(px, H, now);
   for (const [tf, zid, dir, top, bottom, sl, marked, touched, gone, mit] of w.zones) {
     if (!(marked > 0) || marked > now || !Number.isFinite(sl)) continue;
@@ -61,7 +67,7 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
       // Golden Bounce: a limit at E1 while the zone is in the live list
       const key = `BGXI|${id}`; if ((gone > 0 && gone <= now) || (mit > 0 && mit <= now) || !near(e1) || has(key)) continue;
       const arm = w.armed[key], a = Number(gi[14]), tr = own ? Number((own[dir === 1 ? "buy" : "sell"].split("|")[2] ?? "").split(",")[11]) === dir : false;
-      const base = { key, tf, side: side(dir), touch: t0, entry: f3(e1), sl: f3(sl), tp: "", vres: "OPEN", strike: null, split: null, run: null, candle: utcM(now), exitT: "", guard: null, guardT: "", t1x: "", d100: false, closed: t0,
+      const base = { key, tf, side: side(dir), touch: t0, entry: f3(e1), sl: f3(sl), tp: tpSteps(Number(tf), d).map((x) => f3(e1 + dir * x)).join(" / "), vres: "OPEN", strike: null, split: null, run: null, candle: utcM(now), exitT: "", guard: null, guardT: "", t1x: "", d100: false, closed: t0,
         limits: [f3(e1)], filled: null, runs: "", maxMove: null, maxAgainst: null, trend: "", market: "", tpHit: null, exitPx: null, vinfo: `${now * 60}|OPEN|||`, oldVer: false };
       const gl = (pot: string, d2: string, rel: string) => `${new Array(29).fill("").join(",")},NONE,,${pot},~-1~0~0~${d2}~~0~${rel}`;
       if (arm) out.script.push({ ...base, result: "be", adx: null, pot: arm.pot, gate: gl(arm.pot, arm.pot === "SKIP" && !arm.rel ? "2.00" : "", arm.rel), reason: LIVE_FILL });
@@ -74,9 +80,14 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
       add(key, { play: 0, tf, dir, type: "limit", level: e1, stop: sl });
       continue;
     }
+    due(`BGXI|${id}`, tM, barEnd(tM, tf));
+    // a zone that left the script's list before its first touch has no trade of any play (0 of 3,487 rows since 14 Dec)
+    if (gone > 0 && gone <= tM) continue;
     // Golden Break: a stop 8 pips beyond the zone SL for 4 hours from the first touch, not in a Bounce pot and not in London at the touch
     const kb = `GBRK|${id}`, lb = sl - dir * 0.8;
-    if (BREAK_TFS.has(tf) && now - tM <= H4 && near(lb) && !has(kb) && reach(tM, lb, dir === 1) == null) {
+    const kM = BREAK_TFS.has(tf) && now - tM <= H4 && near(lb) && !has(kb) ? reach(tM, lb, dir === 1) : -1;
+    if (kM != null && kM > tM) due(kb, kM, kM + 3);
+    if (kM == null && !offAt(now)) {
       const i = closedAt(H, tM), a = H.adx[i], up = H.up[i], tr = up === dir ? 1 : -1, lh = lonHour(tM);
       const pot = a != null && ((tr === 1 && a >= 25 && a <= 40) || (tr === -1 && ((a >= 20 && a < 25) || a > 40)));
       if (a != null && up != null && !pot && !(lh >= 8 && nyMin(tM) < 480)) {
@@ -90,7 +101,8 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
     if (!RR_TFS.has(tf) || !g || g[0] === "BLOCK") continue;
     for (const play of [2, 3]) {
       const lvl = sl + dir * (play === 2 ? 1.25 : 0.75) * d, key = `${play === 2 ? "GRB" : "GRC"}|${id}`; if (!near(lvl) || has(key)) continue;
-      const b = reach(tM, sl - dir * (play === 2 ? 0 : 0.5) * d, dir === 1, true); if (b == null || b - tM > RR_WIN || now - b > RR_WIN || reach(b + 1, lvl, dir === -1) != null) continue;
+      const b = reach(tM, sl - dir * (play === 2 ? 0 : 0.5) * d, dir === 1, true); if (b == null || b - tM > RR_WIN || now - b > RR_WIN) continue;
+      const r = reach(b + 1, lvl, dir === -1); if (r != null) { due(key, r, barEnd(r, tf)); continue; }
       const td = play === 2 ? -dir : dir; let why = "";
       if (play === 2) why = d < REB_MIN_D ? "DEPTH FLOOR" : g[0] !== "TRADE" ? `GATE SKIP: ${g[1]}` : nyNow >= 960 && nyNow < 1140 ? "PAUSE: LATE HOURS" : "";
       else why = g[0] !== "SKIP" ? "GATE TRADE" : Number(gi[14]) < 20 && Number(gi[5]) === -td && opt.dTrend !== td ? "SKIP: GOLDEN FLOW" : pulse && pulseRule(pulse.eff, pulse.drr) ? `SKIP: GOLDEN PULSE eff ${pulse.eff.toFixed(3)} range ${pulse.drr.toFixed(2)}`

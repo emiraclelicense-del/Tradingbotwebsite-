@@ -11,6 +11,8 @@
 // about five. A product with full_<product>.txt reads the whole copy as before; "check" compares the light copy with a whole one.
 // 28 Dec (waiting orders, on PAPER): "wait" as the last argument writes what could wait at the broker now (app/golden-demos/waiting.ts)
 // to <out>/wait_<product>.json and its changes to <out>/waitlog_<product>_<trading day>.txt; the accounts' text is not touched.
+// 28 Dec (waiting orders for the accounts, GoldenFollow v1.15): the same list as lines in <out>/wait_<product>.txt (format in
+// app/api/demo-feed/route.ts, which gives them only to a product named in <out>/wait_on.txt).
 // 28 Dec note, part 2 (hold a quarter): the Day guard's usual top comes with the data (qt, worked out on every row by the site), in every
 // mode. For a test on paper: other positions of the switch in the environment variable QSW (JSON as in quarter-switch.ts), with another
 // out folder; the accounts' text is not touched.
@@ -68,13 +70,21 @@ if (mode === "check") {
 }
 if (mode === "wait") {
   const { data } = await read(isLight ? u0.toString() : url), from = [...froms].sort().at(-1)!, now = Date.now(), day = tradingDayOf(now);
-  const { px, near, list, have } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
+  const { px, near, list, due, have } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
   type W = (typeof list)[number];
-  const file = `${out}/wait_${p}.json`; let old: W[] = []; try { old = (JSON.parse(readFileSync(file, "utf8")) as { list: W[] }).list; } catch { /* the first run */ }
+  const file = `${out}/wait_${p}.json`; let old: W[] = [], seen: Record<string, number> = {}; try { const j = JSON.parse(readFileSync(file, "utf8")) as { list: W[]; seen?: Record<string, number> }; old = j.list; seen = j.seen ?? {}; } catch { /* the first run */ }
+  // the levels an order waited at in the last 90 minutes: once its row is there an account need not wait for it any longer
+  for (const x of list) if (x.st === "wait") seen[x.key] = now;
+  for (const [k, t] of Object.entries(seen)) if (now - t > 90 * 60000) delete seen[k];
   const O = new Map(old.map((x) => [x.key, x])), N = new Set(list.map((x) => x.key)), show = (x: W) => [x.key.replace(/\|/g, " "), x.st, x.side, x.type, x.level, x.stop, x.lot, x.target, x.part].join("|"), ev: string[] = [], T = new Date(now).toISOString();
   for (const x of list) { const y = O.get(x.key); if (!y) ev.push(`${T}|+|${show(x)}|${px}`); else if (show(y) !== show(x)) ev.push(`${T}|~|${show(x)}|${px}`); }
   for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
-  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list })); renameSync(`${file}.tmp`, file);
+  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list, seen })); renameSync(`${file}.tmp`, file);
+  const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}`];
+  for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
+  for (const x of due) if (seen[x.key]) txt.push(["D", sp(x.key), String(x.until * 60000)].join("|"));
+  for (const k of Object.keys(seen)) if (have.has(k)) txt.push(`N|${sp(k)}`);
+  const tf = `${out}/wait_${p}.txt`; writeFileSync(`${tf}.tmp`, `${txt.join("\n")}\nWE|end\n`); renameSync(`${tf}.tmp`, tf);
   if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
   console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);
   process.exit(0);

@@ -1153,6 +1153,19 @@ type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; par
 // answers kept for a minute (see tools/call), shared by every request of this server process
 const ANSWERS: Map<string, { at: number; snap: string; text: string }> = ((globalThis as { __mcpAnswers?: Map<string, { at: number; snap: string; text: string }> }).__mcpAnswers ??= new Map());
 
+// 28 Dec: the tools that work on the whole Golden copy run one after the other. Each needs 0.3 - 1 GB while it works; eleven at once
+// filled the site's memory at 10:36 UTC and the site (and the demo feed with it) was away for two minutes. The server works on one
+// question at a time anyway, so nobody waits longer. A question that hangs holds the line for one minute at most.
+const HEAVY = new Set(["golden_demos", "golden_dashboard", "golden_harvest", "golden_signals", "product_switches", "replay", "history_page", "trade_results"]);
+const LINE = ((globalThis as { __mcpLine?: { p: Promise<unknown> } }).__mcpLine ??= { p: Promise.resolve() });
+function inLine<T>(name: string, run: () => Promise<T>): Promise<T> {
+  if (!HEAVY.has(name)) return run();
+  const mine = LINE.p.then(run);
+  let t: ReturnType<typeof setTimeout> | undefined;
+  LINE.p = Promise.race([mine.then(() => undefined, () => undefined), new Promise((r) => { void LINE.p.then(() => { t = setTimeout(r, 60_000); }); })]).then(() => clearTimeout(t));
+  return mine;
+}
+
 async function handle(db: Db, pub: Db, m: Msg) {
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
   const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id ?? null, error: { code, message } });
@@ -1180,7 +1193,7 @@ async function handle(db: Db, pub: Db, m: Msg) {
         return ok({ content: [{ type: "text", text: hit.text }] });
       }
       try {
-        const out = await toolTimer.run(timing, () => callTool(db, pub, name, args));
+        const out = await inLine(name, () => toolTimer.run(timing, () => callTool(db, pub, name, args)));
         const t1 = performance.now();
         // 17 Dec (B4): every answer says when it was worked out (UTC)
         const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });

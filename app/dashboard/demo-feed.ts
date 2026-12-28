@@ -42,8 +42,12 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
   const out: string[] = [`H|1|${now}|${clean(data.readAt ?? "")}|${bk.pxT ? Date.parse(bk.pxT) : ""}|${f2(bk.px, 3)}|${product}|${mode}|${from}|${L?.n ?? 0}|${f2(L?.profit)}|${L?.fNow ?? ""}`];
   const form = product === "grid" ? qzOf(data, "demo", now)?.form(tradingDayOf(now)) ?? null : null, keep = p.g.quarter?.now?.keep ? "1" : "0";
   const key = (r: Row) => clean(r.tk ?? r.key), Q: string[] = [];
+  // 28 Dec: a signal is one trade of its minute (the higher chart first), so it is only known when that minute is over: M6 was the
+  // signal at 11:03:18 and M12 at 11:03:26, and Golden Signals had already sold M6 (Golden Harvest at the signal's lot). A signal or a
+  // test trade is given to the accounts once its entry minute has ended (and its rows had 3 seconds to arrive)
+  const inMinute = (t: number) => now < (Math.floor(t / 60000) + 1) * 60000 + 3000, pickOf = (r: Row) => product === "signals" || (product === "harvest" && !["Grid", "Breakout"].includes(p0.tier.get(r.tk ?? r.key) ?? "Grid"));
   for (const x of bk.rows) {
-    const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a)) continue;
+    const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a) || (inMinute(t0) && pickOf(r))) continue;
     // a quarter held: its stop is the entry, it leaves at `until` at the latest
     if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
     const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;

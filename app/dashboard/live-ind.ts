@@ -59,3 +59,39 @@ export function zigzag(B: Bar[], dev: number): [number, number][] {
   const out: [number, number][] = []; let last = -1; for (const [i, v] of P) if (i > last) { out.push([i, v]); last = i; }
   return out;
 }
+
+// 29 Dec (user): the ATR 14 and the RSI 14 of the chart's timeframe, live, as TradingView works them out (ta.atr(14) and
+// ta.rsi(close, 14)): the plain average of the first 14 values, then Wilder's smoothing (13/14 of the old + 1/14 of the new).
+// One step per candle, so the candle still forming is one step from the state after the last closed one.
+export const IND_N = 14, IND_WARM = 300;   // IND_WARM = the candles before the chart's first one that start them (what is older weighs nothing)
+export type HLC = { m: number; h: number; l: number; c: number };
+export type Ind = { n: number; pc: number; tr: number; up: number; dn: number };
+export const IND0: Ind = { n: 0, pc: NaN, tr: 0, up: 0, dn: 0 };
+export function indStep(s: Ind, b: HLC): Ind {
+  if (!s.n) return { n: 1, pc: b.c, tr: b.h - b.l, up: 0, dn: 0 };
+  const t = Math.max(b.h - b.l, Math.abs(b.h - s.pc), Math.abs(b.l - s.pc)), d = b.c - s.pc, n = s.n + 1, kt = Math.min(n, IND_N), kd = Math.min(n - 1, IND_N);
+  return { n, pc: b.c, tr: s.tr + (t - s.tr) / kt, up: s.up + (Math.max(d, 0) - s.up) / kd, dn: s.dn + (Math.max(-d, 0) - s.dn) / kd };
+}
+export const atrOf = (s: Ind) => (s.n >= IND_N ? s.tr : null);
+export const rsiOf = (s: Ind) => (s.n <= IND_N ? null : s.dn === 0 ? 100 : s.up === 0 ? 0 : 100 - 100 / (1 + s.up / s.dn));
+/** ATR and RSI at every candle of B; hist = the older candles (it may reach into B: then the candle both have is put together);
+ *  before = the state before B's last candle, to work that one out again with the live price */
+export function indOf(hist: HLC[], B: Bar[]): { atr: (number | null)[]; rsi: (number | null)[]; before: Ind } {
+  let s = IND0, before = IND0, same: HLC | null = null;
+  for (const h of hist) { if (!B.length || h.m < B[0].m) s = indStep(s, h); else { if (h.m === B[0].m) same = h; break; } }
+  const atr: (number | null)[] = [], rsi: (number | null)[] = [];
+  B.forEach((b, i) => { before = s; s = indStep(s, i === 0 && same ? { m: b.m, h: Math.max(b.h, same.h), l: Math.min(b.l, same.l), c: b.c } : b); atr.push(atrOf(s)); rsi.push(rsiOf(s)); });
+  return { atr, rsi, before };
+}
+/** the last candle of B and the ones after it, with the price of every second (s = its own 1-minute candles) added after B's last minute */
+export function liveTail(B: Bar[], s: C1[], tf: number): Bar[] {
+  if (!B.length) return [];
+  const z = B[B.length - 1], out: Bar[] = [{ ...z }];
+  for (const c of s) {
+    if (c.m <= z.last) continue;
+    const b = bucket(c.m, tf), x = out[out.length - 1];
+    if (x.m === b) { if (c.h > x.h) x.h = c.h; if (c.l < x.l) x.l = c.l; x.c = c.c; x.last = c.m; }
+    else if (b > x.m) out.push({ m: b, o: c.o, h: c.h, l: c.l, c: c.c, v: 0, last: c.m });
+  }
+  return out;
+}

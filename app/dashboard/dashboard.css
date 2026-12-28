@@ -540,11 +540,11 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-tfs,.gd-live-tools{display:flex;flex-wrap:wrap;gap:6px}
 .gd-live button{background:var(--gd-card2);color:var(--gd-text);border:1px solid var(--gd-border);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
 .gd-live button.on{background:var(--gd-accent);color:#111;border-color:var(--gd-accent);font-weight:700}
-.gd-live-cd{font-size:13px;color:var(--gd-muted);font-variant-numeric:tabular-nums}
+.gd-live-cd,.gd-live-ind{font-size:13px;color:var(--gd-muted);font-variant-numeric:tabular-nums}.gd-live-ind{white-space:nowrap}.gd-live-ind b{color:var(--gd-text)}
 .gd-live-layers{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--gd-muted)}
 .gd-live-layers label,.gd-live-aset label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
 .gd-live-layers input[type=number]{background:var(--gd-card2);color:var(--gd-text);border:1px solid var(--gd-border);border-radius:6px;padding:2px 6px}
-.gd-live-chart{height:min(62vh,560px);min-height:320px;width:100%;position:relative}
+.gd-live-chart{height:calc(min(62vh,560px) + var(--gd-ind,0px));min-height:320px;width:100%;position:relative}
 .gd-live-fs .gd-live-chart{height:calc(100vh - 330px);min-height:260px}
 /* full screen with the panel and trades folded away: the chart takes the rest of the screen */
 /* phone / small window full screen: the buttons and switches each on one line that scrolls sideways, so the chart keeps the height */
@@ -555,7 +555,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-left.up{background:var(--gd-up)}.gd-live-left.dn{background:var(--gd-dn)}
 .gd-live-fs-min .gd-live-cw{flex:1 1 auto;min-height:200px}
 .gd-live-fs>*{flex-shrink:0}.gd-live-fs-min{overflow:hidden}.gd-live-fs-min .gd-live-chart{flex:1 1 auto;height:auto;min-height:200px}
-@media (max-width:640px){.gd-live-chart{height:380px}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}.gd-live-fs-min .gd-live-chart{height:auto}}
+@media (max-width:640px){.gd-live-chart{height:calc(380px + var(--gd-ind,0px))}.gd-live-fs .gd-live-chart{height:calc(100vh - 150px)}.gd-live-fs-min .gd-live-chart{height:auto}}
 .gd-live-alerts{border:1px solid var(--gd-border);border-radius:12px;padding:10px 12px;background:var(--gd-card2);display:flex;flex-direction:column;gap:8px}
 .gd-live-aset{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
 .gd-live-aset .gd-dim{opacity:.6}

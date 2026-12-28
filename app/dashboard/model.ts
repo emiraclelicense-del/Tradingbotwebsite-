@@ -99,12 +99,16 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
   // 24 Dec: the Golden Breakouts at $300 (Harvest switch hbo)
   const boT = HV_SW.hbo ? src.bo().filter((b) => b.taken) : [];
   for (const b of boT) { by.set(b.key, boRowOf(b)); tier.set(b.key, "Breakout"); }
+  // 28 Dec: the row of a trade = the row the plan picked (its lot, result and exit), also for a signal's or test's trade that the
+  // plan takes as a Golden Grid trade or on the Reclaim line: the other row of the same key has another exit
+  const picks = hvPicks(hg, src, HV_SW);
+  for (const [k, p] of picks) by.set(k, p.r);
   const rows: Row[] = [];
   for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
   // the trades still open (not in the record yet): their plan lot (the Harvest page's lot plan, hvPicks) with the same 3 % cut; a
   // trade cut to 0 is not placed
   const open = new Map<string, [Row, number]>(), acctOpen: PTrade[] = [];
-  for (const [k, p] of hvPicks(hg, src, HV_SW)) if (p.r.rl && p.r.rl.pl == null) open.set(k, [p.r, p.lot]);
+  for (const [k, p] of picks) if (p.r.rl && p.r.rl.pl == null) open.set(k, [p.r, p.lot]);
   for (const [k, [r, l0]] of open) {
     const pt = ptOf({ ...r, rl: { ...r.rl!, pl: 0 } } as Row, l0, 0), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : l0;
     if (!(l > 0)) continue;

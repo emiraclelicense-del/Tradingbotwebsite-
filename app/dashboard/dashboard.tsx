@@ -175,8 +175,8 @@ export default function GoldenDashboard() {
   const boP = useMemo(() => (loading ? undefined : productOf("breakout", data, grid0, false)), [data, grid0, loading]);
   const prods0 = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra, ...(boP ? { breakout: boP } : {}) }), [data, grid, loading, extra, boP]);
   // 24 Dec (team, compounding option): Lots = Page / Fixed / Ladder / Weekly for every figure of the dashboard (the account cards
-  // keep the page lots: prods0)
-  const [lotsM, setLotsM] = useState<LotsMode>("page");
+  // keep the page lots: prods0). 28 Dec (user): Ladder from the start, the line the four demo accounts trade
+  const [lotsM, setLotsM] = useState<LotsMode>("ladder");
   const prods = useMemo(() => (lotsM === "page" || loading ? prods0 : { ...prods0, ...planProds(prods0, data, lotsM, per.from, per.to, gsw, loading) }), [prods0, lotsM, loading, data, per, gsw]);
   setPctAcct(prods[f.product]?.plan?.acct ?? 0);
   // the three signal tests (section I), worked out only when that section is open

@@ -92,7 +92,9 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
 
 // one of the 5 boxes: profit green, loss red, zero in the text colour as $0
 function Box({ label, v, notes, cls = "", tip }: { label: string; v: number; notes: React.ReactNode[]; cls?: string; tip?: string }) {
-  return <div className={`gd-sbox ${cls}`} title={tip}><span className="gd-sl">{label}</span><span className={`gd-sv ${tone(Math.round(v))}`}>{money(v)}</span>{notes.map((n, i) => <span key={i} className="gd-sn">{n}</span>)}</div>;
+  // 28 Dec: the % of the account smaller beside the dollars (one size for both ran out of the box), under them when the box is narrow
+  const t = money(v), k = t.indexOf(" ("), usd = k < 0 ? t : t.slice(0, k), pct = k < 0 ? "" : t.slice(k + 1);
+  return <div className={`gd-sbox ${cls}`} title={tip}><span className="gd-sl">{label}</span><span className={`gd-sv ${tone(Math.round(v))}`}><span>{usd}</span>{pct ? <span className="gd-sv-p">{pct}</span> : null}</span>{notes.map((n, i) => <span key={i} className="gd-sn">{n}</span>)}</div>;
 }
 // $0 for zero (no sign), otherwise signed
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));

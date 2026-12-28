@@ -1816,6 +1816,26 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       }
       return Number.isFinite(last) ? out(last, dEnd, "runner: 16:45 New York close", bank, part) : null;
     };
+    // 29 Dec (exits on time): a Run on M10 and up after its first target, by the scripts' own rule (the rest leaves at the first M5 close
+    // on the wrong side of the EMA 50). hit = the minute of the first target on the 1-minute candles (-1 = not reached, or the zone stop
+    // first), end = that M5 close. A runner stopped at the entry is left to the script. Checked on the closed trades since 8 Dec: 82 of 83 the same
+    const runHi = (r: Row): { hit: number; end: { v: number; t: string; px: number } | null } => {
+      const e = num(r.entry), dir = dirOf(r), s0 = Math.floor(T0(r) / 60000), tg = r.xp?.t1?.px ?? null, st = parseFloat(r.stop), no = { hit: -1, end: null };
+      if (!PX || !F4?.m5 || e == null || tg == null || !Number.isFinite(s0) || s0 < PX.pb || !Number.isFinite(st)) return no;
+      const dEnd = Math.floor(dayCutMs(tradingDayOf(s0 * 60000)) / 60000), rs = r.play === 0 ? e + dir : e; let hit = -1;
+      for (let m = s0; m < dEnd && m - PX.pb < PX.c.length; m++) {
+        const i = m - PX.pb, c = PX.c[i], at = m === s0; if (Number.isNaN(c)) continue;
+        if (hit < 0) {
+          if (dir === 1 ? (at && r.play ? c : PX.l[i]) <= st : (at && r.play ? c : PX.h[i]) >= st) return no;
+          if (dir === 1 ? (at ? c : PX.h[i]) < tg : (at ? c : PX.l[i]) > tg) continue;
+          hit = m;
+        } else if (dir === 1 ? PX.l[i] <= rs : PX.h[i] >= rs) return { hit, end: null };
+        if ((m + 1) % 5) continue;
+        const sg = F4.m5[m + 1 - F4.base / 60]; if (dir === 1 ? sg !== "-" : sg !== "+") continue;
+        return { hit, end: { v: Math.round(((tg - e) * 0.5 + (c - e) * 0.5) * dir * 10000) / 100, t: new Date((m + 1) * 60000).toISOString(), px: Math.round(c * 1000) / 1000 } };
+      }
+      return { hit, end: null };
+    };
     const m5Row = (r: Row) => /M5 close/.test(r.stop) || r.exitSub.some((t) => /100p on M5 close/.test(t));
     // the second close's scope (22 Dec evening, item 1): a trade with the M5-close stop, by play, chart and tide at the entry
     const scIn = (r: Row, s: ScScope) => {
@@ -1928,7 +1948,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // 28 Dec (open trades): a taken trade is open exactly until its own Golden Map exit, not until the script closes its runner.
     // (a) the script still runs, but the exit is reached on the 1-minute candles (the whole lot at the first target, the step to the
     // entry, the Guard stop, the 3-zone target or its 4 hours): it leaves at that minute (er), as it is booked once the script closes;
-    // a stop the script has too is left to the script, which reports it at the bar close. (b) the script closed, but the exit in
+    // a stop the script has too is left to the script, which reports it at the bar close (29 Dec: only a stop on touch, which waits at the
+    // broker too; an M5 close is known here at once, the script tells it at the end of its own candle, on M20 up to 20 minutes later). (b) the script closed, but the exit in
     // use still runs (mo): no result yet, everywhere. Both show the target and the stop the exit works with now (ls = a moved stop)
     const optOf = (r: Row): SimO => {
       const tf = Number(r.tf), low = tf >= 1 && tf <= 6, tide = r.f4?.tide?.n ?? -1, um = Math.floor(T0(r) / 60000) % 1440, on2 = sc && scIn(r, scT);
@@ -1951,7 +1972,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         simEnd = false; const s = simGG(as(used, r), o);
         if (s && wait) {
           const b = s.why === "first target" ? null : simGG(as("Run", { ...r, xp: { ...r.xp, t1: ownT1.get(e) ?? t1 } }), { ...o, sc: false, far: false, tgt: null, lk: 0 });
-          if (!b || Date.parse(b.t) > Date.parse(s.t)) end = s;
+          if (!b || Date.parse(b.t) > Date.parse(s.t) || (r.play !== 2 && /M5 close|further against|first stop close/.test(s.why))) end = s;
           if (t1) nt = { ...t1, px: s.tp, hit: !!s.t1, t: s.t1, fill: !!s.t1 };   // (also while the script's own report is awaited)
         } else if (!s && simEnd) {
           const L = simLive, em = en - dir * (used === "Guard" ? 15 : 20), px = o.tgt != null ? Math.round((en + dir * o.tgt) * 1000) / 1000 : ownT1.get(e)?.px ?? t1?.px ?? null;
@@ -1961,6 +1982,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       } else if (wait && used === "Strike" && t1?.px != null) {
         const m = firstReach(Math.floor(T0(r) / 60000), dir, t1.px);
         if (m != null) { const t = new Date(m * 60000).toISOString(); end = { v: Math.round((t1.px - en) * dir * 10000) / 100, t, px: t1.px }; nt = { ...t1, hit: true, t, fill: true }; }
+      } else if (wait && used === "Run" && t1?.px != null) {
+        const h = runHi(r); end = h.end; if (h.hit >= 0 && !t1.hit) nt = { ...t1, hit: true, t: new Date(h.hit * 60000).toISOString(), fill: true };
       }
       const xp = nt === t1 ? r.xp : { ...r.xp, t1: nt };
       e.row = end ? { ...r, er: true, mo: false, rl: { ...x, pl: end.v }, map: end.v, mx: { t: end.t, px: end.px, used, fix: true } as Row["mx"], xp }
@@ -2389,11 +2412,12 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const add = (a: BookSum, b: BookRow, v: number) => { a.t += v; if (b.dir === 1) a.buy += v; else a.sell += v; a.play[b.r.play] += v; };
     const lots = z(), lotsAll = z(), banked = z(), risk = z(), riskMin = z(), pl = z(), tgt = z();
     let m5n = 0, noStop = 0, noTgt = 0, hitN = 0;
-    // open now: no result from the script yet, or its exit (endOf) after the newest minute with a price
-    const isOpen = (r: Row) => r.rl!.pl == null || (pm > 0 ? endOf(r) > pm : endOf(r) === Infinity);
+    // open now: no result from the script yet, or its exit (endOf) after the newest minute with a price. 29 Dec: an exit on a candle's
+    // close carries the minute after it (pm + 1) and is known with that candle: out at once (it stood open and closed for one minute)
+    const isOpen = (r: Row) => r.rl!.pl == null || (pm > 0 ? endOf(r) > pm + 1 : endOf(r) === Infinity);
     const op = rows.filter((r) => r.rl && taken(r) && isOpen(r)).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
     // 28 Dec note, part 2: the quarter still held at the newest price (a newer live minute can have taken it to its stop, the entry)
-    const qHeld = (r: Row) => { const q = qOf(r); if (!q || (q.why !== "open" && q.m <= pm)) return false; const e = num(r.entry)!, buy = r.side.toLowerCase() === "buy"; return !lv.some((b) => b.m > q.t1 && (buy ? b.l <= e : b.h >= e)); };
+    const qHeld = (r: Row) => { const q = qOf(r); if (!q || (q.why !== "open" && q.m <= pm + 1)) return false; const e = num(r.entry)!, buy = r.side.toLowerCase() === "buy"; return !lv.some((b) => b.m > q.t1 && (buy ? b.l <= e : b.h >= e)); };
     const outRest = op.map((r): BookRow => {
       const q0 = qOf(r) ? qAt(r.q!, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, lotFn(r)) : null, held = q0 != null && qHeld(r), whole = lotFn(r);
       const lot = held ? whole - q0!.l : whole, e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);

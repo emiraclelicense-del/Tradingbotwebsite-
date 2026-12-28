@@ -54,8 +54,9 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
     const v = reader(now * 60, dr, play); kv.set(k, v); return v;
   };
   const add = (key: string, x: Omit<Wait, "key">) => { out.list.push({ key, ...x }); const v = reading(x.play, x.dir); if (v) out.km[key.replace("XAUUSD|", "")] = v; };
-  // a Break comes within 3 minutes (the site writes it), every other play up to 2 minutes after its chart's candle
-  const barEnd = (m: number, tf: string) => { const f = Math.max(1, Number(tf) || 1); return (Math.floor(m / f) + 1) * f + 2; };
+  // a Break comes within 3 minutes (the site writes it), a Bounce up to 2 minutes after its chart's candle. 29 Dec: a Rebound / Reclaim up
+  // to 4: since 22 Dec its M1 - M3 rows came as late as 3:04 after the candle (8 of 133 taken Reclaims over 2 minutes), then + the feed
+  const barEnd = (m: number, tf: string, wait = 2) => { const f = Math.max(1, Number(tf) || 1); return (Math.floor(m / f) + 1) * f + wait; };
   const due = (key: string, m: number, until: number) => { if (m < now && until >= now && !has(key)) out.due.push({ key, until }); };
   const t0 = isoM(now), pulse = pulseAt(px, H, now);
   for (const [tf, zid, dir, top, bottom, sl, marked, touched, gone, mit] of w.zones) {
@@ -102,7 +103,7 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
     for (const play of [2, 3]) {
       const lvl = sl + dir * (play === 2 ? 1.25 : 0.75) * d, key = `${play === 2 ? "GRB" : "GRC"}|${id}`; if (!near(lvl) || has(key)) continue;
       const b = reach(tM, sl - dir * (play === 2 ? 0 : 0.5) * d, dir === 1, true); if (b == null || b - tM > RR_WIN || now - b > RR_WIN) continue;
-      const r = reach(b + 1, lvl, dir === -1); if (r != null) { due(key, r, barEnd(r, tf)); continue; }
+      const r = reach(b + 1, lvl, dir === -1); if (r != null) { due(key, r, barEnd(r, tf, 4)); continue; }
       const td = play === 2 ? -dir : dir; let why = "";
       if (play === 2) why = d < REB_MIN_D ? "DEPTH FLOOR" : g[0] !== "TRADE" ? `GATE SKIP: ${g[1]}` : nyNow >= 960 && nyNow < 1140 ? "PAUSE: LATE HOURS" : "";
       else why = g[0] !== "SKIP" ? "GATE TRADE" : Number(gi[14]) < 20 && Number(gi[5]) === -td && opt.dTrend !== td ? "SKIP: GOLDEN FLOW" : pulse && pulseRule(pulse.eff, pulse.drr) ? `SKIP: GOLDEN PULSE eff ${pulse.eff.toFixed(3)} range ${pulse.drr.toFixed(2)}`

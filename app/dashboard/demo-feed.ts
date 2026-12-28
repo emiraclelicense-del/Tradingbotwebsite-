@@ -18,6 +18,16 @@ function targetOf(r: Row, t1: number | null): [number, number | null] {
   return [0.5, t1];
 }
 
+// 28 Dec (faster): the same data with only the rows from RECENT_DAYS days before the start day on. A trade of the start day or later
+// needs no older row (the candles stay whole), and the old ones took nine tenths of the time: checked against every row since October
+// (4 products, start days 30 Nov to 28 Dec: the same text), and checked again on the server while it runs (scripts/demo-feed.ts)
+export const RECENT_DAYS = 7;
+export function recentRows(data: GoldenData, from: string, days = RECENT_DAYS): GoldenData {
+  const a = tradingDayStart(from) - days * 86400000, on = (t: string) => !(Date.parse(t) < a);
+  return { ...data, script: data.script.filter((x) => on(x.touch)), skipped: data.skipped.filter((x) => on(x.touch)), brk: data.brk.filter((x) => on(x.t)),
+    rr: { ...data.rr, rb: data.rr.rb.filter((x) => on(x.trig)), rc: data.rr.rc.filter((x) => on(x.trig)) } };
+}
+
 export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode): string {
   const grid = gridOf(data, false), p0 = productOf(product, data, grid, false);
   const a = tradingDayStart(from), b = Date.now() + 2 * 86400000;

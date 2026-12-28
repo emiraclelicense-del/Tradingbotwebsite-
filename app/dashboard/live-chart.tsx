@@ -12,11 +12,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
+import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
 import { bars, bucket, ema5At, profile, zigzag, zzDefault, type Bar, type C1, type Profile } from "./live-ind";
-import { BUY_COL, PLAY_COL, SELL_COL, SHORT, type CT } from "./model";
+import { BUY_COL, PLAY_COL, SELL_COL, SHORT, type CT, type Product } from "./model";
 import type { Mark } from "./gold-chart";
 import { csvDownload, lots, sg0, tfName, tone } from "./ui";
 
@@ -25,6 +26,7 @@ const PKT = 300, TFS: [string, number][] = [["M1", 1], ["M2", 2], ["M3", 3], ["M
 const T = (m: number) => ((m + PKT) * 60) as LC.UTCTimestamp;   // a UTC minute -> the chart's time (PKT on the axis)
 const hmP = (ms: number) => new Date(ms + PKT * 60000).toISOString().slice(11, 16);
 const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
+const cents = (v: number) => { const r = Math.round(v * 100) / 100; return `${r < 0 ? "−" : r > 0 ? "+" : ""}$${Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 type Layer = "sess" | "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip";
 const LAYERS: [Layer, string][] = [["sess", "Sessions"], ["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"]];
@@ -67,8 +69,8 @@ const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo 
 // topAt / top (29 Dec): the place of the boxes at the top of the page and the function that draws them from the figures of every
 // second (openNow, total, hi): one row of boxes for the page, none a second time under the chart (full screen keeps its own panel)
 export type LiveNow = { openNow: number; total: number; hi: number };
-export default function LiveChart({ candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
-  topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
+export default function LiveChart({ product, candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
+  product: Product; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
   candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
@@ -82,17 +84,29 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   // the price every second (user 23 Dec): /api/live-tick (the MT5 tick feed on the VPS), read while the tab is shown and the market
   // is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles). raw = the broker's mid, mins =
   // its mid at the close of the last minutes (to measure its distance to the TradingView closes)
-  const [tick, setTick] = useState<{ px: number; t: number; raw: number; sym: string; mins: [number, number][] } | null>(null), [tickErr, setTickErr] = useState("");
+  const [tick, setTick] = useState<{ px: number; t: number; raw: number; bid: number; ask: number; sym: string; mins: [number, number][] } | null>(null), [tickErr, setTickErr] = useState("");
   useEffect(() => {
     let busy = false;
     const read = async () => {
       if (busy || document.visibilityState !== "visible" || !marketOpen(Date.now())) return; busy = true;
-      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; t: number | null; age: number | null; sym: string | null; mins?: [number, number][]; err: string | null };
-        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, raw: j.px, t: j.t, sym: j.sym ?? "MT5", mins: j.mins ?? [] }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? "no new price"); }
+      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; bid?: number | null; ask?: number | null; t: number | null; age: number | null; sym: string | null; mins?: [number, number][]; err: string | null };
+        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, raw: j.px, bid: j.bid ?? j.px, ask: j.ask ?? j.px, t: j.t, sym: j.sym ?? "MT5", mins: j.mins ?? [] }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? "no new price"); }
       } catch { setTick(null); setTickErr("not reachable"); } finally { busy = false; }
     };
     void read(); const id = setInterval(read, 1000); return () => clearInterval(id);
   }, []);
+  // the product's demo account (user 29 Dec): its trades as the EA booked them, read every 5 s while the tab is shown (every minute
+  // while the market is shut); the result of every second is worked out from the broker's bid and ask
+  const [demo, setDemo] = useState<DemoLive | null>(null), [demoErr, setDemoErr] = useState("");
+  useEffect(() => {
+    let stop = false, busy = false, at = 0; setDemo(null); setDemoErr("");
+    const read = async () => {
+      if (busy || document.visibilityState !== "visible" || Date.now() - at < (marketOpen(Date.now()) ? 4500 : 60000)) return; busy = true; at = Date.now();
+      try { const r = await fetch(`/api/demo-live?p=${product}`, { cache: "no-store" }), j = await r.json(); if (!r.ok) throw new Error(j.error ?? `error ${r.status}`); if (!stop) { setDemo(j as DemoLive); setDemoErr(""); } }
+      catch (e) { if (!stop) setDemoErr(e instanceof Error ? e.message : "not reachable"); } finally { busy = false; }
+    };
+    void read(); const id = setInterval(read, 1000); return () => { stop = true; clearInterval(id); };
+  }, [product]);
   useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[] }); setTf(s.tf); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
   useEffect(() => { memSet("gd-live", { tf, L, hl }); }, [tf, L, hl]);
   useEffect(() => { const id = setInterval(() => setSec(Date.now()), 1000); return () => clearInterval(id); }, []);
@@ -362,6 +376,20 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
   const rl = ruler?.b ? { usd: ruler.b.p - ruler.a.p, min: Math.round(Math.abs(ruler.b.t - ruler.a.t) / 60) } : null;
   const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
   const nowMin = Math.floor(sec / 60000) || lastM;
+  // the demo account beside each trade: the open parts at the broker's price now (as MT5 shows them), else closed or not taken
+  const demoAt = (r: LiveRow) => {
+    if (!demo) return <span className="gd-dim" title={demoErr ? `the demo record: ${demoErr}` : "reading the demo account"}>{demoErr ? "—" : "…"}</span>;
+    const q = r.key.endsWith("|q"), x = demo.t[(q ? r.key.slice(0, -2) : r.key).replace(/\|/g, " ")];
+    if (!x) return r.t0 < demo.from ? <span className="gd-dim">—</span> : (sec || Date.now()) - r.t0 < 90000 ? <span className="gd-dim" title="just entered on the page; the demo account follows within seconds">waiting</span>
+      : <span className="gd-dim" title="this trade is on the page but not in the demo account">not taken</span>;
+    const parts = q ? (x.q ? [x.q] : []) : x.o, lot = parts.reduce((a, p) => a + p[0], 0);
+    if (!parts.length) return <span className="gd-dim" title={`the demo account has closed this trade${x.x ? ` at ${hmP(x.x)} PKT` : ""}; the page still holds it`}>closed {q ? "" : cents(x.v)}</span>;
+    const v = tick ? partsNow(parts, x.d, tick.bid, tick.ask) : null;
+    return <><b className={v == null ? "" : tone(Math.round(v * 100))}>{v == null ? "—" : cents(v)}</b><small className="gd-sub"> · {lots(lot)} at {(parts.reduce((a, p) => a + p[0] * p[1], 0) / lot).toFixed(2)}{!q && x.v ? ` (${cents(x.v)} banked)` : ""}</small></>;
+  };
+  const demoSum = (() => { if (!demo) return null; let n = 0, lot = 0, v = 0, off = 0; const on = new Set(rows.map((r) => r.key.replace(/\|q$/, "").replace(/\|/g, " ")));
+    for (const [k, x] of Object.entries(demo.t)) { const P = x.q ? [...x.o, x.q] : x.o; if (!P.length) continue; n++; if (!on.has(k)) off++; for (const p of P) lot += p[0]; if (tick) v += partsNow(P, x.d, tick.bid, tick.ask); }
+    return { n, lot, v: tick ? v : null, off }; })();
   // 23 Dec (user): the time left in the forming candle of the chart's timeframe, under the last price on the price scale, as on
   // TradingView; moves every second while the market is open
   const cdTag = (() => {
@@ -418,14 +446,16 @@ export default function LiveChart({ candles, bk, adj, closed, marks, skipped, wh
       <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
     </div>}
 
-    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
+    <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th title={`the product's demo account${demo?.login ? ` ${demo.login}` : ""} in MT5: the part still open at the broker's price now, every second (a buy at the bid, a sell at the ask, as MT5 shows it, before commission and swap); beside it its lot and its real price in`}>Demo (MT5)</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
         return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
           <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.e.toFixed(2)}<small className="gd-sub"> · {new Date(r.t0 + 18000000).toISOString().slice(11, 16)}</small></td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
-          <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b>{r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
+          <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b>{r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
           <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
-        : <tr><td colSpan={13} className="gd-empty">No open trade right now.</td></tr>}</tbody></table></div>
+        : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
+        {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={3}>All open</td><td>{lots(bk.lots.t)}</td><td colSpan={3} /><td className={tone(Math.round(openNow))}><b>{money(openNow)}</b></td>
+          <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots{demoSum.off ? `, ${demoSum.off} not listed` : ""}</small></> : "…"}</td><td colSpan={5} /></tr> : null}</tbody></table></div>
     {fs && under}
     </>}
     {top && topAt ? createPortal(top({ openNow, total, hi }), topAt) : null}

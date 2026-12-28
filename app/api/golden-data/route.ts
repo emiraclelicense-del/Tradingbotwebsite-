@@ -34,7 +34,8 @@ export async function GET(request: Request) {
         "Content-Encoding": br ? "br" : "gzip",
         Vary: "Accept-Encoding",
         // ?v=<mark of the rows>: the same mark = the same rows, kept a day (one read per change, shared by every page)
-        "Cache-Control": fresh || maxAgeMs ? "no-store" : v ? "public, s-maxage=86400" : "public, s-maxage=60, stale-while-revalidate=600",
+        // 28 Dec: no stale-while-revalidate any more: a visitor's browser showed its own copy of up to 10 minutes ago after a refresh
+        "Cache-Control": fresh || maxAgeMs ? "no-store" : v ? "public, s-maxage=86400" : "public, max-age=0, must-revalidate, s-maxage=60",
         "X-Read-At": out.readAt,
         "X-Mark": out.v,   // the mark of the TradingView rows this copy was read for ("" = none): the demo feed checks it (28 Dec)
       },

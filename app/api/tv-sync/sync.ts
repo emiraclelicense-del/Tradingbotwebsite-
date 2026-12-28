@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { addDay, tradingDayOf } from "../../trading-day";
 import { LIVE_FILL } from "../../live-fill";
+import { noteTvMark } from "../../tv-mark";
 import { isSiteRow } from "../../golden-demos/site-rows";
 import { siteRowNow, todaysSiteRows } from "../../site-rows-db";
 import { saveWaits } from "../../waits";
@@ -124,7 +125,7 @@ function sameRow(old: Record<string, unknown> | undefined, now: Record<string, u
 export async function syncTv(opt: { minute?: boolean } = {}) {
   const bridge = process.env.TV_BRIDGE_URL, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!bridge || !url || !key) return Response.json({ error: "TV_BRIDGE_URL / SUPABASE_SERVICE_ROLE_KEY not set on the server" }, { status: 500 });
-  const db = createClient(url, key, { auth: { persistSession: false } });
+  const db = createClient(url, key, { auth: { persistSession: false } }), began = Date.now();
 
   // the bridge keeps its last ~2000 alerts (about a week): read them all, upserts make repeats harmless
   const since = Math.floor(Date.now() / 1000) - 10 * 86400;
@@ -393,5 +394,6 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   let m1 = 0;
   if (!opt.minute) try { const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1); m1 = data?.[0]?.t ? Math.floor(Date.parse(String(data[0].t)) / 1000) : 0; } catch { m1 = 0; }
   if (!opt.minute) try { await saveWaits(db, gates, Object.fromEntries([...limitsOut].filter(([, x]) => x.on).map(([k, x]) => [k, { pot: x.pot, rel: x.rel }]))); } catch { /* on paper only: never fails the sync */ }
+  noteTvMark(sig, began);   // the rows and their readings are stored: the open pages may read them (/api/tv-mark, 28 Dec)
   return Response.json({ ok: true, trades: list.length - skipped, sig, m1, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }

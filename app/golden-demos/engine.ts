@@ -542,18 +542,22 @@ export async function loadLive(supabase: any): Promise<{ live: Live[]; error: st
 // (after new TradingView rows came in). If the stored copy cannot be read, the page reads Supabase itself as before.
 let dataVer = "";
 export const setDataVer = (v: string) => { dataVer = /^[0-9a-f]{1,32}$/.test(v) ? v : ""; };
+// 28 Dec: the mark of the rows the copy shown was read for (its X-Mark; "" = not known): tvwatch.ts compares it with the server's last one
+let copyMark = "";
+export const loadedMark = () => copyMark;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadGoldenFast(supabase: any, fresh = false): Promise<GoldenData> {
   try {
     // a fresh read after a change names the rows' mark (tvwatch.ts): every page and visitor with the same mark shares ONE server
     // read (cached by Vercel), instead of one each (20 Dec: the site was paused on the Hobby CPU limit)
-    const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data"), loadLive(supabase)]);
+    const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data", fresh ? {} : { cache: "no-store" }), loadLive(supabase)]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = (await res.json()) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
-    addKm(d.km, d.seen);
+    addKm(d.km, d.seen); copyMark = res.headers.get("x-mark") ?? "";
     return { ...d, live: lv.live, error: lv.error };
   } catch {
+    copyMark = "";
     return loadGolden(supabase);
   }
 }

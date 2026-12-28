@@ -14,6 +14,7 @@ import { RECENT_DAYS, recentRows } from "./dashboard/demo-feed";
 import { tradingDayStart } from "./trading-day";
 import { qzOf } from "./golden-demos/quarter-switch";
 import { quarterSw, quarterTops, storeTops } from "./quarter-store";
+import { tvMark } from "./tv-mark";
 
 // 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of every Golden Breakout signal, stored at the
 // minute of the signal in one file beside the two site folders (C:\sites\data\bo-points.json on the server), never worked out
@@ -84,7 +85,8 @@ async function build(v: string): Promise<Snap> {
 export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: number } = {}): Promise<Snap> {
   const v = o.v ?? "", last = store.last, age = last ? Date.now() - last.at : Infinity;
   const hit = last && !o.fresh && (v ? last.v === v : true) && (o.maxAgeMs == null || age <= o.maxAgeMs) ? last : null;
-  if (hit && !v && age >= SNAP_FRESH_MS && !store.building) startBuild("");
+  // 28 Dec: a copy asked for no mark is read for the rows' last mark when the server knows it (those rows were stored before this read)
+  if (hit && !v && age >= SNAP_FRESH_MS && !store.building) startBuild(tvMark()?.sig ?? "");
   if (hit) return hit;
   // 28 Dec (demo accounts, faster): a copy asked for a mark (v) is never one whose read began before that mark (its new rows could
   // be missing): a read running for no mark or another mark is waited for, then the rows are read again for this mark
@@ -92,7 +94,7 @@ export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: nu
     await store.building.catch(() => undefined);
     if (store.last && store.last.v === v) return store.last;
   }
-  return store.building ?? startBuild(v);
+  return store.building ?? startBuild(v || (tvMark()?.sig ?? ""));
 }
 function startBuild(v: string): Promise<Snap> {
   // a light copy being read goes first (28 Dec): the work of a whole copy would hold it up for some seconds

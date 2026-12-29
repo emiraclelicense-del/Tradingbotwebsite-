@@ -163,6 +163,18 @@ export default function LiveChart({ product, candles, readAt, bk, adj, closed, m
   const m5Close = useMemo(() => { const b5 = bars(candles, 5); for (let i = b5.length - 1; i >= 0; i--) if (b5[i].last >= b5[i].m + 4) return { m: b5[i].m, c: b5[i].c }; return null; }, [candles]);
   const status = (r: LiveRow) => r.sc && r.m5Stop != null && m5Close && m5Close.m * 60000 >= r.t0 && (m5Close.c - r.m5Stop) * r.dir < 0 ? "second close 1 of 2"
     : r.hit ? (r.exit === "Run" || r.exit === "Split" || r.exit === "Guard" ? "runner" : "first target hit") : "waiting";
+  // 29 Dec (user): a trade ends on the page once the minute is over, while the demo account's order at the broker closes it in that second.
+  // Until then the table says that the price is there: from the live price of the running minute, then from that minute's own candle (which
+  // decides: not reached there = waiting again). The entry minute does not count, a stop that needs an M5 close is not one on touch
+  const reached = (r: LiveRow): "target" | "stop" | null => {
+    const st = r.emg ?? (r.sc ? null : r.stop), m0 = Math.floor(r.t0 / 60000), at = (b: { m: number; h: number; l: number }) => {
+      if (b.m <= m0) return null;
+      if (st != null && (r.dir === 1 ? b.l <= st : b.h >= st)) return "stop" as const;
+      return !r.hit && r.t1 != null && (r.dir === 1 ? b.h >= r.t1 : b.l <= r.t1) ? "target" as const : null; };
+    const c = candles[candles.length - 1], got = c ? at(c) : null; if (got) return got;
+    for (const b of secs.current) if (b.m > lastM) { const x = at(b); if (x) return x; }
+    return null;
+  };
 
   // the Dukascopy ticks per minute (tick_summary XAUUSD_DUKA), read when that layer is on, for the days on the chart
   useEffect(() => {
@@ -551,11 +563,11 @@ export default function LiveChart({ product, candles, readAt, bk, adj, closed, m
 
     <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th title={`the product's demo account${demo?.login ? ` ${demo.login}` : ""} in MT5: the part still open at the broker's price now, every second (a buy at the bid, a sell at the ask, as MT5 shows it, before commission and swap); beside it its lot and its real price in`}>Demo (MT5)</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
-        return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
+        const at = reached(r); return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
           <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.e.toFixed(2)}<small className="gd-sub"> · {new Date(r.t0 + 18000000).toISOString().slice(11, 16)}</small></td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
           <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b>{r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
-          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : `$${toT.toFixed(2)}`}</td><td>{status(r)}</td></tr>; })
+          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{at ? <b title={`the price has reached the ${at}; the page books it when this minute is over, the demo account at once`}>{at} reached</b> : status(r)}</td></tr>; })
         : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
         {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={3}>All open</td><td>{lots(bk.lots.t)}</td><td colSpan={3} /><td className={tone(Math.round(openNow))}><b>{money(openNow)}</b></td>
           <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots{demoSum.off ? `, ${demoSum.off} not listed` : ""}</small></> : "…"}</td><td colSpan={5} /></tr> : null}</tbody></table></div>

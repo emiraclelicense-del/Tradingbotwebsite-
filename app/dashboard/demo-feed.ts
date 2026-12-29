@@ -92,10 +92,12 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
   const text = demoFeedText({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode);
   const line = new Map(text.split("\n").filter((l) => /^[OS]\|/.test(l)).map((l) => [l.split("|")[1], l.split("|")]));
   const quarter = new Map(text.split("\n").filter((l) => l.startsWith("Q|")).map((l) => [l.split("|")[1], l.split("|")]));
+  // 29 Dec: a Rebound waits in two halves, also for the 3-zone target (the whole lot at one target): when its row comes the account sets
+  // both halves as the page has it, the whole lot at that target, or one half at the first target and the other running
   for (const x of o.list) {
     const l = line.get(x.key.replace(/\|/g, " ")); if (!l) continue;
     const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined;
-    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? l[7] : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
+    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? (x.play === 2 ? "0.5" : l[7]) : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
   }
   return { px: o.px, near: o.list.length, list, due: o.due, have };
 }

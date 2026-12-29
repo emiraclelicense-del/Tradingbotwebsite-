@@ -36,6 +36,7 @@ export type Trade = {
   block: number; hours: boolean;     // in the signal hours
   section: Section | null; paused: boolean;   // paused = the bot's late-hours pause left it out (Night, paper result)
   m15x: boolean;                     // 23 Dec Signals M15 filter: the last closed M15 candle at the entry minute closed against the trade's side of its EMA 50
+  alone?: boolean;                   // 29 Dec: a level that only waits (golden-demos/waiting.ts): it joins a block that is there, never one of other waiting levels
   daily?: boolean | null;            // 23 Dec Community view: the daily-trend part of the tide (false = against the daily label)
 };
 export type Signal = Trade & {
@@ -81,7 +82,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
     const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
     trades.push({ key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: r.play === 0 ? "Bounce" : "Rebound", tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
       t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS, m15x: m15Against(r), daily: r.f4?.tide?.daily ?? null });
+      entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: night ? h >= 19 && h < 22 : h < 13, section: sectionOf(h), paused: !r.rl.inS, m15x: m15Against(r), ...(r.alone ? { alone: true } : {}), daily: r.f4?.tide?.daily ?? null });
   }
   trades.sort(byTime);
   // blocks: per play and side, 5 minutes or less after the block's last trade
@@ -89,6 +90,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
   const last = new Map<string, { block: number; min: number }>();
   for (const t of trades) {
     const k = `${t.play}|${t.side}`, o = last.get(k);
+    if (t.alone) { t.block = o && t.min - o.min <= 5 ? o.block : nb++; continue; }
     if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); }
   }
   // the Core-qualifying trades by side (for the double)
@@ -96,7 +98,7 @@ export function buildSignals(rows: Row[], lots = TIER_LOTS_DEFAULT, night = fals
   for (const t of trades) if (coreOk(t)) coreBySide[t.side].push(t);
   const hasDouble = (t: Trade) => coreBySide[t.side].some((q) => q.block !== t.block && q.min >= t.min - 14 && q.min <= t.min - 1);
   // one signal a block for each list
-  const firstOf = (ok: (t: Trade) => boolean) => { const seen = new Set<number>(), out = new Set<Trade>(); for (const t of trades) if (ok(t) && !seen.has(t.block)) { seen.add(t.block); out.add(t); } return out; };
+  const firstOf = (ok: (t: Trade) => boolean) => { const seen = new Set<number>(), out = new Set<Trade>(); for (const t of trades) if (ok(t) && !seen.has(t.block)) { if (!t.alone) seen.add(t.block); out.add(t); } return out; };
   const wideSet = firstOf(wideOk), coreSet = firstOf(coreOk);
   const all = trades.filter((t) => wideSet.has(t) || coreSet.has(t));
   const signals: Signal[] = all.map((t) => {
@@ -206,7 +208,7 @@ export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAU
       const hasExit = !!exitIso && Number.isFinite(Date.parse(exitIso)), closed = r.rl.pl != null;
       trades.push({ r, key: r.tk ?? r.key, zone: zoneOf(r.tk ?? r.key), play: PLAY_NAME[r.play], tf: Number(r.tf), side: r.side.toLowerCase() === "sell" ? "sell" : "buy",
         t0: new Date(min * 60000).toISOString(), min, exitIso: hasExit ? exitIso : "", exitMin: hasExit ? cutMin(exitIso) : closed ? nyClose(min) : Infinity, exitGuess: !hasExit && closed,
-        entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false, m15x: m15Against(r) });
+        entry: r.entry, pl: r.rl.pl, mapPl: r.map ?? null, mapHow: r.mapHow ?? "", block: -1, hours: true, section: null, paused: false, m15x: m15Against(r), ...(r.alone ? { alone: true } : {}) });
     }
     let firsts: (Trade & { r: Row })[] = [];
     if (T.mode === "block") {
@@ -215,6 +217,7 @@ export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAU
       const last = new Map<string, { block: number; min: number }>();
       for (const t of trades) {
         const k = t.side, o = last.get(k);
+        if (t.alone) { if (o && t.min - o.min <= 5) t.block = o.block; else { t.block = nb++; firsts.push(t); } continue; }
         if (o && t.min - o.min <= 5) { t.block = o.block; o.min = t.min; } else { t.block = nb++; last.set(k, { block: t.block, min: t.min }); firsts.push(t); }
       }
       firsts = firsts.filter((t) => T.inHours(t.min % 1440));
@@ -226,7 +229,8 @@ export function buildTests(rows: Row[], lots: { core: number } = TIER_LOTS_DEFAU
         if (!T.inHours(t.min % 1440)) continue;
         const o = last.get(t.side);
         if (o != null && (T.mode === "minute" ? t.min === o : t.min - o < 15)) continue;
-        last.set(t.side, t.min); firsts.push(t);
+        if (!t.alone) last.set(t.side, t.min);
+        firsts.push(t);
       }
     }
     const L = testLot(T, lots);

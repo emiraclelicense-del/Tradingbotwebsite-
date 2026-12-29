@@ -91,10 +91,14 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
 // 28 Dec (waiting orders, on PAPER; scripts/demo-feed.ts "wait"): the levels near the price as the page would take them now, each with
 // its lot, stop and target ("wait"), or why the line refuses it. A level the rules skip is not in the list
 export type WaitLine = { key: string; st: string; play: number; tf: string; side: string; type: string; level: string; stop: string; lot: string; target: string; part: string; q: string; keep: string };
-export function waitList(data: GoldenData, w: Waits, product: Product, from: string, mode: AcctMode): { px: number; near: number; list: WaitLine[]; due: { key: string; until: number }[]; have: Set<string> } {
-  const rows = recentRows(data, from), now = Date.now(), have = new Set<string>([...rows.script, ...rows.skipped, ...rows.brk, ...rows.rr.rb, ...rows.rr.rc].map((x) => x.key));
+export function waitList(data: GoldenData, w: Waits, product: Product, from: string, mode: AcctMode): { px: number; near: number; list: WaitLine[]; due: { key: string; until: number }[]; have: Set<string>; young: Set<string> } {
+  const rows = recentRows(data, from), now = Date.now(), all = [...rows.script, ...rows.skipped, ...rows.brk, ...rows.rr.rb, ...rows.rr.rc], have = new Set<string>(all.map((x) => x.key));
+  // 29 Dec: the rows whose entry minute is not over (+ 3 seconds): a signal's trade is not among the open trades yet (demoFeedText), so its row
+  // being there does not mean that the rules skip it
+  const utc = (s: string) => Date.parse(/Z$|\+00:?0?0?$/.test(s) ? s : `${s.replace(" ", "T")}Z`);
+  const young = new Set<string>(all.filter((x) => { const y = x as { touch?: string; limits?: unknown; trig?: unknown; t?: string }, t = utc(String((y.limits ? y.touch : "") || (typeof y.trig === "string" ? y.trig : "") || y.t || y.touch || "").trim()); return now < (Math.floor(t / 60000) + 1) * 60000 + 3000; }).map((x) => x.key));
   const o = waitRows(w, data.four, (k) => have.has(k), { dTrend: (data.quiet?.[tradingDayOf(now)] as { t?: number } | undefined)?.t }), list: WaitLine[] = [];
-  if (!o.list.length) return { px: o.px, near: 0, list, due: o.due, have };
+  if (!o.list.length) return { px: o.px, near: 0, list, due: o.due, have, young };
   // the nearest level counts first in the 7% side limit, and all of them after the trades already there
   addKm(o.km); addSeen(Object.fromEntries([...o.list].sort((a, b) => Math.abs(a.level - o.px) - Math.abs(b.level - o.px)).map((x, i) => [x.key, now + i])));
   const text = demoFeedText({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode);
@@ -107,5 +111,5 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
     const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined;
     list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? (x.play === 2 ? "0.5" : l[7]) : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
   }
-  return { px: o.px, near: o.list.length, list, due: o.due, have };
+  return { px: o.px, near: o.list.length, list, due: o.due, have, young };
 }

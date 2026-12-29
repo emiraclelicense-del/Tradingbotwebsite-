@@ -70,7 +70,7 @@ if (mode === "check") {
 }
 if (mode === "wait") {
   const { data } = await read(isLight ? u0.toString() : url), from = [...froms].sort().at(-1)!, now = Date.now(), day = tradingDayOf(now);
-  const { px, near, list, due, have } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
+  const { px, near, list, due, have, young } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
   type W = (typeof list)[number];
   const file = `${out}/wait_${p}.json`; let old: W[] = [], seen: Record<string, number> = {}; try { const j = JSON.parse(readFileSync(file, "utf8")) as { list: W[]; seen?: Record<string, number> }; old = j.list; seen = j.seen ?? {}; } catch { /* the first run */ }
   // the levels an order waited at in the last 90 minutes: once its row is there an account need not wait for it any longer
@@ -80,10 +80,10 @@ if (mode === "wait") {
   for (const x of list) { const y = O.get(x.key); if (!y) ev.push(`${T}|+|${show(x)}|${px}`); else if (show(y) !== show(x)) ev.push(`${T}|~|${show(x)}|${px}`); }
   for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
   writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list, seen })); renameSync(`${file}.tmp`, file);
-  const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}`];
+  const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}|${data.readAt ?? ""}`];
   for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
   for (const x of due) if (seen[x.key]) txt.push(["D", sp(x.key), String(x.until * 60000)].join("|"));
-  for (const k of Object.keys(seen)) if (have.has(k)) txt.push(`N|${sp(k)}`);
+  for (const k of Object.keys(seen)) if (have.has(k) && !young.has(k)) txt.push(`N|${sp(k)}`);
   const tf = `${out}/wait_${p}.txt`; writeFileSync(`${tf}.tmp`, `${txt.join("\n")}\nWE|end\n`); renameSync(`${tf}.tmp`, tf);
   if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
   console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);

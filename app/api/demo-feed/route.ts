@@ -41,13 +41,16 @@ function tokenOk(given: string | null, expected: string) {
 }
 const plain = (t: string, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
-/** the waiting-order lines of a product, "" = off, too old or not whole */
-async function waitLines(product: string, from: string): Promise<string> {
+/** the waiting-order lines of a product, "" = off, too old or not whole.
+ *  29 Dec: "the row is there" (N) only counts beside a trades text worked out after the list and from data as new: at 10:29:08 UTC the list knew the
+ *  row of Reclaim M30, the trades text of some seconds before did not, and the Grid account closed a trade the page has */
+async function waitLines(product: string, from: string, body: string): Promise<string> {
   try {
     const on = (await readFile(`${DIR}/wait_on.txt`, "utf8")).split(/[\s,]+/); if (!on.includes(product)) return "";
     const L = (await readFile(`${DIR}/wait_${product}.txt`, "utf8")).trimEnd().split("\n"), h = L[0].split("|"), age = Math.round((Date.now() - Number(h[1])) / 1000);
     if (h[0] !== "WH" || h[3] !== from || L.at(-1) !== "WE|end" || !(age <= WAIT_OLD)) return "";
-    return `WH|${age}|${h[2]}\n${L.slice(1, -1).map((l) => `${l}\n`).join("")}`;
+    const b = body.split("\n", 1)[0].split("|"), after = Number(b[2]) >= Number(h[1]) && !(Date.parse(b[3]) < Date.parse(h[4] ?? ""));
+    return `WH|${age}|${h[2]}\n${L.slice(1, -1).filter((l) => after || !l.startsWith("N|")).map((l) => `${l}\n`).join("")}`;
   } catch { return ""; }
 }
 
@@ -61,7 +64,7 @@ export async function GET(request: Request) {
   const file = `${DIR}/${product}_${from}.txt`;
   try {
     const [body, st] = await Promise.all([readFile(file, "utf8"), stat(file)]);
-    const w = q.get("wait") === "1" ? await waitLines(product, from) : "", age = `A|${Math.round((Date.now() - st.mtimeMs) / 1000)}\n`;
+    const w = q.get("wait") === "1" ? await waitLines(product, from, body) : "", age = `A|${Math.round((Date.now() - st.mtimeMs) / 1000)}\n`;
     return plain(age + (w && body.endsWith("E|end\n") ? `${body.slice(0, -6)}${w}E|end\n` : body));
   } catch {
     return plain(`ERR|not worked out yet for ${product} from ${from}\n`, 503);

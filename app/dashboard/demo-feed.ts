@@ -7,6 +7,7 @@ import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
 import { COST, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import type { AcctMode } from "../golden-demos/acct-lines";
+import { boKey } from "../golden-breakout/breakout";
 
 const f2 = (v: number | null | undefined, d = 2) => (v == null || !Number.isFinite(v) ? "" : v.toFixed(d));
 const clean = (s: string) => s.replace(/[|\n\r]/g, " ");
@@ -88,6 +89,27 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
   }
   out.push("E|end");
   return out.join("\n") + "\n";
+}
+
+/** the keys (as the feed writes them) of every row the data holds, whatever the page decides about it */
+export function rowKeys(data: GoldenData): Set<string> {
+  const all = [...data.script, ...data.skipped, ...data.brk, ...data.rr.rb, ...data.rr.rc].map((x) => clean(x.key));
+  return new Set([...all, ...(data.bo ?? []).map((c) => clean(boKey(c)))]);
+}
+
+// 30 Dec (team note: a missing row must never close a trade): an account closes what is no longer among the open trades. A trade that was
+// open in the last text and is now in no line at all, and whose row is not in the data either, has lost its row (a read that failed, a row
+// taken away): its line stays as it was, until its trading day is over, so the account holds it with its stop at the broker. A row that is
+// there and no longer taken is the page's own decision and is followed as before
+export function keepMissing(before: string, text: string, have: Set<string>, now: number): { text: string; kept: string[] } {
+  if (!text.endsWith("E|end\n") || !before.endsWith("E|end\n")) return { text, kept: [] };
+  const said = new Set(text.split("\n").filter((l) => /^[OCQRS]\|/.test(l)).map((l) => l.split("|")[1])), kept: string[] = [];
+  const row = (k: string) => have.has(k) || have.has(k.split(" ").slice(0, 4).join(" "));
+  for (const l of before.split("\n")) {
+    const f = l.split("|"); if ((f[0] !== "O" && f[0] !== "Q") || said.has(f[1]) || row(f[1])) continue;
+    if (f[0] === "Q" && f[4] === "H" ? Number(f[7]) > now : tradingDayOf(Number(f[0] === "O" ? f[10] : f[8])) === tradingDayOf(now)) kept.push(l);
+  }
+  return kept.length ? { text: `${text.slice(0, -6)}${kept.join("\n")}\nE|end\n`, kept } : { text, kept };
 }
 
 // 28 Dec (waiting orders, on PAPER; scripts/demo-feed.ts "wait"): the levels near the price as the page would take them now, each with

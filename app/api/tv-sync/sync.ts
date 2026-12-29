@@ -1,11 +1,11 @@
 import { fillK } from "../../golden-demos/kfill";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
-import { addDay, tradingDayOf } from "../../trading-day";
+import { addDay, tradingDayEnd, tradingDayOf } from "../../trading-day";
 import { LIVE_FILL } from "../../live-fill";
 import { noteTvMark } from "../../tv-mark";
 import { isSiteRow } from "../../golden-demos/site-rows";
-import { armedNow, siteRowNow, todaysSiteRows } from "../../site-rows-db";
+import { armedNow, noteBreaks, siteRowNow, todaysSiteRows } from "../../site-rows-db";
 import type { Heard } from "../../golden-demos/bounce-own";
 import { saveWaits } from "../../waits";
 import type { WGate } from "../../golden-demos/waiting";
@@ -327,6 +327,10 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     for (const old of (data ?? []) as unknown as Row[]) { stored.set(old.key, old as unknown as Record<string, unknown>); const add = rows.get(old.key); rows.set(old.key, add ? merge(old, add) : old); }
   }
   for (const r of own) { const was = rows.get(r.key); if (was ? isSiteRow(was) && r.key.startsWith("GBRK|") : siteRowNow(r)) rows.set(r.key, r); }
+  // 30 Dec: a Golden Break of the last days the script has not reported after its trading day (it does so at the day's close; site-rows-db.ts waits 75 minutes of trading more)
+  const lateB = new Map<string, number>(), nowB = Date.now();
+  for (const [k, r] of rows) { if (!k.startsWith("GBRK|") || !isSiteRow(r)) continue; const t = Date.parse(String(r.opened_at)); if (nowB - t < 5 * 86400000 && nowB > tradingDayEnd(tradingDayOf(t))) lateB.set(r.tf, Math.min(lateB.get(r.tf) ?? Infinity, Math.floor(t / 1000))); }
+  noteBreaks([...lateB].sort((p, q) => Number(p[0]) - Number(q[0])).map(([tf, since]) => ({ kind: "break" as const, tf, since })));
   // a fill without a row yet (today's): written once the 1-minute candle before its minute is stored (the lot readings need it)
   const waiting = [...liveFills].filter(([k, f]) => (!rows.has(k) || isSiteRow(rows.get(k)!)) && tradingDayOf(f.t * 1000) === tradingDayOf(Date.now()));
   if (waiting.length) {

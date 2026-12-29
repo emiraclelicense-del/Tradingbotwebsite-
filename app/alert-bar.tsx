@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import type { AlertWatch, Quiet } from "./golden-demos/alert-watch";
 import { addLog, beep, loadSet, notify } from "./dashboard/live-alerts";
 
-const NAME: Record<Quiet["kind"], string> = { bounce: "Golden Bounce", gate: "Golden Rebound / Reclaim gate", zones: "Golden Zones Log" };
+const NAME: Record<Quiet["kind"], string> = { bounce: "Golden Bounce", break: "Golden Break", gate: "Golden Rebound / Reclaim gate", zones: "Golden Zones Log" };
 const pkt = (s: number) => new Date(s * 1000 + 5 * 3600000).toISOString().slice(11, 16);
 /** one text per script: its charts and the earliest time */
 export function quietText(w: AlertWatch): { id: string; text: string }[] {
-  return (["bounce", "gate", "zones"] as const).flatMap((kind) => {
+  return (["bounce", "break", "gate", "zones"] as const).flatMap((kind) => {
     const l = w.list.filter((x) => x.kind === kind); if (!l.length) return [];
-    const tfs = l.map((x) => `M${x.tf}`).join(", "), note = kind === "bounce" ? (w.own ? "the site writes these trades itself until the alert speaks again" : "these trades are missing") : kind === "zones" ? "new zones may be missing" : "the trades go on from the site's own candles";
+    const tfs = l.map((x) => `M${x.tf}`).join(", "), note = kind === "bounce" ? (w.own ? "the site writes these trades itself until the alert speaks again" : "these trades are missing") : kind === "break" ? "the site's own rows stay" : kind === "zones" ? "new zones may be missing" : "the trades go on from the site's own candles";
     return [{ id: `${kind}|${tfs}`, text: `TradingView alert silent: ${NAME[kind]} ${tfs} since ${pkt(Math.min(...l.map((x) => x.since)))} PKT (${note}). Please look at the alert in TradingView.` }];
   });
 }

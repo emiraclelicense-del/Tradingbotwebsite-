@@ -8,23 +8,27 @@ import { existsSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dayRanges, goldCandles } from "./day-ranges";
 import { siteRows, type SiteRow, type Touches } from "./golden-demos/site-rows";
-import { quietAlerts, type AlertWatch } from "./golden-demos/alert-watch";
+import { quietAlerts, type AlertWatch, type Quiet } from "./golden-demos/alert-watch";
 import { ownBounce, type Heard } from "./golden-demos/bounce-own";
 import type { Px } from "./golden-demos/h1";
 import { rrRows, type RrState } from "./golden-demos/rr-rows";
 import type { WGate } from "./golden-demos/waiting";
-import { tradingDayOf, tradingDayStart } from "./trading-day";
+import { tradingDayEnd, tradingDayOf, tradingDayStart } from "./trading-day";
 import { zonesNow } from "./waits";
 
 const AGAIN = 15000, LATE = 10 * 60000, DAY = 1440, SPARE = 5 * DAY;
 type Full = Px & { o: Float64Array };
 type State = { day: string; to: number; m1: number; ran: number; px: Full | null; built: number; bounce: Map<string, SiteRow>; own: Map<string, SiteRow>; brk: SiteRow[]; touches: Touches; rr: Map<string, SiteRow>; rrZones: Map<string, RrState>; trend: number | null; busy: Promise<SiteRow[]> | null };
 type Armed = Record<string, { pot: string; rel: string }>;
-const G = globalThis as unknown as { __siteRows?: State; __alertWatch?: AlertWatch & { armed: Armed } };
+const G = globalThis as unknown as { __siteRows?: State; __alertWatch?: AlertWatch & { armed: Armed }; __breakLate?: Quiet[] };
 const OFF = `${process.env.DEMO_FEED_DIR || "C:\\sites\\data\\demofeed"}/bounce_own_off.txt`, FRESH = 5 * 60000;
 
+/** the charts whose Golden Break alert has not reported a trade of the site (set by the sync, which reads the stored rows) */
+export function noteBreaks(late: Quiet[]) { G.__breakLate = late; }
 /** the silent alerts as the last run found them (null: this server has not looked in the last five minutes) */
-export const alertWatch = (): AlertWatch | null => { const w = G.__alertWatch; return w && Date.now() - w.at < FRESH ? { at: w.at, own: w.own, list: w.list } : null; };
+export const alertWatch = (): AlertWatch | null => { const w = G.__alertWatch; return w && Date.now() - w.at < FRESH ? { at: w.at, own: w.own, list: [...w.list, ...(G.__breakLate ?? []).filter((x) => traded(tradingDayEnd(tradingDayOf(x.since * 1000)) / 60000) > 75)] } : null; };
+// minutes with a candle since minute m (after a holiday the script speaks only once the market is open again)
+function traded(m: number) { const s = G.__siteRows; if (!s?.px) return 0; let n = 0; for (let i = Math.max(0, m - s.px.pb); i < s.to - s.px.pb && n <= 75; i++) if (!Number.isNaN(s.px.c[i])) n++; return n; }
 /** for the waiting orders (app/waits.ts): the Bounce limits the script has out, but for a chart whose alert is silent the zone the site says
  *  would have them now (what that alert told last may be long gone) */
 export const armedNow = (script: Armed): Armed => {

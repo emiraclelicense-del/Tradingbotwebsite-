@@ -1,13 +1,14 @@
 // 30 Dec (a TradingView alert can stop without a word: "triggered too often", an error, a deleted one): which alerts of the scripts are
 // silent, from what the site knows itself. Pure: app/site-rows-db.ts keeps the result, /api/alert-watch gives it to the pages.
 //   "bounce" Golden Bounce, per chart: a fill, limits or a touched zone it should have told (bounce-own.ts); the site writes these trades itself
+//   "break"  Golden Break, per chart: it reports a trade after its trading day (16:45 New York); one it has not reported 75 minutes into the next one
 //   "gate"   the gate alerts of Golden Rebound / Reclaim, per chart: they come at least once an hour
 //   "zones"  Golden Zones Log, per chart: the price went into a zone and the log says nothing, or far longer quiet than it ever was
 import type { Px } from "./h1";
 import type { WGate, WZone } from "./waiting";
 import type { Silent } from "./bounce-own";
 
-export type Quiet = { kind: "bounce" | "gate" | "zones"; tf: string; since: number };   // since = unix s
+export type Quiet = { kind: "bounce" | "break" | "gate" | "zones"; tf: string; since: number };   // since = unix s
 export type AlertWatch = { at: number; own: boolean; list: Quiet[] };
 const GATE_LATE = 130, REACHED = 0.3, LOOK = 1440;
 /** twice the longest quiet time of the zones log per chart, 14-29 December 2026 (minutes with a candle) */

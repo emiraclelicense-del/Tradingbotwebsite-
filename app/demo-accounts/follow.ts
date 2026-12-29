@@ -97,6 +97,18 @@ export function demoTrades(rows: GfRow[], p: FollowP): DemoT[] {
   });
 }
 
+// 30 Dec (team note): why the account does not have a trade of the page. came = when the trade's row reached the site (tv_trades.created_at)
+export const LATE_MS = 5 * 60000;   // the bot enters a trade up to five minutes after the page's entry (InpMaxLateMin)
+const BOT_FAULT_END = Date.parse("2026-12-28T05:14:00Z");
+export function missedWhy(t0: number, came: number | undefined): string {
+  if (came == null) return "no time known for its row";
+  const late = came - t0, hm = new Date(came).toISOString().slice(11, 16), day = tradingDayOf(came) === tradingDayOf(t0) ? "" : ` ${new Date(came).toISOString().slice(5, 10)}`;
+  if (late > LATE_MS) return `row came late: at ${hm} UTC${day}, ${Math.round(late / 60000)} minutes after the entry (a trade is not opened more than 5 minutes late)`;
+  const sec = Math.max(0, Math.round(late / 1000));
+  if (t0 < BOT_FAULT_END) return `not opened: the bot had a fault until 05:14 UTC on 28 December (row in time, ${sec} s after the entry)`;
+  return `row came in time (${sec} s after the entry), not opened: the reason is in the bot's own log in MT5`;
+}
+
 const zero = (): CmpSum => ({ pageN: 0, demoN: 0, same: 0, missed: 0, extra: 0, waiting: 0, page: 0, demo: 0, gap: 0, gPrice: 0, gLot: 0, gMissed: 0, gExtra: 0, gHalf: 0 });
 function add(s: CmpSum, t: CmpT) {
   const pv = t.page?.v ?? null, dv = t.demo?.v ?? null;

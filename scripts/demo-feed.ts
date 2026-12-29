@@ -19,10 +19,11 @@
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check|wait]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
-import { demoFeedText, recentRows, waitList } from "../app/dashboard/demo-feed";
+import { demoFeedText, keepMissing, recentRows, rowKeys, waitList } from "../app/dashboard/demo-feed";
 import type { Product } from "../app/dashboard/model";
 import type { Waits } from "../app/golden-demos/waiting";
 import { tradingDayOf } from "../app/trading-day";
+import { nyMin } from "../app/golden-demos/h1";
 import { readQSw } from "../app/golden-demos/quarter-switch";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
@@ -48,6 +49,7 @@ const q0 = () => { const v = u0.searchParams.get("v"), m = u0.searchParams.get("
 if (isLight) u0.searchParams.set("from", first);
 mkdirSync(out, { recursive: true });
 const done: string[] = [];
+const text0 = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 if (mode === "check") {
   // (the H line carries the minute it was written and the time the copy was read)
   const body = (x: string) => x.replace(/^H\|1\|\d+\|[^|]*/, "H|1|");
@@ -72,18 +74,25 @@ if (mode === "wait") {
   const { data } = await read(isLight ? u0.toString() : url), from = [...froms].sort().at(-1)!, now = Date.now(), day = tradingDayOf(now);
   const { px, near, list, due, have, young } = waitList(data, JSON.parse(readFileSync(`${out}/waits.json`, "utf8")) as Waits, p, from, "ladder");
   type W = (typeof list)[number];
-  const file = `${out}/wait_${p}.json`; let old: W[] = [], seen: Record<string, number> = {}; try { const j = JSON.parse(readFileSync(file, "utf8")) as { list: W[]; seen?: Record<string, number> }; old = j.list; seen = j.seen ?? {}; } catch { /* the first run */ }
+  const file = `${out}/wait_${p}.json`; type Hold = { until: number; got?: number };
+  let old: W[] = [], seen: Record<string, number> = {}, hold: Record<string, Hold> = {}; try { const j = JSON.parse(readFileSync(file, "utf8")) as { list: W[]; seen?: Record<string, number>; hold?: Record<string, Hold> }; old = j.list; seen = j.seen ?? {}; hold = j.hold ?? {}; } catch { /* the first run */ }
   // the levels an order waited at in the last 90 minutes: once its row is there an account need not wait for it any longer
   for (const x of list) if (x.st === "wait") seen[x.key] = now;
   for (const [k, t] of Object.entries(seen)) if (now - t > 90 * 60000) delete seen[k];
+  // 30 Dec (team note: a missing row must never close a trade): the page's candles have reached a level an order waited at and its row is not
+  // there: the account holds the trade, with its stop at the broker, until the row comes or the day ends (16:45 New York), no longer only
+  // some minutes. Once the row is there the old line stays 90 seconds more, so the trades' text has it before the bot asks again
+  const left = (1005 - nyMin(Math.floor(now / 60000)) + 1440) % 1440, dayEnd = (Math.floor(now / 60000) + left) * 60000;
+  for (const x of due) if (seen[x.key] && !hold[x.key]) hold[x.key] = { until: dayEnd };
+  for (const [k, h] of Object.entries(hold)) { if (have.has(k)) h.got ??= now; else delete h.got; if (now >= h.until || (h.got && now - h.got > 90000)) delete hold[k]; }
   const O = new Map(old.map((x) => [x.key, x])), N = new Set(list.map((x) => x.key)), show = (x: W) => [x.key.replace(/\|/g, " "), x.st, x.side, x.type, x.level, x.stop, x.lot, x.target, x.part].join("|"), ev: string[] = [], T = new Date(now).toISOString();
   for (const x of list) { const y = O.get(x.key); if (!y) ev.push(`${T}|+|${show(x)}|${px}`); else if (show(y) !== show(x)) ev.push(`${T}|~|${show(x)}|${px}`); }
   for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
-  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list, seen })); renameSync(`${file}.tmp`, file);
+  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list, seen, hold })); renameSync(`${file}.tmp`, file);
   const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}|${data.readAt ?? ""}`];
   for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
-  for (const x of due) if (seen[x.key]) txt.push(["D", sp(x.key), String(x.until * 60000)].join("|"));
-  for (const k of Object.keys(seen)) if (have.has(k) && !young.has(k)) txt.push(`N|${sp(k)}`);
+  for (const [k, h] of Object.entries(hold)) txt.push(["D", sp(k), String(h.got ? h.got + 90000 : h.until)].join("|"));
+  for (const k of new Set([...Object.keys(seen), ...Object.keys(hold)])) if (have.has(k) && !young.has(k)) txt.push(`N|${sp(k)}`);
   const tf = `${out}/wait_${p}.txt`; writeFileSync(`${tf}.tmp`, `${txt.join("\n")}\nWE|end\n`); renameSync(`${tf}.tmp`, tf);
   if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
   console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);
@@ -91,8 +100,9 @@ if (mode === "wait") {
 }
 const { data, res } = await read(isLight && full ? whole(q0()) : u0.toString(), isLight ? whole(q0()) : "");
 for (const from of froms) {
-  const text = demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder");
   const file = `${out}/${p}_${from}.txt`, tmp = `${file}.tmp`;
+  const { text, kept } = keepMissing(text0(file), demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder"), rowKeys(data), Date.now());
+  if (kept.length) { const keys = kept.map((l) => l.split("|").slice(0, 2).join(" ")).join(", "), kf = `${out}/kept_${p}.txt`; if (text0(kf).trimEnd().split("\n").at(-1)?.slice(25) !== keys) appendFileSync(kf, `${new Date().toISOString()} ${keys}\n`); }
   writeFileSync(tmp, text); renameSync(tmp, file);
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);
 }

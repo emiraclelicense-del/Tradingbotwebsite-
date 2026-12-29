@@ -1,7 +1,7 @@
 // 28 Dec (point 10b), server side: the page's lines (the demo feed's files) and the EAs' records put together (app/demo-accounts/follow.ts);
 // the Demo Accounts page and the dashboard read it from /api/demo-compare, the connector calls it directly.
 import { readFile } from "node:fs/promises";
-import { FOLLOW, FOLLOW_FROM, compare, parseFeed, type Compare, type FollowP, type GfRow } from "./follow";
+import { FOLLOW, FOLLOW_FROM, compare, missedWhy, parseFeed, type Compare, type FollowP, type GfRow } from "./follow";
 
 const DIR = process.env.DEMO_FEED_DIR || "C:\\sites\\data\\demofeed";
 export async function loadCompare(db: { from: (t: string) => any }, only?: FollowP): Promise<{ list: Compare[]; error: string }> {   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -18,5 +18,12 @@ export async function loadCompare(db: { from: (t: string) => any }, only?: Follo
     const text = await readFile(`${DIR}/${a.p}_${FOLLOW_FROM}.txt`, "utf8").catch(() => "");
     return compare(a.p, text ? parseFeed(text) : null, rows, now);
   }));
+  // the reason of every missed trade: when its row reached the site (never fails the comparison)
+  const row = (k: string) => k.split(" ").slice(0, 4).join("|"), miss = list.flatMap((c) => c.trades.filter((t) => t.state === "missed")), keys = [...new Set(miss.map((t) => row(t.key)))], came = new Map<string, number>();
+  for (let i = 0; i < keys.length; i += 150) {
+    const { data } = await db.from("tv_trades").select("key,created_at").in("key", keys.slice(i, i + 150));
+    for (const r of (data ?? []) as { key: string; created_at: string }[]) came.set(r.key, Date.parse(r.created_at));
+  }
+  for (const t of miss) if (!t.note) t.note = missedWhy(t.page!.t0, came.get(row(t.key)));
   return { list, error: "" };
 }

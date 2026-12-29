@@ -13,7 +13,7 @@ const clean = (s: string) => s.replace(/[|\n\r]/g, " ");
 const sd = (dir: number) => (dir === 1 ? "b" : "s");
 
 // the part of the lot closed at the target and that target, as the page's Golden Map exit works
-function targetOf(r: Row, t1: number | null): [number, number | null] {
+export function targetOf(r: Row, t1: number | null): [number, number | null] {
   if (r.play === 4) return [0, null];
   if (r.play === 2 && r.a1?.on) return [1, t1];
   const h = r.mapHow ?? "";

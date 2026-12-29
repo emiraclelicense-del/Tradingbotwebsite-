@@ -32,17 +32,17 @@ export default function Today({ f, prods, live, candles, readAt, dots, utc, d0, 
   // 1. the boxes at the top. 29 Dec (user): the 4 boxes and the 7 under the live chart said the same twice; now one row here, with
   // the price of every second (LiveChart draws it into the place below); in the chart's full screen the panel stays under the chart
   const amt = (v: number) => <b className={tone(Math.round(v))}>{money(v)}</b>;
-  const top = ({ openNow, total, hi }: LiveNow) => <>
-    <Box label="Open now" v={openNow} notes={[`${bk.n} open · ${lots(bk.lots.t)} lots`]}
+  const top = ({ openNow, total, hi, n, buy, sell, closed, full, part, stops, tgt }: LiveNow) => <>
+    <Box label="Open now" v={openNow} notes={[`${n} open · ${lots(buy + sell)} lots`]}
       tip={`The part of the open trades still running, after the cost of its own lots, at the price now (at the last 1-minute close when no price of the second comes${bk.pxT ? `: ${bk.px?.toFixed(2)}, ${hmP(Date.parse(bk.pxT))} PKT` : ""})`} />
-    <Box label="Closed today" v={T.closed} notes={[`${T.fullN} fully closed`, `${T.partN} part-closed`]}
+    <Box label="Closed today" v={closed} notes={[`${T.fullN + full} fully closed`, `${T.partN + part} part-closed`]}
       tip={`Everything taken off since the start of the trading day (17:00 New York): the trades closed in full (${D.won} won · ${D.lost} lost) ${sg0(T.fullUsd)}, by their exit time, and the parts of the open trades closed at their first target (Golden Map exit Run / Split half, Guard 30 %) ${sg0(T.partUsd)}, each after its own share of the $17 cost`} />
     <Box label="Today's total" v={total} notes={[<span key="h">high so far {amt(hi)}</span>]} tip="Closed today + open now: the day if every open trade closed at the price now" />
     <Box label="Fall from the high" v={total - hi} notes={["from the day's best minute"]} tip="Today's total now, less its highest minute of the day" />
-    <Box label="Lots, net" v={0} text={lots(bk.lots.buy - bk.lots.sell).replace("-", "−")} notes={[`buy ${lots(bk.lots.buy)} · sell ${lots(bk.lots.sell)}`]} tip="The lots still open: buys less sells" />
-    <Box label="At the stops" v={T.closed + (bk.n ? stops : 0)} notes={bk.n ? [<span key="s">open trades {amt(stops)}</span>, bk.m5n ? "at least; can be more" : "at the stops"] : ["no open trade"]}
+    <Box label="Lots, net" v={0} text={lots(buy - sell).replace("-", "−")} notes={[`buy ${lots(buy)} · sell ${lots(sell)}`]} tip="The lots still open: buys less sells" />
+    <Box label="At the stops" v={closed + stops} notes={n ? [<span key="s">open trades {amt(stops)}</span>, bk.m5n ? "at least; can be more" : "at the stops"] : ["no open trade"]}
       tip={`The day if every open trade hits its stop: closed today + the part still running at the stops. ${bk.m5n} of the open trades have a stop that acts on an M5 close, so they can end beyond it. At the row stops: ${usd0(rowStops)}.${bk.noStop ? ` ${bk.noStop} trades have no stop on the row.` : ""}`} />
-    <Box label="At the targets" v={T.closed + (bk.n ? tgt : 0)} notes={bk.n ? [<span key="t">open trades {amt(tgt)}</span>, "at the first targets"] : ["no open trade"]}
+    <Box label="At the targets" v={closed + tgt} notes={n ? [<span key="t">open trades {amt(tgt)}</span>, "at the first targets"] : ["no open trade"]}
       tip={`The day if every open trade reaches its first target: closed today + the part still running at the first targets, after the cost of its own lots.${bk.noTgt ? ` ${bk.noTgt} trades have no first target (at the price now).` : ""}`} />
   </>;
 
@@ -51,7 +51,7 @@ export default function Today({ f, prods, live, candles, readAt, dots, utc, d0, 
 
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom (older candles come by themselves, back to 1 September 2026); drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
-      <LiveChart product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
+      <LiveChart product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} keepQ={!!p.g.quarter?.now?.keep} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 

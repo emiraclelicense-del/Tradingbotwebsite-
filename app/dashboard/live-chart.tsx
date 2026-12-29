@@ -12,6 +12,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
+import { qLotOf } from "../golden-demos/quarter";
+import { targetOf } from "./demo-feed";
 import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
@@ -44,18 +46,22 @@ function marketOpen(ms: number) {
 
 // one open trade as the chart, the list and the alerts read it
 export type LiveRow = { key: string; play: number; tf: string; dir: number; lot: number; openLot: number; tide: number | null; exit: string; e: number; t0: number;
-  stop: number | null; emg: number | null; m5Stop: number | null; t1: number | null; hit: boolean; pl: number | null; part: number; sc: boolean };
+  stop: number | null; emg: number | null; m5Stop: number | null; t1: number | null; hit: boolean; pl: number | null; part: number; sc: boolean;
+  t1Lot: number; plStop: number | null };
 // 24 Dec (user): pl = the part still running only (the rows add up to Open now); part = the part closed at the first target
 // (already in Closed today), shown beside it as banked
-export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
+// 29 Dec: t1Lot = the lots that leave at the first target (without the quarter it keeps while that switch holds one), plStop = the open part at its stop
+export function liveRows(bk: OpenBook, adj: number, keepQ = false): LiveRow[] {
   const c = COST - adj;
   return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
     // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
     const moved = r.ls != null || b.f > 0 || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
     const emg = moved ? null : emergencyOf(b);   // 29 Dec: also a trade without the second close (an M5 close $10 against, $20 on touch)
+    const share = targetOf(r, b.t1)[0] || 1, whole = b.whole ?? b.lot, t1Lot = Math.min(b.openLot, Math.max(0, Math.round((whole * share - (keepQ && !b.q && !b.hit && r.play !== 2 && r.play !== 4 ? qLotOf(whole, share) : 0)) * 1e4) / 1e4));
     const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
     return { key: `${r.tk ?? r.key}${b.q ? "|q" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
-      stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on) };
+      stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on),
+      t1Lot, plStop: b.stop == null || b.stopMin == null ? null : (b.stopMin - e) * dir * b.openLot * 100 - c * b.openLot };
   });
 }
 const label = (x: { play: number; tf: string; dir: number; lot?: number }) => `${SHORT[x.play]} ${tfName(x.tf)} ${x.dir === 1 ? "buy" : "sell"}${x.lot != null ? ` ${lots(x.lot)}` : ""}`;
@@ -87,9 +93,11 @@ const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo 
 
 // topAt / top (29 Dec): the place of the boxes at the top of the page and the function that draws them from the figures of every
 // second (openNow, total, hi): one row of boxes for the page, none a second time under the chart (full screen keeps its own panel)
-export type LiveNow = { openNow: number; total: number; hi: number };
-export default function LiveChart({ product, candles, readAt, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
-  product: Product; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
+// 29 Dec: and the trades that have just reached their target or stop, before their minute is over: n, buy, sell = what is still open,
+// closed, full, part, stops, tgt = the figures of the boxes with them taken off
+export type LiveNow = { openNow: number; total: number; hi: number; n: number; buy: number; sell: number; closed: number; full: number; part: number; stops: number; tgt: number };
+export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = false, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
+  product: Product; keepQ?: boolean; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
   candles: C1[]; readAt: number; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
@@ -129,7 +137,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, closed, m
   useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[] }); setTf(s.tf); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
   useEffect(() => { memSet("gd-live", { tf, L, hl }); }, [tf, L, hl]);
   useEffect(() => { const id = setInterval(() => setSec(Date.now()), 1000); return () => clearInterval(id); }, []);
-  const rows = useMemo(() => liveRows(bk, adj), [bk, adj]);
+  const rows = useMemo(() => liveRows(bk, adj, keepQ), [bk, adj, keepQ]);
 
   // the candles of the timeframe, the M5 EMA at each one, the profiles and the ZigZag
   const [hists, setHists] = useState<Record<number, Hist>>({}), [histErr, setHistErr] = useState("");
@@ -482,8 +490,28 @@ export default function LiveChart({ product, candles, readAt, bk, adj, closed, m
   // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
   const live = tick && offset ? tick : null, pxNow = live?.px ?? bk.px, dPx = live && bk.px != null ? live.px - bk.px : 0;
   const plNow = (r: LiveRow) => (r.pl == null ? null : r.pl + dPx * r.dir * r.openLot * 100);
-  const openNow = (bk.n ? tiles.open : 0) + rows.reduce((a, r) => a + (r.pl == null ? 0 : dPx * r.dir * r.openLot * 100), 0);
-  const total = tiles.closed + openNow, hi = Math.max(high ?? total, total), lotsB = bk.lots.buy, lotsS = bk.lots.sell;
+  // 29 Dec (user): the page closes a trade in the second its target or its stop on touch is reached, as the account in MT5 does, and not when the
+  // minute is over: from that second it (or the part that leaves at the first target) is in Closed today at that price and no longer open. The
+  // minute's own candle still decides: when it did not get there, the trade is open again
+  const outRef = useRef(new Map<string, number>());
+  const outs = new Map<string, { t: number; why: "target" | "stop"; px: number; lot: number; v: number; left: number }>();
+  for (const r of rows) {
+    const why = reached(r), px = why === "target" ? r.t1 : why === "stop" ? r.emg ?? r.stop : null; if (!why || px == null || r.pl == null || bk.px == null || !(r.openLot > 0)) { outRef.current.delete(r.key); continue; }
+    const t = outRef.current.get(r.key) ?? live?.t ?? Date.now(), lot = why === "stop" ? r.openLot : Math.min(r.openLot, r.t1Lot); outRef.current.set(r.key, t);
+    outs.set(r.key, { t, why, px, lot, v: ((r.pl + (px - bk.px) * r.dir * r.openLot * 100) * lot) / r.openLot, left: r.openLot - lot });
+  }
+  const whole1 = (k: string) => { const o = outs.get(k); return !!o && o.left < 0.005; };
+  const now1 = (() => {
+    const x = { n: bk.n, buy: bk.lots.buy, sell: bk.lots.sell, closed: tiles.closed, full: 0, part: 0, stops: bk.n ? tiles.stops : 0, tgt: bk.n ? tiles.tgt : 0,
+      openNow: (bk.n ? tiles.open : 0) + rows.reduce((a, r) => a + (r.pl == null ? 0 : dPx * r.dir * r.openLot * 100), 0) };
+    for (const r of rows) { const o = outs.get(r.key); if (!o) continue; const k = o.lot / r.openLot;
+      if (o.left < 0.005) { x.n--; x.full++; } else x.part++;
+      if (r.dir === 1) x.buy -= o.lot; else x.sell -= o.lot;
+      x.closed += o.v; x.openNow -= (plNow(r) ?? 0) * k; x.stops -= (r.plStop ?? 0) * k;
+      x.tgt -= ((r.t1 == null || r.hit ? r.pl! : r.pl! + (r.t1 - bk.px!) * r.dir * r.openLot * 100)) * k; }
+    if (!x.n) x.openNow = x.stops = x.tgt = 0;
+    return x; })();
+  const openNow = now1.openNow, total = now1.closed + openNow, hi = Math.max(high ?? total, total), lotsB = now1.buy, lotsS = now1.sell;
   const m5Left = 300 - Math.floor((sec / 1000) % 300), cd = `${Math.floor(m5Left / 60)}:${String(m5Left % 60).padStart(2, "0")}`;
   const rl = ruler?.b ? { usd: ruler.b.p - ruler.a.p, min: Math.round(Math.abs(ruler.b.t - ruler.a.t) / 60) } : null;
   const sorted = [...rows].sort((a, b) => b.t0 - a.t0);
@@ -553,27 +581,27 @@ export default function LiveChart({ product, candles, readAt, bk, adj, closed, m
     {(!fs || fsMore) && <>
     {(fs || !top) && <div className="gd-live-panel">
       <div><span>Open now</span><b className={tone(Math.round(openNow))}>{money(openNow)}</b></div>
-      <div><span>Closed today</span><b className={tone(Math.round(tiles.closed))}>{money(tiles.closed)}</b></div>
+      <div><span>Closed today</span><b className={tone(Math.round(now1.closed))}>{money(now1.closed)}</b></div>
       <div><span>Today&apos;s total</span><b className={tone(Math.round(total))}>{money(total)}</b><small>high so far {money(hi)}</small></div>
       <div><span>Fall from the high</span><b className={tone(Math.round(total - hi))}>{money(total - hi)}</b></div>
       <div><span>Lots buy / sell / net</span><b>{lots(lotsB)} / {lots(lotsS)} / {lots(lotsB - lotsS)}</b></div>
-      <div><span>At the stops</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.stops : 0)))}>{money(tiles.closed + (bk.n ? tiles.stops : 0))}</b><small>emergency stop for second-close trades</small></div>
-      <div><span>Best case at the targets</span><b className={tone(Math.round(tiles.closed + (bk.n ? tiles.tgt : 0)))}>{money(tiles.closed + (bk.n ? tiles.tgt : 0))}</b></div>
+      <div><span>At the stops</span><b className={tone(Math.round(now1.closed + now1.stops))}>{money(now1.closed + now1.stops)}</b><small>emergency stop for second-close trades</small></div>
+      <div><span>Best case at the targets</span><b className={tone(Math.round(now1.closed + now1.tgt))}>{money(now1.closed + now1.tgt)}</b></div>
     </div>}
 
     <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the entry price and its time (PKT)">Entry</th><th>Tide</th><th>Exit</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); banked = the part closed at the first target, already in Closed today">Open P/L</th><th title={`the product's demo account${demo?.login ? ` ${demo.login}` : ""} in MT5: the part still open at the broker's price now, every second (a buy at the bid, a sell at the ask, as MT5 shows it, before commission and swap); beside it its lot and its real price in`}>Demo (MT5)</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
-        const at = reached(r); return <tr key={r.key} className={sel === r.key ? "gd-on" : ""} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
+        const o = outs.get(r.key), at = o?.why, gone = whole1(r.key), hms = o ? new Date(o.t + PKT * 60000).toISOString().slice(11, 19) : ""; return <tr key={r.key} className={`${sel === r.key ? "gd-on" : ""}${gone ? " gd-live-out" : ""}`} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">
           <td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{tfName(r.tf)}</td><td><i className="gd-dot" style={{ background: r.dir === 1 ? BUY_COL : SELL_COL }} />{r.dir === 1 ? "buy" : "sell"}</td>
-          <td>{lots(r.lot)}{r.openLot < r.lot ? <small className="gd-sub"> ({lots(r.openLot)} open)</small> : null}</td><td>{r.e.toFixed(2)}<small className="gd-sub"> · {new Date(r.t0 + 18000000).toISOString().slice(11, 16)}</small></td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
-          <td className={pl == null ? "" : tone(Math.round(pl))}><b>{pl == null ? "—" : money(pl)}</b>{r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
-          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{at ? <b title={`the price has reached the ${at}; the page books it when this minute is over, the demo account at once`}>{at} reached</b> : status(r)}</td></tr>; })
+          <td>{lots(r.lot)}{gone ? null : r.openLot < r.lot || o ? <small className="gd-sub"> ({lots(o ? o.left : r.openLot)} open)</small> : null}</td><td>{r.e.toFixed(2)}<small className="gd-sub"> · {new Date(r.t0 + 18000000).toISOString().slice(11, 16)}</small></td><td>{r.tide ?? "—"}</td><td>{r.exit}</td>
+          <td className={gone ? tone(Math.round(o!.v)) : pl == null ? "" : tone(Math.round(pl))}>{gone ? <><b>{money(o!.v)}</b><small className="gd-sub"> closed</small></> : <b>{pl == null ? "—" : money(o ? (pl * o.left) / r.openLot : pl)}</b>}{o && !gone ? <small className="gd-sub"> ({money(r.part + o.v)} banked)</small> : r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({money(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
+          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{o ? <b title={`the price reached the ${at} (${o.px.toFixed(2)}) at ${hms} PKT; the 1-minute candle confirms it when the minute is over`}>{gone ? `closed ${hms}` : "first target hit"}<small className="gd-sub"> · {gone ? at : hms}</small></b> : status(r)}</td></tr>; })
         : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
-        {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={3}>All open</td><td>{lots(bk.lots.t)}</td><td colSpan={3} /><td className={tone(Math.round(openNow))}><b>{money(openNow)}</b></td>
+        {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={3}>All open</td><td>{lots(now1.buy + now1.sell)}</td><td colSpan={3} /><td className={tone(Math.round(openNow))}><b>{money(openNow)}</b></td>
           <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots{demoSum.off ? `, ${demoSum.off} not listed` : ""}</small></> : "…"}</td><td colSpan={5} /></tr> : null}</tbody></table></div>
     {fs && under}
     </>}
-    {top && topAt ? createPortal(top({ openNow, total, hi }), topAt) : null}
+    {top && topAt ? createPortal(top({ ...now1, total, hi }), topAt) : null}
   </div>;
 }
 export type { Bar };

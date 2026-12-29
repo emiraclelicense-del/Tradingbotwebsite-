@@ -10,7 +10,7 @@ import { minutePx, type FourData } from "./four";
 import { kReader, type M1 } from "./kread";
 import type { BrRow, RrRow, ScriptZone } from "./engine";
 import { LIVE_FILL } from "../live-fill";
-import { offAt, tpSteps } from "./site-rows";
+import { MOVING, offAt, tpSteps } from "./site-rows";
 import { BREAK_TFS, closedAt, hours, lonHour, nyMin, pulseAt, pulseRule } from "./h1";
 
 /** a zone of zone_log: [chart, id (ms), side 1 / -1, top, bottom, SL, marked, first touch, left the list, mitigated] (minutes, 0 = not yet) */
@@ -30,8 +30,9 @@ const utcM = (m: number) => new Date(m * 60000).toISOString().slice(0, 19).repla
 
 export const h1Of = hours, h1At = closedAt;
 
-/** the waiting levels within `range` $ of the last price, each as a row entered at minute `nowM`; dTrend = the daily trend of Golden Flow V1 (quiet[day].t) */
-export function waitRows(w: Waits, four: FourData | null | undefined, has: (key: string) => boolean, opt: { nowM?: number; range?: number; dTrend?: number } = {}): WaitRows {
+/** the waiting levels within `range` $ of the last price, each as a row entered at minute `nowM`; dTrend = the daily trend of Golden Flow V1 (quiet[day].t),
+ *  dayOpen = the open of the trading day (d1[day][0]) */
+export function waitRows(w: Waits, four: FourData | null | undefined, has: (key: string) => boolean, opt: { nowM?: number; range?: number; dTrend?: number; dayOpen?: number } = {}): WaitRows {
   const out: WaitRows = { px: NaN, due: [], list: [], script: [], skipped: [], brk: [], rb: [], rc: [], km: {} };
   const px = minutePx(four); if (!px) return out;
   let last = px.c.length - 1; while (last >= 0 && Number.isNaN(px.c[last])) last--;
@@ -70,6 +71,9 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
         const open = tr ? (a >= 20 && a < 25) || (a >= 26 && a <= 40) : (a >= 21 && a < 25) || a > 40;
         const why = a < 20 ? `SKIP RANGING ADX ${a.toFixed(1)}` : open && nyNow >= 480 && nyNow < 540 ? "PAUSE: NEW YORK FIRST HOUR" : open && nyNow >= 960 && nyNow < 1140 ? "PAUSE: LATE HOURS" : "";
         if (!why || g?.[0] === "BLOCK") continue;
+        // 29 Dec: moving day (E1 2 x H1 ATR or more beyond the day's open): a trade of the script itself, not a RANGING skip. The site writes no
+        // row for it (site-rows.ts), so without the script's limits (its alert stopped) an order here would be a trade the page does not have
+        if (a < 20 && opt.dayOpen != null && ((e1 - opt.dayOpen) * dir) / (H.atr[closedAt(H, now)] ?? NaN) > MOVING) continue;
         out.skipped.push({ ...base, result: "blocked", adx: a, pot: "SKIP", gate: "", reason: why });
       }
       add(key, { play: 0, tf, dir, type: "limit", level: e1, stop: sl });

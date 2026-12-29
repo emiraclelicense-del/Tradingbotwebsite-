@@ -99,7 +99,7 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
   // being there does not mean that the rules skip it
   const utc = (s: string) => Date.parse(/Z$|\+00:?0?0?$/.test(s) ? s : `${s.replace(" ", "T")}Z`);
   const young = new Set<string>(all.filter((x) => { const y = x as { touch?: string; limits?: unknown; trig?: unknown; t?: string }, t = utc(String((y.limits ? y.touch : "") || (typeof y.trig === "string" ? y.trig : "") || y.t || y.touch || "").trim()); return now < (Math.floor(t / 60000) + 1) * 60000 + 3000; }).map((x) => x.key));
-  const o = waitRows(w, data.four, (k) => have.has(k), { dTrend: (data.quiet?.[tradingDayOf(now)] as { t?: number } | undefined)?.t }), list: WaitLine[] = [];
+  const o = waitRows(w, data.four, (k) => have.has(k), { dTrend: (data.quiet?.[tradingDayOf(now)] as { t?: number } | undefined)?.t, dayOpen: data.d1?.[tradingDayOf(now)]?.[0] }), list: WaitLine[] = [];
   if (!o.list.length) return { px: o.px, near: 0, list, due: o.due, have, young };
   // the nearest level counts first in the 7% side limit, and all of them after the trades already there
   addKm(o.km); addSeen(Object.fromEntries([...o.list].sort((a, b) => Math.abs(a.level - o.px) - Math.abs(b.level - o.px)).map((x, i) => [x.key, now + i])));

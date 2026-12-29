@@ -15,6 +15,8 @@ export type SiteRow = { key: string; symbol: string; tf: string; side: string; c
 /** a stored row the site wrote itself and the script has not reported yet */
 export const isSiteRow = (r: { key?: unknown; from_history?: unknown; result?: unknown }) => r.from_history === false && (String(r.key).startsWith("GBRK|") || /^GR[BC]\|/.test(String(r.key)) || (String(r.key).startsWith("BGXI|") && r.result === "blocked"));
 
+/** from this distance of E1 from the day's open (in H1 ATRs, the script's limit is 2) a RANGING Bounce is the script's own trade (moving day) */
+export const MOVING = 1.989;
 const H4 = 240, ADX_EDGE = 0.06, SPLIT2_LOW = 8, SPLIT2_X = 2, SPLIT_BE = 1;
 // Golden_Break.pine blockAt: the stop order is off in the closed hours (16:45-18:15 New York, Friday 16:45 to Sunday 19:00) and around the
 // US jobs report (first Friday of the month, 07:30-09:00 New York)
@@ -124,7 +126,7 @@ export function siteRows(px: Px, zones: WZone[], gates: Record<string, WGate>, a
       const g = newest[grp(tf)]?.[dir === 1 ? "buy" : "sell"].split("|")[2]?.split(",") ?? [], o = dayOpen(tM), dist = Number.isNaN(o) ? NaN : ((e1 - o) * dir) / atr;
       // Rule 1 (Sunday 19:00-22:00 New York): a with-trend trade against the H4 trend is marked and not taken
       const gap = t === 1 && ny >= 1140 && ny < 1320 && new Date((tM - 300) * 60000).getUTCDay() === 0 ? h4Gap(px, tM) : 0, r1 = gap * dir < 0;
-      if (a < 20 - ADX_EDGE && g[10] === "NONE" && !(gap && Math.abs(gap) < 1) && !(dist > 1.989) && !(Number(tf) >= 20 && busy.has(tf))) {
+      if (a < 20 - ADX_EDGE && g[10] === "NONE" && !(gap && Math.abs(gap) < 1) && !(dist > MOVING) && !(Number(tf) >= 20 && busy.has(tf))) {
         const o1 = isoM(tM), step = (e4 - e1) / 3, tfM = Number(tf);
         out.push({ key: `BGXI|${id}`, symbol: "XAUUSD", tf, side: dir === 1 ? "buy" : "sell", closed_at: o1, opened_at: o1, result: "blocked", best_run: null, runs: null, entry: [0, 1, 2, 3].map((k) => f3(e1 + k * step)).join(", "), stop_loss: f3(sl),
           take_profit: tpSteps(tfM, d).map((x) => f3(e1 + dir * x)).join(" / "), tp_hit: null, filled: null, max_move: null, max_against: null, trend: t === 1 ? "with" : "against", market: "ranging", adx: Math.round(a * 10) / 10, pot: "SKIP", reason: `SKIP RANGING ADX ${a.toFixed(1)}`,

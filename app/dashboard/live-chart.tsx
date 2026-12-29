@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
-import { COST, SESSION_LABELS, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
+import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
 import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
 import { nyMinuteOfDay } from "../trading-day";
@@ -52,7 +52,7 @@ export function liveRows(bk: OpenBook, adj: number): LiveRow[] {
   return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
     // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
     const moved = r.ls != null || b.f > 0 || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
-    const emg = moved ? null : r.es != null ? e - dir * r.es : r.rtc?.on ? e - dir * r.rtc.ed : null;
+    const emg = moved ? null : emergencyOf(b);   // 29 Dec: also a trade without the second close (an M5 close $10 against, $20 on touch)
     const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
     return { key: `${r.tk ?? r.key}${b.q ? "|q" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
       stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on) };
@@ -361,7 +361,7 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
     if (L.lines) for (const r of rows) { const c = (r.pl ?? 0) + r.part >= 0 ? G : R, on = !sel || sel === r.key, tag = `${SHORT[r.play]} ${tfName(r.tf)}`;
       if (!on) continue;
       add(r.e, c, LC.LineStyle.Solid, `${tag} entry`, sel === r.key);
-      if (r.stop != null) add(r.stop, c, LC.LineStyle.Dashed, r.m5Stop != null ? "M5-close stop" : "stop", sel === r.key);
+      if (r.stop != null) add(r.stop, c, LC.LineStyle.Dashed, r.emg != null ? "M5-close stop" : "stop", sel === r.key);
       if (r.emg != null) add(r.emg, c, LC.LineStyle.SparseDotted, "emergency", sel === r.key);
       if (r.t1 != null && !r.hit) add(r.t1, c, LC.LineStyle.LargeDashed, "first target", sel === r.key); }
     if (L.open && dayOpen) add(dayOpen.o, "#8A9692", LC.LineStyle.Dotted, "day open 18:05 NY");

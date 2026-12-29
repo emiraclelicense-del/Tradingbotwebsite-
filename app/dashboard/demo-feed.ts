@@ -5,7 +5,7 @@ import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
-import { COST, addKm, rowMapExitMs, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { COST, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import type { AcctMode } from "../golden-demos/acct-lines";
 
 const f2 = (v: number | null | undefined, d = 2) => (v == null || !Number.isFinite(v) ? "" : v.toFixed(d));
@@ -21,6 +21,11 @@ function targetOf(r: Row, t1: number | null): [number, number | null] {
   if (h.startsWith("Guard")) return [0.3, t1];
   return [0.5, t1];
 }
+
+// 29 Dec: the stop that waits at the broker. A trade whose stop is the close of an M5 candle $10 against it is not out when that price is
+// touched, only at its emergency stop $20 from the entry (Guard $15): the accounts had the $10 as a stop on touch, so a Bounce could be
+// closed there while the page still held it (127 of 4,509 Grid trades since 26 Oct). The page's M5 close reaches them as a closed trade
+const brokerStop = (x: BookRow): number | null => (x.m5 ? emergencyOf(x) : x.stopMin ?? x.stop);
 
 // 28 Dec (faster): the same data with only the rows from RECENT_DAYS days before the start day on. A trade of the start day or later
 // needs no older row (the candles stay whole), and the old ones took nine tenths of the time: checked against every row since October
@@ -51,7 +56,7 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
     // a quarter held: its stop is the entry, it leaves at `until` at the latest
     if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
     const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;
-    out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(x.stopMin ?? x.stop, 3), f2(tp, 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
+    out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(brokerStop(x), 3), f2(tp, 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
     // before its first target: the quarter it would keep, and whether it would be kept if the target were reached now
     if (form && !x.hit && tp != null && part > 0 && r.play !== 2 && r.play !== 4) Q.push(["Q", key(r), sd(x.dir), f2(qLotOf(whole, part)), keep, "", "", "", String(t0), f2(x.e, 3)].join("|"));
   }

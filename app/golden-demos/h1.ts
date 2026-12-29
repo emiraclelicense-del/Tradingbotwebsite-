@@ -45,3 +45,14 @@ export function h4Gap(px: Px, m: number): number {
   for (let i = 0; i < px.c.length; i++) { if (Number.isNaN(px.c[i])) continue; const k = Math.floor((px.pb + i + 120) / 240); if (k >= end) break; if (k !== k0) { put(); k0 = k; } last = px.c[i]; }
   put(); return f - g;
 }
+
+/** Golden Pulse stops a Reclaim: H1 efficiency (12) e, the day's range in H1 ATR (14) r */
+export const pulseRule = (e: number, r: number) => (e < 0.15 && (r < 2 || r >= 4)) || (e >= 0.15 && e < 0.3 && r < 2);
+/** its two readings at minute m: from closed H1 candles, the day's range (from 22:00 UTC) up to the minute before m */
+export function pulseAt(px: Px, H: H1, m: number): { eff: number; drr: number } | null {
+  const i = closedAt(H, m); if (i < 13 || H.atr[i] == null) return null;
+  let den = 0; for (let k = i - 11; k <= i; k++) den += Math.abs(H.c[k] - H.c[k - 1]);
+  const day = Math.floor((m - 1320) / 1440) * 1440 + 1320; let hi = -Infinity, lo = Infinity;
+  for (let k = Math.max(day, px.pb); k < m && k - px.pb < px.c.length; k++) { const v = px.h[k - px.pb]; if (Number.isNaN(v)) continue; hi = Math.max(hi, v); lo = Math.min(lo, px.l[k - px.pb]); }
+  return hi > lo ? { eff: den > 0 ? Math.abs(H.c[i] - H.c[i - 12]) / den : 0, drr: (hi - lo) / H.atr[i]! } : null;
+}

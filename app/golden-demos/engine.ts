@@ -4,7 +4,7 @@ import { boRows, gridTaken, type BoCand, type BoKeep } from "../golden-breakout/
 import { addDay, nyMinuteOfDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { dayCutMs, earlyCutMs } from "../early-close";
 import { LIVE_FILL } from "../live-fill";
-import { BREAK_TFS } from "./h1";
+import { BREAK_TFS, pulseRule } from "./h1";
 import { isSiteRow } from "./site-rows";
 import PULSE from "./pulse.json";
 import SWEEP from "./sweep.json";
@@ -147,7 +147,6 @@ export type ScriptZone = { d2?: string; minFix?: string; exitClosed?: boolean; t
 // day range from 22:00 UTC / H1 ATR(14)) marks of a Reclaim trigger. Golden_Reclaim v1.40 sends them (fields 30-33); older rows:
 // Flow from the gate inputs, Pulse readings recalculated on OANDA 1-minute candles (pulse.json).
 export const PULSE_V = PULSE as unknown as Record<string, [number, number]>;
-export const pulseRule = (e: number, r: number) => (e < 0.15 && (r < 2 || r >= 4)) || (e >= 0.15 && e < 0.3 && r < 2);
 export function flowPulse(key: string, side: string, p: string[]) {
   if (!key.startsWith("GRC|")) return { fl: null, eff: null, drr: null, pu: null, fpSrc: "" };
   if (p.length >= 34 && p[31] !== "") return { fl: p[30] === "1", eff: Number(p[31]), drr: p[32] === "" ? null : Number(p[32]), pu: p[33] === "1", fpSrc: "script" };
@@ -231,6 +230,9 @@ const ONE = ONE_LOT;
 // the Golden Map exit time of a row: its exit point, else the script's close, else its trading day's 16:45 New York close
 // the exit a row works with: its exit point's, else (still open) the one its Golden Map label names
 export const usedOf = (r: Row): string => { const h = r.mapHow ?? ""; return r.mx?.used ?? (h.startsWith("Strike") ? "Strike" : h.startsWith("Guard") ? "Guard" : h === "Rebound 3-zone target" ? h : "Run"); };
+/** 29 Dec: the emergency stop of an open trade that is stopped only by the close of an M5 candle (on touch): with the second close or the Rebound
+ *  two-close stop their own, else $20 from the entry as the scripts have it (Guard $15); null = its stop works on touch */
+export const emergencyOf = (b: BookRow): number | null => (b.e == null || !b.m5 && b.r.es == null && !b.r.rtc?.on ? null : b.e - b.dir * (b.r.es ?? (b.r.rtc?.on ? b.r.rtc.ed : usedOf(b.r) === "Guard" ? 15 : 20)));
 export const rowMapExitMs = (r: Row) => {
   const m = Date.parse(r.mx?.t || ""); if (Number.isFinite(m)) return m;
   const e = Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || ""); if (Number.isFinite(e)) return e;
@@ -666,7 +668,7 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
     if (eaErr) errors.push("Could not load the demo account trades.");
     const lv: Live[] = liveRows(eaRows ?? []);
     // Golden Rebound / Reclaim script results
-    const rrRows: Record<string, unknown>[] = rrRes.rows;
+    const rrRows: Record<string, unknown>[] = (rrRes.rows as Record<string, unknown>[]).filter((r) => !isSiteRow(r) || liveOk(r));
     const toRr = (r: Record<string, unknown>): RrRow => {
       const cur = String(r.virtual_info ?? ""), orig = ORIG_V[String(r.key)];
       const p = (orig ?? cur).split("|");

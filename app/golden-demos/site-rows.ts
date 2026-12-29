@@ -11,9 +11,9 @@ import { BREAK_TFS, closedAt, h4Gap, hours, lonHour, nyMin, type H1, type Px } f
 import type { WGate, WZone } from "./waiting";
 
 export type SiteRow = { key: string; symbol: string; tf: string; side: string; closed_at: string; opened_at: string; result: string; best_run: null; runs: null; entry: string; stop_loss: string; take_profit: string | null; tp_hit: null; filled: null; max_move: number | null; max_against: number | null;
-  trend: string | null; market: string | null; adx: number; pot: string | null; reason: string | null; gate_info: string | null; virtual_info: string; from_history: false };
+  trend: string | null; market: string | null; adx: number | null; pot: string | null; reason: string | null; gate_info: string | null; virtual_info: string; from_history: false };
 /** a stored row the site wrote itself and the script has not reported yet */
-export const isSiteRow = (r: { key?: unknown; from_history?: unknown; result?: unknown }) => r.from_history === false && (String(r.key).startsWith("GBRK|") || (String(r.key).startsWith("BGXI|") && r.result === "blocked"));
+export const isSiteRow = (r: { key?: unknown; from_history?: unknown; result?: unknown }) => r.from_history === false && (String(r.key).startsWith("GBRK|") || /^GR[BC]\|/.test(String(r.key)) || (String(r.key).startsWith("BGXI|") && r.result === "blocked"));
 
 const H4 = 240, ADX_EDGE = 0.06, SPLIT2_LOW = 8, SPLIT2_X = 2, SPLIT_BE = 1;
 // Golden_Break.pine blockAt: the stop order is off in the closed hours (16:45-18:15 New York, Friday 16:45 to Sunday 19:00) and around the

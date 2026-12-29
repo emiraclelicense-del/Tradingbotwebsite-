@@ -6,10 +6,10 @@
 // own engine then decides on it: switches, 7% side limit and lot. Nothing here is read by a demo account.
 import { minutePx, type FourData } from "./four";
 import { kReader, type M1 } from "./kread";
-import { pulseRule, type BrRow, type RrRow, type ScriptZone } from "./engine";
+import type { BrRow, RrRow, ScriptZone } from "./engine";
 import { LIVE_FILL } from "../live-fill";
 import { offAt, tpSteps } from "./site-rows";
-import { BREAK_TFS, closedAt, hours, lonHour, nyMin, type H1, type Px } from "./h1";
+import { BREAK_TFS, closedAt, hours, lonHour, nyMin, pulseAt, pulseRule } from "./h1";
 
 /** a zone of zone_log: [chart, id (ms), side 1 / -1, top, bottom, SL, marked, first touch, left the list, mitigated] (minutes, 0 = not yet) */
 export type WZone = [tf: string, zid: number, dir: number, top: number, bottom: number, sl: number, marked: number, touched: number, out: number, mit: number];
@@ -26,14 +26,6 @@ const RR_WIN = 6900, H4 = 240, OLD_H = 72, REB_MIN_D = 4;
 const isoM = (m: number) => new Date(m * 60000).toISOString().replace(".000Z", "+00:00");
 const utcM = (m: number) => new Date(m * 60000).toISOString().slice(0, 19).replace("T", " ");
 
-/** Golden Pulse of a Reclaim at minute m: H1 efficiency (12) and the day's range (from 22:00 UTC) in H1 ATR (14) */
-export function pulseAt(px: Px, H: H1, m: number): { eff: number; drr: number } | null {
-  const i = closedAt(H, m); if (i < 13 || H.atr[i] == null) return null;
-  let den = 0; for (let k = i - 11; k <= i; k++) den += Math.abs(H.c[k] - H.c[k - 1]);
-  const day = Math.floor((m - 1320) / 1440) * 1440 + 1320; let hi = -Infinity, lo = Infinity;
-  for (let k = Math.max(day, px.pb); k < m && k - px.pb < px.c.length; k++) { const v = px.h[k - px.pb]; if (Number.isNaN(v)) continue; hi = Math.max(hi, v); lo = Math.min(lo, px.l[k - px.pb]); }
-  return hi > lo ? { eff: den > 0 ? Math.abs(H.c[i] - H.c[i - 12]) / den : 0, drr: (hi - lo) / H.atr[i]! } : null;
-}
 export const h1Of = hours, h1At = closedAt;
 
 /** the waiting levels within `range` $ of the last price, each as a row entered at minute `nowM`; dTrend = the daily trend of Golden Flow V1 (quiet[day].t) */

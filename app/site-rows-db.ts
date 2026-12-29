@@ -1,17 +1,19 @@
-// Server only (28 Dec, late entries): the rows the site writes itself (golden-demos/site-rows.ts), worked out once for every new gold 1-minute
+// Server only (28 Dec, late entries): the rows the site writes itself (golden-demos/site-rows.ts; 29 Dec: Golden Rebound and Golden
+// Reclaim, golden-demos/rr-rows.ts), worked out once for every new gold 1-minute
 // candle (and every 15 seconds, for a zone or a gate that came in between) and kept for the trading day. Called by the sync of the
 // TradingView rows (/api/tv-sync), which writes them where no row of the script is stored. SITE_ROWS=0 on the server turns it off.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { goldCandles } from "./day-ranges";
+import { dayRanges, goldCandles } from "./day-ranges";
 import { siteRows, type SiteRow, type Touches } from "./golden-demos/site-rows";
 import type { Px } from "./golden-demos/h1";
+import { rrRows, type RrState } from "./golden-demos/rr-rows";
 import type { WGate } from "./golden-demos/waiting";
 import { tradingDayOf, tradingDayStart } from "./trading-day";
 import { zonesNow } from "./waits";
 
 const AGAIN = 15000, LATE = 10 * 60000, DAY = 1440, SPARE = 5 * DAY;
 type Full = Px & { o: Float64Array };
-type State = { day: string; to: number; m1: number; ran: number; px: Full | null; built: number; bounce: Map<string, SiteRow>; brk: SiteRow[]; touches: Touches; busy: Promise<SiteRow[]> | null };
+type State = { day: string; to: number; m1: number; ran: number; px: Full | null; built: number; bounce: Map<string, SiteRow>; brk: SiteRow[]; touches: Touches; rr: Map<string, SiteRow>; rrZones: Map<string, RrState>; trend: number | null; busy: Promise<SiteRow[]> | null };
 const G = globalThis as unknown as { __siteRows?: State };
 
 // the candles as arrays by minute; after the first time only the last two days are written again (all of them once an hour)
@@ -32,16 +34,18 @@ export const siteRowNow = (r: SiteRow) => Date.now() - Date.parse(r.opened_at) <
 /** the site's rows of the trading day; armed = the Bounce keys the script has limits out for or has filled, busy = the charts with a Bounce trade or limits */
 export async function todaysSiteRows(db: SupabaseClient, gates: Record<string, WGate>, armed: Record<string, unknown>, busy: Set<string>): Promise<SiteRow[]> {
   if (process.env.SITE_ROWS === "0") return [];
-  const s = (G.__siteRows ??= { day: "", to: 0, m1: 0, ran: 0, px: null, built: 0, bounce: new Map(), brk: [], touches: new Map(), busy: null });
+  const s = (G.__siteRows ??= { day: "", to: 0, m1: 0, ran: 0, px: null, built: 0, bounce: new Map(), brk: [], touches: new Map(), rr: new Map(), rrZones: new Map(), trend: null, busy: null });
   if (s.busy) return s.busy;
   const work = async () => {
-    const all = () => [...s.bounce.values(), ...s.brk];
+    const all = () => [...s.bounce.values(), ...s.brk, ...s.rr.values()];
     const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1);
     const m1 = data?.[0]?.t ? Math.floor(Date.parse(String(data[0].t)) / 60000) : 0;
     if (!m1 || (m1 === s.m1 && Date.now() - s.ran < AGAIN)) return all();
     const [rows, zones] = await Promise.all([goldCandles(db), zonesNow(db, 1000)]); if (!rows.length) return all();
     const to = toPx(s, rows) + 1, day = tradingDayOf((to - 1) * 60000), fresh = s.day !== day;
-    if (fresh) { s.bounce.clear(); s.brk = []; s.to = 0; s.touches.clear(); }
+    if (fresh) { s.bounce.clear(); s.brk = []; s.to = 0; s.touches.clear(); s.rr.clear(); s.rrZones.clear(); s.trend = null; }
+    // the daily trend of Golden Flow V1 (from the days before: once a trading day)
+    if (s.trend == null) s.trend = await dayRanges(db, true).then((x) => x.days[day]?.t ?? null, () => null);
     // the first time of a trading day (or after a restart) the Golden Break rows of the last five days too (one already stored goes on;
     // one of a day that closed early ends with the first candle of the next one). A Bounce only when its level was reached in the last minutes
     const start = Math.floor(tradingDayStart(day) / 60000), fromK = fresh ? start - 5 * DAY : start, from = s.to ? Math.max(s.to - 2, start) : Math.max(to - 5, start);
@@ -49,6 +53,7 @@ export async function todaysSiteRows(db: SupabaseClient, gates: Record<string, W
     const got = siteRows(px, [...zones.values()], gates, armed, (k) => s.bounce.has(k), from, to, undefined, fromK, busy, s.touches);
     for (const r of got) if (r.key.startsWith("BGXI|")) s.bounce.set(r.key, r);
     s.brk = got.filter((r) => r.key.startsWith("GBRK|"));
+    for (const r of rrRows(px, [...zones.values()], from, to, () => s.trend, s.rrZones)) if (!s.rr.has(r.key)) s.rr.set(r.key, r);
     s.day = day; s.to = to; s.m1 = m1; s.ran = Date.now();
     return all();
   };

@@ -16,7 +16,7 @@ import { BREAK_TFS, closedAt, hours, lonHour, nyMin, pulseAt, pulseRule } from "
 /** a zone of zone_log: [chart, id (ms), side 1 / -1, top, bottom, SL, marked, first touch, left the list, mitigated] (minutes, 0 = not yet) */
 export type WZone = [tf: string, zid: number, dir: number, top: number, bottom: number, sl: number, marked: number, touched: number, out: number, mit: number];
 /** the newest gate alert of a chart: "decision|reason|gate inputs" for a buy and for a sell (Golden Rebound / Reclaim) */
-export type WGate = { t: number; buy: string; sell: string };
+export type WGate = { t: number; buy: string; sell: string; nb?: number; ne?: number };
 export type Waits = { at: number; zones: WZone[]; gates: Record<string, WGate>; armed: Record<string, { pot: string; rel: string }> };
 export type Wait = { key: string; play: number; tf: string; dir: number; type: "limit" | "stop"; level: number; stop: number };
 /** a level the page's candles have reached while its row is not there yet: the row is expected until minute `until` */

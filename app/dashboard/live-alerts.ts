@@ -1,13 +1,13 @@
 // Golden Dashboard, live chart alerts (22 Dec, item 10): each alert has its own on/off (kept in this browser), comes as a
 // sound and a phone / desktop notification while the page is open, and every alert is saved in a log with its time (this
 // browser; Download CSV for the day after the close). Checked at every new 1-minute close.
-export type AlertKey = "open" | "t1" | "close" | "m5" | "near" | "gb10" | "gb20" | "gb30" | "demo" | "feed";
+export type AlertKey = "open" | "t1" | "close" | "m5" | "near" | "gb10" | "gb20" | "gb30" | "demo" | "feed" | "tv";
 export const ALERTS: [AlertKey, string][] = [
   ["open", "A trade opened"], ["t1", "First target hit"], ["close", "A trade closed (with $)"], ["m5", "First M5 close against a second-close trade"],
   ["near", "Price within $2 of a stop or emergency stop"], ["gb10", "Give-back: −$1,000 from the high within 30 min"], ["gb20", "Give-back: −$2,000 within 30 min"],
-  ["gb30", "Give-back: −$3,000 within 30 min"], ["demo", "A demo-account trade the page doesn't have, or the other way round"], ["feed", "Minutes missing from the price feed"]];
+  ["gb30", "Give-back: −$3,000 within 30 min"], ["demo", "A demo-account trade the page doesn't have, or the other way round"], ["feed", "Minutes missing from the price feed"], ["tv", "A TradingView alert stopped sending"]];
 export type AlertSet = Record<AlertKey, boolean> & { sound: boolean; notify: boolean };
-export const ALERT_DEFAULT: AlertSet = { open: true, t1: true, close: true, m5: true, near: true, gb10: true, gb20: true, gb30: true, demo: true, feed: true, sound: true, notify: false };
+export const ALERT_DEFAULT: AlertSet = { open: true, t1: true, close: true, m5: true, near: true, gb10: true, gb20: true, gb30: true, demo: true, feed: true, tv: true, sound: true, notify: false };
 export type LogRow = { t: number; k: AlertKey; text: string };
 const SET_KEY = "gd-alerts", LOG_KEY = "gd-alert-log", LOG_MAX = 3000;
 export function loadSet(): AlertSet { try { return { ...ALERT_DEFAULT, ...JSON.parse(localStorage.getItem(SET_KEY) || "{}") }; } catch { return ALERT_DEFAULT; } }

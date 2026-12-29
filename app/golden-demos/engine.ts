@@ -3,7 +3,7 @@ import { addSeen, seenOf } from "./seen";
 import { boRows, gridTaken, type BoCand, type BoKeep } from "../golden-breakout/breakout";
 import { addDay, nyMinuteOfDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { dayCutMs, earlyCutMs } from "../early-close";
-import { LIVE_FILL } from "../live-fill";
+import { isBackup, LIVE_FILL } from "../live-fill";
 import { BREAK_TFS, pulseRule } from "./h1";
 import { isSiteRow } from "./site-rows";
 import PULSE from "./pulse.json";
@@ -621,7 +621,7 @@ export async function loadGolden(supabase: any, opt: { live?: boolean; since?: s
     const f4 = (dayApi as { four?: FourData } | null)?.four, pxEnd = f4?.px && f4.pb != null ? f4.pb + f4.px.split(";").length - 1 : -1;
     const liveOk = (r: Record<string, unknown>, days = false) => { const t = Date.parse(String(r.opened_at)); return kNow.has(String(r.key).replace("XAUUSD|", "")) && pxEnd >= Math.floor(t / 60000) - 1 && (days || Date.now() - t < 26 * 3600000); };
     // and the rows the site wrote itself in the minute the level was reached (site-rows.ts), until the script's own row replaces them
-    const rows: Record<string, unknown>[] = (bRes.rows as Record<string, unknown>[]).filter((r) => (r.reason !== LIVE_FILL && !isSiteRow(r)) || liveOk(r));
+    const rows: Record<string, unknown>[] = (bRes.rows as Record<string, unknown>[]).filter((r) => (r.reason !== LIVE_FILL && !isSiteRow(r)) || liveOk(r, isBackup(r)));
     if (bRes.error) errors.push("Could not load the TradingView history.");
     const toZone = (r: Record<string, unknown>): ScriptZone => {
       const v = String(r.virtual_info ?? "").split("|");
@@ -1015,7 +1015,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       times: [["Opened (E1 filled)", z.touch], ["Closed", z.exitT ? isoUtc(z.exitT) : bxFix ? isoUtc(unixUtc(String(bxFix))) : ""], ["OB", obIso]], trend: z.trend === "with" || z.trend === "against" ? z.trend : null, market: z.market ? `${z.market[0].toUpperCase()}${z.market.slice(1)} market${z.adx != null ? ` · ADX ${z.adx.toFixed(1)}` : ""}` : z.adx != null ? `H1 ADX ${z.adx.toFixed(1)}` : "",
       pot: z.pot, gate: z.gate ? `Gate ${z.gate.split(",")[29] || "NONE"} · ${z.gate.split(",")[32] || ""}` : "",
       levels: [...z.limits.map((p, k) => [`E${k + 1}`, p, k < n] as [string, string, boolean]), ...(low6(z.tf) ? [["Stop 100p (M5 close)", stop100(z.entry, z.side), false] as [string, string, boolean]] : []), [low6(z.tf) ? "Zone SL" : "SL", z.sl, false]],
-      exitSub: [`Script: ${z.reason === LIVE_FILL ? "running" : z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
+      exitSub: [`Script: ${z.reason === LIVE_FILL ? (z.gate.includes(",SITE,~") ? "alert silent, written by the site" : "running") : z.result}${z.tpHit ? ` · TP hit ${z.tpHit}` : ""}`, ...(z.exitPx != null ? [`Exit ${z.exitPx}`] : []), ...(z.reason ? [z.reason] : [])],
       moveFor: z.maxMove == null ? "" : `+${z.maxMove.toFixed(1)}p`, moveAgainst: z.maxAgainst == null ? "" : `-${Math.abs(z.maxAgainst).toFixed(1)}p`, details: [...(z.d2 ? [z.d2] : []), ...(z.minFix ? [minNote(z.minFix)] : []), ...(z.recalc ? [recalcNote(z.recalc, z.recalcGap)] : []), ...(bxFix ? [EXIT_FIX_NOTE] : []), ...(z.exitClosed ? ["Exit time = the row's closed time (the chart candle it closed in): this script version did not send its exit minute"] : []), ...(z.runs ? [`Runs: ${z.runs}`] : [])], zid: (z.key.split("|").pop() ?? "").split("_")[0],
       rl: rlMake([r1Yes(z) && "Rule 1", fedMark(Date.parse(z.touch) / 1000) && "News rule", mdLive(z) && "Moving day", nyFirst(z.touch) && "New York first hour", lateHours(z.touch) && "Late hours", !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], !(relTagOf(z) && !swOn), !(relTagOf(z) && !swOn), z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) };   // switches off: a zone the script released (B / C) = the gate's skip, as in DEMO V1
   };

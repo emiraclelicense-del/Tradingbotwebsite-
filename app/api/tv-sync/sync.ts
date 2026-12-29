@@ -5,7 +5,8 @@ import { addDay, tradingDayOf } from "../../trading-day";
 import { LIVE_FILL } from "../../live-fill";
 import { noteTvMark } from "../../tv-mark";
 import { isSiteRow } from "../../golden-demos/site-rows";
-import { siteRowNow, todaysSiteRows } from "../../site-rows-db";
+import { armedNow, siteRowNow, todaysSiteRows } from "../../site-rows-db";
+import type { Heard } from "../../golden-demos/bounce-own";
 import { saveWaits } from "../../waits";
 import type { WGate } from "../../golden-demos/waiting";
 
@@ -187,7 +188,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // not), so the row is written at the fill as a running one; the script's own report replaces it
   const liveFills = new Map<string, { t: number; row: Row }>();
   // 28 Dec (waiting orders, on paper): the newest gate alert of each chart and the Bounce limits that are out now (app/waits.ts)
-  const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; ev: string; pot: string; rel: string }>();
+  const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; ev: string; pot: string; rel: string }>(), lastSaid: Record<string, number> = {};
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
@@ -200,7 +201,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     // (play 1, keys "GRB|...") and Golden Reclaim (play 2, "GRC|...") per zone; its zone / gate alerts are for the EA.
     // item: trigger unix|play|trade side|zone id|E1|SL|d|level|stop|traded|why|gate|own result|v0..v6|move for|move against|break|touch|2b|beyond|gate inputs
     if (a.src === "rr") {
-      if (a.event === "gate" && symbol === "XAUUSD" && typeof a.buy === "string" && typeof a.sell === "string" && typeof a.t === "number" && !(gates[tf]?.t > a.t)) gates[tf] = { t: a.t, buy: a.buy, sell: a.sell };
+      if (a.event === "gate" && symbol === "XAUUSD" && typeof a.buy === "string" && typeof a.sell === "string" && typeof a.t === "number" && !(gates[tf]?.t > a.t)) gates[tf] = { t: a.t, buy: a.buy, sell: a.sell, ...(typeof a.nb === "number" && typeof a.ne === "number" ? { nb: a.nb, ne: a.ne } : {}) };
       if (a.event === "history" && typeof a.items === "string")
         for (const item of a.items.split(";")) {
           const p = item.split("|"), unix = Number(p[0]);
@@ -248,6 +249,8 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
     if (oldSched) continue;
     // Bounce Schedule is traded on M1 .. D1 only: alerts of other charts (seconds, weekly ...) never reach its tab
     if ((lpre === "BSCHED|" || gsfx) && !((/^\d+$/.test(tf) && Number(tf) >= 1 && Number(tf) <= 1440) || tf === "D" || tf === "1D")) continue;
+    // 30 Dec: the newest message of each chart's Golden Bounce alert, whatever it says (golden-demos/bounce-own.ts: is the alert silent?)
+    if (lpre === "BGXI|" && symbol === "XAUUSD" && typeof env.time === "number" && !(lastSaid[tf] >= env.time)) lastSaid[tf] = env.time;
     if (a.event === "history" && typeof a.trades === "string") {
       for (const item of a.trades.split(";")) {
         if (!flux && fluxItems.has(`${tf}|${item}`)) continue;
@@ -307,7 +310,8 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
   // 28 Dec (late entries): the Golden Bounces the script skips as RANGING and the Golden Breaks, written by the site in the minute their
   // level is reached (the script reports them when its candle closes / at the day's close; its row then replaces the site's)
-  const lim = [...limitsOut], own = await todaysSiteRows(db, gates, Object.fromEntries(lim.filter(([, x]) => x.ev !== "cancel")), new Set(lim.filter(([, x]) => x.ev === "limits" || x.ev === "fill").map(([k]) => k.split("|")[2]))).catch(() => []);
+  const heard: Heard = { last: lastSaid, out: Object.fromEntries([...limitsOut].map(([k, x]) => [k, { t: x.t, on: x.on, ev: x.ev }])) };
+  const lim = [...limitsOut], own = await todaysSiteRows(db, gates, Object.fromEntries(lim.filter(([, x]) => x.ev !== "cancel")), new Set(lim.filter(([, x]) => x.ev === "limits" || x.ev === "fill").map(([k]) => k.split("|")[2])), heard).catch(() => []);
   const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys(), ...virt.keys(), ...own.map((r) => r.key)])];
   // the rows as stored now: a row that comes out the same is not written again (the minute sync stays light)
   const stored = new Map<string, Record<string, unknown>>();
@@ -393,7 +397,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // the newest gold 1-minute candle (unix s): the demo feed works the trades out again at once when it changes (28 Dec)
   let m1 = 0;
   if (!opt.minute) try { const { data } = await db.from("m1_candles").select("t").eq("symbol", "XAUUSD").order("t", { ascending: false }).limit(1); m1 = data?.[0]?.t ? Math.floor(Date.parse(String(data[0].t)) / 1000) : 0; } catch { m1 = 0; }
-  if (!opt.minute) try { await saveWaits(db, gates, Object.fromEntries([...limitsOut].filter(([, x]) => x.on).map(([k, x]) => [k, { pot: x.pot, rel: x.rel }]))); } catch { /* on paper only: never fails the sync */ }
+  if (!opt.minute) try { await saveWaits(db, gates, armedNow(Object.fromEntries([...limitsOut].filter(([, x]) => x.on).map(([k, x]) => [k, { pot: x.pot, rel: x.rel }])))); } catch { /* on paper only: never fails the sync */ }
   noteTvMark(sig, began);   // the rows and their readings are stored: the open pages may read them (/api/tv-mark, 28 Dec)
   return Response.json({ ok: true, trades: list.length - skipped, sig, m1, k, ...(changes.length ? { frozen_changes: changes.length, logged } : {}), ...(skipped ? { skipped_closed: skipped, fix: "run the tv_trades_result_check SQL in supabase-schema.sql" } : {}) });
 }

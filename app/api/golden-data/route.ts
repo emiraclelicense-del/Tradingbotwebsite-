@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams, fresh = q.has("fresh"), v = /^[0-9a-f]{1,32}$/.test(q.get("v") ?? "") ? q.get("v")! : "";
   // ?maxAge=<seconds, 10-600> (28 Dec, demo feed): wait for a newer copy when the kept one is older (else served at once as before)
+  // ?c=<UTC minute> with v (29 Dec): the copy reaches this 1-minute candle (a trade closed with it, app/exit-mark.ts)
+  const c = /^\d{8}$/.test(q.get("c") ?? "") ? Number(q.get("c")) : 0;
   const ma = Number(q.get("maxAge")), maxAgeMs = Number.isFinite(ma) && ma >= 10 && ma <= 600 ? ma * 1000 : undefined;
   try {
     if (q.get("light") === "1") {
@@ -26,7 +28,7 @@ export async function GET(request: Request) {
       const l = await goldenLight({ from, v, m1, maxAgeMs });
       return new Response(l.body.slice(), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Read-At": l.readAt, "X-Mark": l.v, "X-Ms": l.ms } });
     }
-    const out = await goldenSnap({ fresh, v, maxAgeMs });
+    const out = await goldenSnap({ fresh, v, maxAgeMs, c });
     const br = out.br && /\bbr\b/.test(request.headers.get("accept-encoding") ?? "") ? out.br : null;
     return new Response((br ?? out.body).slice(), {
       headers: {

@@ -542,24 +542,28 @@ export async function loadLive(supabase: any): Promise<{ live: Live[]; error: st
 // Speed (17 Dec): the page reads the script rows the server already read from Supabase and keeps for a minute
 // (/api/golden-data, one compressed answer) and the demo account trades with the visitor's own login. fresh = read again now
 // (after new TradingView rows came in). If the stored copy cannot be read, the page reads Supabase itself as before.
-let dataVer = "";
-export const setDataVer = (v: string) => { dataVer = /^[0-9a-f]{1,32}$/.test(v) ? v : ""; };
+let dataVer = "", dataMin = 0;
+// c (29 Dec) = the candle minute the next copy must reach (a trade closed with that candle), 0 = any
+export const setDataVer = (v: string, c = 0) => { dataVer = /^[0-9a-f]{1,32}$/.test(v) ? v : ""; dataMin = Number.isInteger(c) && c > 0 ? c : 0; };
 // 28 Dec: the mark of the rows the copy shown was read for (its X-Mark; "" = not known): tvwatch.ts compares it with the server's last one
-let copyMark = "";
+let copyMark = "", copyMin = 0;
 export const loadedMark = () => copyMark;
+/** the newest 1-minute candle (UTC minute) of the copy shown, 0 = not known */
+export const loadedMin = () => copyMin;
+export const lastCandle = (d: { four?: { px?: string; pb?: number } | null }) => { const p = d.four?.px; if (!p || !d.four?.pb) return 0; let n = 0; for (let i = p.indexOf(";"); i >= 0; i = p.indexOf(";", i + 1)) n++; return d.four.pb + n; };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadGoldenFast(supabase: any, fresh = false): Promise<GoldenData> {
   try {
     // a fresh read after a change names the rows' mark (tvwatch.ts): every page and visitor with the same mark shares ONE server
     // read (cached by Vercel), instead of one each (20 Dec: the site was paused on the Hobby CPU limit)
-    const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data", fresh ? {} : { cache: "no-store" }), loadLive(supabase)]);
+    const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}${dataMin ? `&c=${dataMin}` : ""}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data", fresh ? {} : { cache: "no-store" }), loadLive(supabase)]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = (await res.json()) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
-    addKm(d.km, d.seen); copyMark = res.headers.get("x-mark") ?? "";
+    addKm(d.km, d.seen); copyMark = res.headers.get("x-mark") ?? ""; copyMin = lastCandle(d);
     return { ...d, live: lv.live, error: lv.error };
   } catch {
-    copyMark = "";
+    copyMark = ""; copyMin = 0;
     return loadGolden(supabase);
   }
 }

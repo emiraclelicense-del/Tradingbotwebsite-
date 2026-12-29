@@ -5,7 +5,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
 import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
-import { addKm, computeGolden, GRID_SW, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
+import { addKm, computeGolden, GRID_SW, lastCandle, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
 import { boKeepable, boKey, boRows, gridTaken, type BoKeep } from "./golden-breakout/breakout";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,7 +34,7 @@ function boKeep(d: GoldenData, gt: [number, number][] | undefined): BoKeep | und
 }
 
 /** gz = gzip of the JSON; br = brotli of the same JSON (about 30 % smaller), made in the background after the copy is read */
-export type Snap = { at: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
+export type Snap = { at: number; c?: number; v: string; body: Uint8Array; br?: Uint8Array; readAt: string };
 type Store = { last: Snap | null; building: Promise<Snap> | null; buildingV?: string; brBusy: boolean };
 const store: Store = ((globalThis as { __goldenSnap?: Store }).__goldenSnap ??= { last: null, building: null, brBusy: false });
 
@@ -65,7 +65,7 @@ async function build(v: string): Promise<Snap> {
   let bk: BoKeep | undefined;
   try { bk = boKeep(d, gt); } catch { bk = undefined; }
   const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
-  const snap: Snap = { at: Date.now(), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
+  const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready
   if (!store.brBusy) {
@@ -80,9 +80,15 @@ async function build(v: string): Promise<Snap> {
 
 /**
  * The kept copy. fresh: read again now. v: the copy of that mark of the TradingView rows (/api/tv-sync "sig").
+ * c (29 Dec): the copy must reach this candle minute (a trade closed with it); a copy that ends before it is read again, once.
  * maxAgeMs: wait for a new read when the kept copy is older (default: never wait; an older copy is served and a new one read behind it).
  */
-export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: number } = {}): Promise<Snap> {
+export async function goldenSnap(o: { fresh?: boolean; v?: string; maxAgeMs?: number; c?: number } = {}): Promise<Snap> {
+  if (o.c && o.v && !o.fresh) {
+    const ok = () => { const l = store.last; return l && l.v === o.v && (l.c ?? 0) >= o.c! ? l : null; };
+    for (let i = 0; i < 4; i++) { const l = ok(); if (l) return l; if (!store.building) break; await store.building.catch(() => undefined); }
+    return ok() ?? store.building ?? startBuild(o.v);
+  }
   const v = o.v ?? "", last = store.last, age = last ? Date.now() - last.at : Infinity;
   const hit = last && !o.fresh && (v ? last.v === v : true) && (o.maxAgeMs == null || age <= o.maxAgeMs) ? last : null;
   // 28 Dec: a copy asked for no mark is read for the rows' last mark when the server knows it (those rows were stored before this read)

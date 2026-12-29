@@ -12,6 +12,7 @@ import { loadedMark, loadedMin, setDataVer } from "./engine";
 // (own server: NEXT_PUBLIC_TV_WATCH_SECONDS=60).
 const EVERY = Math.max(30, Number(process.env.NEXT_PUBLIC_TV_WATCH_SECONDS) || 300) * 1000;
 const QUICK = 5000, SETTLE_S = 8, WAIT_MAX = 20000, GAP = 10000;
+export const HIDDEN_EVERY = 58_000, HIDDEN_MAX = 2 * 3600_000;
 export function watchTvSync(readAt: () => string | undefined, reload: () => unknown, everyMs = EVERY) {
   let alive = true, busy = false, shown = loadedMark(), lastSync = 0, lastRead = 0, newSince = 0, askedC = 0;
   const readAgain = async (sig: string, c = 0) => {
@@ -44,8 +45,16 @@ export function watchTvSync(readAt: () => string | undefined, reload: () => unkn
       await readAgain(m.sig, c);
     } finally { busy = false; }
   };
-  const onShow = () => { if (document.visibilityState === "visible") void tick(); };
-  void tick();
+  // 29 Dec: a tab behind another one asks once a minute (it stood still before, and showed old open trades for some seconds when it was
+  // looked at again); not looked at for 2 hours: it waits until it is
+  let lastTick = 0, hidden = 0;
+  const onShow = () => {
+    const now = Date.now(), seen = document.visibilityState === "visible";
+    hidden = seen ? 0 : hidden || now;
+    if (!seen && (now - lastTick < HIDDEN_EVERY || now - hidden > HIDDEN_MAX)) return;
+    lastTick = now; void tick();
+  };
+  onShow();
   const id = setInterval(onShow, QUICK);
   document.addEventListener("visibilitychange", onShow);
   return () => { alive = false; clearInterval(id); document.removeEventListener("visibilitychange", onShow); };

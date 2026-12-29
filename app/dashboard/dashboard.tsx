@@ -20,7 +20,7 @@ import GridSwitches, { SwitchLog } from "./grid-switches";
 import ProductSwitches from "./product-switches";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
 const ReplayView = dynamic(() => import("../replay/replay-view"), { ssr: false, loading: () => <p className="gd-empty">Loading the replay…</p> });
-import { watchTvSync } from "../golden-demos/tvwatch";
+import { HIDDEN_MAX, watchTvSync } from "../golden-demos/tvwatch";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 import { hmP, hmU, tfName } from "./ui";
 import { BacktestView, VersionRow, YearRow, useVersionsData, useVersionsFile } from "./versions-view";
@@ -98,7 +98,8 @@ export default function GoldenDashboard() {
   const [zones, setZones] = useState<ZoneTouch[] | null>(null);
   useEffect(() => { let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, []);
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
-  // 29 Dec: and at once when the tab is looked at again (it reads nothing while it is hidden: the chart then said the price feed had stopped)
+  // 29 Dec: also while the tab is behind another one (up to 2 hours), and at once when it is looked at again: a hidden tab had read
+  // nothing, and the chart then said the price feed had stopped
   const [candles, setCandles] = useState<Candle[]>([]);
   const [readAt, setReadAt] = useState(0);
   // 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
@@ -123,8 +124,9 @@ export default function GoldenDashboard() {
       setCandles((cur) => { if (!cur.length) return out; const m0 = out[0]?.m ?? Infinity; return [...cur.filter((c) => c.m < m0), ...out].filter((c) => c.m >= Math.floor((Date.now() - CANDLE_DAYS * 86400000) / 60000)); });
       readMs = Date.now(); setReadAt(readMs); setCState("ok");
     } catch { fail(); } finally { busyAt = 0; } };
-    const visible = () => document.visibilityState === "visible", back = () => { if (visible() && readMs && Date.now() - readMs > 20000) void read(); };
-    void read(); const id = setInterval(() => { if (visible()) void read(); }, 60000);
+    let hidden = 0;
+    const back = () => { if (document.visibilityState !== "visible") { hidden ||= Date.now(); return; } hidden = 0; if (readMs && Date.now() - readMs > 20000) void read(); };
+    void read(); const id = setInterval(() => { if (!hidden || Date.now() - hidden < HIDDEN_MAX) void read(); }, 60000);
     document.addEventListener("visibilitychange", back);
     return () => { alive = false; clearInterval(id); clearTimeout(retry); document.removeEventListener("visibilitychange", back); };
   }, []);

@@ -21,8 +21,8 @@ export function demoLive(rows: GfRow[], p: FollowP, now: number): DemoLive {
     const lot = Number(f[4]), e = Number(f[5]); if (!(lot > 0 && e > 0)) continue;
     const x = (t[f[2]] ??= { d: r.side === "buy" ? 1 : -1, o: [], v: 0, x: null });
     inMs[f[2]] = Math.max(inMs[f[2]] ?? 0, Number(f[6]) || 0);
-    if (r.result === "open") { if (f[3] === "Q") x.q = [lot, e]; else x.o.push([lot, e]); }
-    else { x.v = Math.round((x.v + Number(r.profit_usd ?? 0)) * 100) / 100; x.x = Math.max(x.x ?? 0, Number(f[8]) || 0); }
+    if (r.result === "open") { if (f[3][0] !== "Q") x.o.push([lot, e]); else x.q = x.q ? [Math.round((x.q[0] + lot) * 100) / 100, (x.q[0] * x.q[1] + lot * e) / (x.q[0] + lot)] : [lot, e]; }
+    else { x.v = Math.round((x.v + Number(r.profit_usd ?? 0)) * 100) / 100; if (f[3][0] !== "X" && f[13] !== "lot") x.x = Math.max(x.x ?? 0, Number(f[8]) || 0); }   // (X = lots closed because the page had fewer, EA v1.16)
   }
   for (const k of Object.keys(t)) if (!t[k].o.length && !t[k].q && Math.max(inMs[k], t[k].x ?? 0) < from) delete t[k];
   return { at: now, p, login, from, t };

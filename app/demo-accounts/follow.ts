@@ -3,7 +3,8 @@
 //   page = the product's Ladder line (the account card) from the day the accounts started: the text /api/demo-feed serves, which is
 //          exactly what the EA (GoldenFollow_EA) copies (format in app/api/demo-feed/route.ts)
 //   demo = the EA's own record of every open and close (trade_entries.demo_info, one row per half of a trade):
-//          (half Q, 28 Dec note part 2: the quarter kept at the first target)
+//          (half Q, 28 Dec note part 2: the quarter kept at the first target; EA v1.16: A2, B2, Q2 = lots added, X.. or why "lot" = lots closed
+//          because the page had fewer: only their result counts, the trade's lot and prices are those of the lots it went on with)
 //          GF|product|page key|half A/B/Q|lot|in price|in ms|out price|out ms|page entry|page entry ms|page stop|page target|why
 // Every gap is demo minus page; for prices minus = worse for the demo. Page results are after the page's cost a lot, demo results are
 // what the broker booked (spread in the prices, commission and swap in the result).
@@ -86,12 +87,13 @@ export function demoTrades(rows: GfRow[], p: FollowP): DemoT[] {
     const x = { half: f[3], login, lot, inPx, inMs, outPx: open ? null : num(f[7]), outMs: open ? null : num(f[8]), t0: num(f[10]) || null, sl: num(f[11]) || null, v: open ? 0 : Number(r.profit_usd ?? 0), open, why: f[13], dir: (r.side === "buy" ? 1 : -1) as 1 | -1, key: f[2] };
     const a = by.get(id); if (a) a.push(x); else by.set(id, [x]);
   }
-  return [...by.values()].map((h) => {
+  return [...by.values()].map((all) => {
+    const isCut = (x: (typeof all)[number]) => x.half[0] === "X" || x.why === "lot", cut = all.filter(isCut).reduce((a, x) => a + x.v, 0), own = all.filter((x) => !isCut(x)), h = own.length ? own : all;
     const lot = h.reduce((a, x) => a + x.lot, 0), w = (g: (x: (typeof h)[number]) => number) => h.reduce((a, x) => a + g(x) * x.lot, 0) / (lot || 1), open = h.some((x) => x.open);
-    const last = h.filter((x) => !x.open).sort((a, b) => (b.outMs ?? 0) - (a.outMs ?? 0))[0], sum = h.reduce((a, x) => a + x.v, 0), qh = h.find((x) => x.half === "Q");
+    const last = h.filter((x) => !x.open).sort((a, b) => (b.outMs ?? 0) - (a.outMs ?? 0))[0], sum = h.reduce((a, x) => a + x.v, 0) + (own.length ? cut : 0), Qs = h.filter((x) => x.half[0] === "Q"), qh = Qs[0];
     return { key: h[0].key, login: h[0].login, dir: h[0].dir, lot: Math.round(lot * 100) / 100, t: Math.min(...h.map((x) => x.inMs)), e: w((x) => x.inPx), x: open ? null : last?.outMs ?? null,
       px: open || h.some((x) => x.outPx == null) ? null : w((x) => x.outPx!), v: open ? null : sum, open, banked: open ? sum : 0, why: open ? "" : last?.why ?? "",
-      pageT0: h[0].t0, stop: h[0].sl, openLot: h.filter((x) => x.open).reduce((a, x) => a + x.lot, 0), ...(qh ? { q: { lot: qh.lot, open: qh.open, x: qh.outMs, px: qh.outPx, v: qh.v, why: qh.open ? "" : qh.why } } : {}) };
+      pageT0: h[0].t0, stop: h[0].sl, openLot: h.filter((x) => x.open).reduce((a, x) => a + x.lot, 0), ...(qh ? { q: { lot: Math.round(Qs.reduce((a, x) => a + x.lot, 0) * 100) / 100, open: Qs.some((x) => x.open), x: qh.outMs, px: qh.outPx, v: Qs.reduce((a, x) => a + x.v, 0), why: qh.open ? "" : qh.why } } : {}) };
   });
 }
 

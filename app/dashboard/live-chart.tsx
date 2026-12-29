@@ -88,9 +88,9 @@ const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo 
 // topAt / top (29 Dec): the place of the boxes at the top of the page and the function that draws them from the figures of every
 // second (openNow, total, hi): one row of boxes for the page, none a second time under the chart (full screen keeps its own panel)
 export type LiveNow = { openNow: number; total: number; hi: number };
-export default function LiveChart({ product, candles, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
+export default function LiveChart({ product, candles, readAt, bk, adj, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [] }: {
   product: Product; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
-  candles: C1[]; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
+  candles: C1[]; readAt: number; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
   const [tf, setTf] = useState(5), [L, setL] = useState<Record<Layer, boolean>>(LAYER0), [zzDev, setZzDev] = useState<number | "">("");
@@ -397,19 +397,20 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
   const M = useRef(newMemory());
   useEffect(() => {
     if (!candles.length) return;
-    const now = Date.now(), gap = Math.floor(now / 60000) - lastM;
+    // (29 Dec: the gap as the last read of the candles found it, not as the clock says now: a tab that was hidden had read nothing)
+    const now = Date.now(), gap = Math.floor(readAt / 60000) - lastM;
     const S: Snap = { now, px: bk.px, pxMin: lastM,
       open: rows.map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: r.hit, stop: r.stop, emg: r.emg, m5Stop: r.m5Stop })),
       closed: closed.map((t) => ({ key: `${t.r.tk ?? t.r.key}${t.q ? "|q" : ""}`, label: `${label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot })}${t.q ? " (quarter)" : ""}`, v: t.v })),
       whole: whole.map((x) => ({ t: x.t, v: x.whole })), m5Close,
-      feedGap: gap > 3 && marketOpen(now) && marketOpen((lastM + 1) * 60000) ? { from: lastM + 1, to: Math.floor(now / 60000) } : null, demo: null };
+      feedGap: gap > 3 && marketOpen(now) && marketOpen((lastM + 1) * 60000) ? { from: lastM + 1, to: Math.floor(readAt / 60000) } : null, demo: null };
     const got = check(S, M.current, aset);
     if (!got.length) return;
     setLog(addLog(got.map((a) => ({ t: now, k: a.k, text: a.text }))));
     setToast((x) => [...got.map((a) => a.text), ...x].slice(0, 4));
     if (aset.sound) beep(got.some((a) => a.tone === "bad") ? "bad" : got.some((a) => a.tone === "good") ? "good" : "info");
     if (aset.notify) for (const a of got) notify(a.text);
-  }, [candles, rows, closed, whole, m5Close, bk.px, lastM, aset]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [candles, readAt, rows, closed, whole, m5Close, bk.px, lastM, aset]); // eslint-disable-line react-hooks/exhaustive-deps
   // the broker's distance to the TradingView (OANDA) closes: TradingView close - MT5 mid at the close of the newest minute both have;
   // until one is known the price is shown but the figures stay on the last 1-minute close
   const offRef = useRef<{ m: number; d: number } | null>(null);
@@ -533,7 +534,7 @@ export default function LiveChart({ product, candles, bk, adj, closed, marks, sk
     </div>}
     <p className="gd-caption">{hover ? <>{dayP(hover.t) !== dayP(sec || Date.now()) ? `${dayP(hover.t)} ` : ""}{hmP(hover.t)} PKT · O {hover.o.toFixed(2)} H {hover.h.toFixed(2)} L {hover.l.toFixed(2)} C {hover.c.toFixed(2)}{(() => { const x = indAt(hover.t / 60000); return x?.atr != null && x.rsi != null ? <> · ATR ${x.atr.toFixed(2)} · RSI {x.rsi.toFixed(2)}</> : null; })()}{hover.p != null && <> · cursor {hover.p.toFixed(2)}</>}{hover.p != null && pxNow != null ? <> ({sg0((hover.p - pxNow) * 100)} a lot from now)</> : null}{(() => { const d = L.strip ? dots.find((x) => hover.t >= x.e && hover.t < x.e + 3600000) : null; return d?.dot ? <> · H1 {d.dot}</> : null; })()}</>
       : tool === "ruler" ? (rl ? <>Ruler: <b className={tone(rl.usd)}>{rl.usd >= 0 ? "+" : "−"}${Math.abs(rl.usd).toFixed(2)}</b> · {rl.min} minutes · {sg0(rl.usd * 100)} a lot</> : "Ruler: click the first point, then the second")
-      : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub" title="the seconds come from PrimeXBT's MT5 terminal; shifted by the distance at the last minute closes so they end on the page's OANDA 1-minute candles">(PrimeXBT, aligned: {tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to OANDA` : ", measuring its distance to OANDA: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
+      : tool === "hline" ? "Click on the chart to place the line" : pxNow != null ? <>{tick ? <><i className="gd-live-dot" title="the price every second" /> Live {tick.px.toFixed(2)} · {new Date(tick.t + PKT * 60000).toISOString().slice(11, 19)} PKT <small className="gd-sub" title="the seconds come from PrimeXBT's MT5 terminal; shifted by the distance at the last minute closes so they end on the page's OANDA 1-minute candles">(PrimeXBT, aligned: {tick.sym} {tick.raw.toFixed(2)}{offset ? `, ${offset.d >= 0 ? "+" : "−"}${Math.abs(offset.d).toFixed(2)} to OANDA` : ", measuring its distance to OANDA: the figures wait for the next minute"})</small> · </> : null}Last 1-minute close {bk.px != null ? bk.px.toFixed(2) : "—"} at {hmP(Date.parse(bk.pxT) || lastM * 60000)} PKT{!tick && tickErr ? <small className="gd-sub"> · every second: {tickErr}</small> : null}</> : "·"}</p>
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
     <div className="gd-live-cw"><div ref={el} className="gd-live-chart" style={{ "--gd-ind": `${(L.rsi ? RSI_H : 0) + (L.atr ? ATR_H : 0)}px` } as CSSProperties} />{cdTag}{olderOn && <span className="gd-live-old">reading older candles…</span>}</div>
 

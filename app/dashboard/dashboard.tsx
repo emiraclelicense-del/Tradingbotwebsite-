@@ -98,6 +98,7 @@ export default function GoldenDashboard() {
   const [zones, setZones] = useState<ZoneTouch[] | null>(null);
   useEffect(() => { let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, []);
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
+  // 29 Dec: and at once when the tab is looked at again (it reads nothing while it is hidden: the chart then said the price feed had stopped)
   const [candles, setCandles] = useState<Candle[]>([]);
   const [readAt, setReadAt] = useState(0);
   // 21 Dec (items 1, 2): until the first read of the candles the open trades would be marked at the server copy's older
@@ -107,9 +108,9 @@ export default function GoldenDashboard() {
   const [pxNow, setPxNow] = useState<number | null>(null);   // the gold price of that minute (its 1-minute close)
   const setPxMin = useMemo(() => (ms: number, px: number | null) => { setPxMinS(ms); setPxNow(px); }, []);
   useEffect(() => {
-    let alive = true, last = "", retry: ReturnType<typeof setTimeout> | undefined;
+    let alive = true, last = "", busyAt = 0, readMs = 0, retry: ReturnType<typeof setTimeout> | undefined;
     const fail = () => { if (!alive) return; setCState((x) => (x === "ok" ? x : "fail")); clearTimeout(retry); retry = setTimeout(() => { void read(); }, 15000); };
-    const read = async () => { try {
+    const read = async () => { if (Date.now() - busyAt < 45000) return; busyAt = Date.now(); try {
       const from = last || new Date(Date.now() - CANDLE_DAYS * 86400000).toISOString(), out: Candle[] = [];
       for (let k = 0; k < 8; k++) {
         const { data: rows, error } = await supabase.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", "XAUUSD").gte("t", from).order("t").range(k * 1000, k * 1000 + 999);
@@ -120,10 +121,12 @@ export default function GoldenDashboard() {
       if (!alive) return;
       if (out.length) last = new Date(out[out.length - 1].m * 60000).toISOString();
       setCandles((cur) => { if (!cur.length) return out; const m0 = out[0]?.m ?? Infinity; return [...cur.filter((c) => c.m < m0), ...out].filter((c) => c.m >= Math.floor((Date.now() - CANDLE_DAYS * 86400000) / 60000)); });
-      setReadAt(Date.now()); setCState("ok");
-    } catch { fail(); } };
-    void read(); const id = setInterval(() => { if (document.visibilityState === "visible") void read(); }, 60000);
-    return () => { alive = false; clearInterval(id); clearTimeout(retry); };
+      readMs = Date.now(); setReadAt(readMs); setCState("ok");
+    } catch { fail(); } finally { busyAt = 0; } };
+    const visible = () => document.visibilityState === "visible", back = () => { if (visible() && readMs && Date.now() - readMs > 20000) void read(); };
+    void read(); const id = setInterval(() => { if (visible()) void read(); }, 60000);
+    document.addEventListener("visibilitychange", back);
+    return () => { alive = false; clearInterval(id); clearTimeout(retry); document.removeEventListener("visibilitychange", back); };
   }, []);
 
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
@@ -267,7 +270,7 @@ export default function GoldenDashboard() {
           {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today{pxNow != null && pxMin > 0 && <span className="gd-goldnow">Gold {pxNow.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {hmP(pxMin)} PKT{utc ? ` · ${hmU(pxMin)} UTC` : ""}</span>}<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "results" && isToday ? <><Today f={f} prods={prods} live={live} candles={candles} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
+            : s.k === "results" && isToday ? <><Today f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
               /* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */
               dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
               <AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>

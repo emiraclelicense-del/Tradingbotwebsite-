@@ -12,7 +12,7 @@ import { Card, CsvButton, csvDownload, dayP, hmP, hmU, lots, sg0, tfName, tone, 
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 const SHOW_UNDER = false;
-export default function Today({ f, prods, live, candles, dots, utc, d0, loading, onPx, dayChart }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void; dayChart?: React.ReactNode }) {
+export default function Today({ f, prods, live, candles, readAt, dots, utc, d0, loading, onPx, dayChart }: { f: Filters; prods: Partial<Record<Product, Prod>>; live: LiveBar[]; candles: Candle[]; readAt: number; dots: { e: number; dot: string }[]; utc: boolean; d0: number; loading: boolean; onPx?: (ms: number, px: number | null) => void; dayChart?: React.ReactNode }) {
   // each product today (the same figures as the connector's golden_dashboard tool)
   const days = useMemo(() => todayData(prods, f, live, d0), [prods, f, live, d0]);
   const D = days[f.product], p = prods[f.product];
@@ -51,7 +51,7 @@ export default function Today({ f, prods, live, candles, dots, utc, d0, loading,
 
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom (older candles come by themselves, back to 1 September 2026); drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
-      <LiveChart product={f.product} candles={candles} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
+      <LiveChart product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 

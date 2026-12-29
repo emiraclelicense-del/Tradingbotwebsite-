@@ -1,7 +1,9 @@
 // /api/live-tick (user 23 Dec: the live chart every second, from MT5): the gold price now.
 //   POST  from the MT5 tick feed (TV_Webhook/GoldenTickFeed.mq5 on the VPS, once a second):
 //         {"token":"<M1_FEED_TOKEN>","sym":"XAUUSDp","bid":3607.12,"ask":3607.31,"tms":<the tick's time, broker ms>}
-//   GET   for the pages: { px (mid of bid and ask), bid, ask, sym, t (ms UTC the newest tick arrived), age (ms), mins, err }
+//   GET   for the pages: { px (mid of bid and ask), bid, ask, sym, t (ms UTC the newest tick arrived), age (ms), mins, hl, err }
+//         hl (29 Dec) = the highest and lowest mid of every tick in this minute and the one before, [unix minute, high, low], from the
+//         finished seconds: a jump and back inside one second closed four trades in MT5 at 13:06:10 UTC and no price of a page showed it.
 //         mins = the MT5 mid at the close of each of the last 10 minutes, [unix minute, mid], so a page can measure the
 //         broker's distance to the TradingView 1-minute closes (OANDA) and shift the price by it.
 //   secs (23 Dec open list B6, feed v2): the finished seconds since the last send, [[t ms UTC, open, high, low, close, ticks,
@@ -14,7 +16,7 @@ import { timingSafeEqual } from "crypto";
 
 export const dynamic = "force-dynamic";
 
-type State = { px: number | null; bid: number | null; ask: number | null; sym: string; t: number; tms: number; mins: Map<number, number> };
+type State = { px: number | null; bid: number | null; ask: number | null; sym: string; t: number; tms: number; mins: Map<number, number>; hl?: Map<number, [number, number]> };
 const S: State = ((globalThis as { __liveTick?: State }).__liveTick ??= { px: null, bid: null, ask: null, sym: "", t: 0, tms: 0, mins: new Map() });
 
 // the stored symbol name of a broker symbol (PrimeXBT's XAUUSDp = XAUUSD_PXBT)
@@ -57,6 +59,12 @@ export async function POST(req: Request) {
   // the mid at the close of this minute = the last one received in it
   const m = Math.floor(now / 60000); S.mins.set(m, mid);
   for (const k of S.mins.keys()) if (k < m - 180) S.mins.delete(k);
+  const hl = (S.hl ??= new Map());
+  if (Array.isArray(j.secs)) for (const a of j.secs) {
+    const t = Number(a?.[0]), h = Number(a?.[2]), l = Number(a?.[3]); if (!(now - t < 180_000 && t <= now + 5000 && l > 0 && h >= l && Math.abs(h - mid) < 100 && Math.abs(l - mid) < 100)) continue;
+    const k = Math.floor(t / 60000), x = hl.get(k); hl.set(k, x ? [Math.max(x[0], h), Math.min(x[1], l)] : [h, l]);
+  }
+  for (const k of hl.keys()) if (k < m - 5) hl.delete(k);
   const r = await saveSecs(sym, j.secs);
   return Response.json(typeof r === "number" ? { ok: true, saved: r } : { ok: true, saved: 0, secs_error: r });
 }
@@ -65,7 +73,7 @@ export async function GET() {
   const now = Date.now(), m = Math.floor(now / 60000);
   const mins = [...S.mins.entries()].filter(([k]) => k < m).sort((a, b) => a[0] - b[0]).slice(-10);
   const age = S.t ? now - S.t : null;
-  return Response.json({ px: S.px, bid: S.bid, ask: S.ask, sym: S.sym || null, t: S.t || null, age, mins,
+  return Response.json({ px: S.px, bid: S.bid, ask: S.ask, sym: S.sym || null, t: S.t || null, age, mins, hl: [...(S.hl ?? [])].filter(([k]) => k >= m - 1).map(([k, [h, l]]) => [k, h, l]),
     err: S.px == null ? "no price from the MT5 tick feed yet" : age != null && age > 15000 ? "no new MT5 tick in the last 15 seconds" : null },
     { headers: { "cache-control": "no-store" } });
 }

@@ -112,13 +112,13 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   // the price every second (user 23 Dec): /api/live-tick (the MT5 tick feed on the VPS), read while the tab is shown and the market
   // is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles). raw = the broker's mid, mins =
   // its mid at the close of the last minutes (to measure its distance to the TradingView closes)
-  const [tick, setTick] = useState<{ px: number; t: number; raw: number; bid: number; ask: number; sym: string; mins: [number, number][] } | null>(null), [tickErr, setTickErr] = useState("");
+  const [tick, setTick] = useState<{ px: number; t: number; raw: number; bid: number; ask: number; sym: string; mins: [number, number][]; hl: [number, number, number][] } | null>(null), [tickErr, setTickErr] = useState("");
   useEffect(() => {
     let busy = false;
     const read = async () => {
       if (busy || document.visibilityState !== "visible" || !marketOpen(Date.now())) return; busy = true;
-      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; bid?: number | null; ask?: number | null; t: number | null; age: number | null; sym: string | null; mins?: [number, number][]; err: string | null };
-        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, raw: j.px, bid: j.bid ?? j.px, ask: j.ask ?? j.px, t: j.t, sym: j.sym ?? "MT5", mins: j.mins ?? [] }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? "no new price"); }
+      try { const j = await (await fetch("/api/live-tick", { cache: "no-store" })).json() as { px: number | null; bid?: number | null; ask?: number | null; t: number | null; age: number | null; sym: string | null; mins?: [number, number][]; hl?: [number, number, number][]; err: string | null };
+        if (j.px != null && j.t != null && j.age != null && j.age < 15000) { setTick({ px: j.px, raw: j.px, bid: j.bid ?? j.px, ask: j.ask ?? j.px, t: j.t, sym: j.sym ?? "MT5", mins: j.mins ?? [], hl: j.hl ?? [] }); setTickErr(""); } else { setTick(null); setTickErr(j.err ?? "no new price"); }
       } catch { setTick(null); setTickErr("not reachable"); } finally { busy = false; }
     };
     void read(); const id = setInterval(read, 1000); return () => clearInterval(id);
@@ -443,7 +443,9 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   // the price's own 1-minute candles: they stand in for the minutes the page has not read yet
   const secs = useRef<C1[]>([]);
   if (tick && offset) { const m = Math.floor(tick.t / 60000), q = secs.current, l = q[q.length - 1];
-    if (l && l.m === m) { l.h = Math.max(l.h, tick.px); l.l = Math.min(l.l, tick.px); l.c = tick.px; } else if (!l || m > l.m) { q.push({ m, o: tick.px, h: tick.px, l: tick.px, c: tick.px }); if (q.length > 240) q.shift(); } }
+    if (l && l.m === m) { l.h = Math.max(l.h, tick.px); l.l = Math.min(l.l, tick.px); l.c = tick.px; } else if (!l || m > l.m) { q.push({ m, o: tick.px, h: tick.px, l: tick.px, c: tick.px }); if (q.length > 240) q.shift(); }
+    // 29 Dec: and the minute's high and low of every MT5 tick: the page reads one price a second, a jump inside a second is in none of them
+    for (const [k, h, lo] of tick.hl) { const b = q.find((x) => x.m === k); if (b) { b.h = Math.max(b.h, h + offset.d); b.l = Math.min(b.l, lo + offset.d); } } }
   // the forming candle, and its ATR and RSI, move with the price every second (the 1-minute candles redraw it when the next one arrives)
   const tail = useMemo(() => (B.length ? liveTail(B, tick ? secs.current : [], tf) : []), [tick, B, tf]);
   const N = useMemo<IndNow[]>(() => { let s = I?.before; return tail.map((b) => { if (!s) return { m: b.m, atr: null, rsi: null }; s = indStep(s, b); return { m: b.m, atr: atrOf(s), rsi: rsiOf(s) }; }); }, [I, tail]);

@@ -126,7 +126,15 @@ export default function GoldenDashboard() {
     } catch { fail(); } finally { busyAt = 0; } };
     let hidden = 0;
     const back = () => { if (document.visibilityState !== "visible") { hidden ||= Date.now(); return; } hidden = 0; if (readMs && Date.now() - readMs > 20000) void read(); };
-    void read(); const id = setInterval(() => { if (!hidden || Date.now() - hidden < HIDDEN_MAX) void read(); }, 60000);
+    // 29 Dec: 4 seconds after each minute's end (a candle is there about 3 seconds after it), and again in that minute while it is not. Before, once
+    // every 60 seconds from the moment the page was opened: a candle was read up to a minute late, and with it every exit the candles decide
+    const AT = [4, 7, 11, 17, 27, 42]; let minute = 0, k = 0;
+    const tickRead = () => {
+      const now = Date.now(), m = Math.floor(now / 60000), s = Math.floor(now / 1000) % 60; if (m !== minute) { minute = m; k = 0; } if (k >= AT.length || s < AT[k]) return;
+      const first = k === 0; while (k < AT.length && s >= AT[k]) k++;
+      if (hidden ? first && now - hidden < HIDDEN_MAX : first || !last || Date.parse(last) < (m - 1) * 60000) void read();
+    };
+    void read(); const id = setInterval(tickRead, 1000);
     document.addEventListener("visibilitychange", back);
     return () => { alive = false; clearInterval(id); clearTimeout(retry); document.removeEventListener("visibilitychange", back); };
   }, []);

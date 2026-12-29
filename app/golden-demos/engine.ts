@@ -1827,7 +1827,18 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     };
     // 29 Dec (exits on time): a Run on M10 and up after its first target, by the scripts' own rule (the rest leaves at the first M5 close
     // on the wrong side of the EMA 50). hit = the minute of the first target on the 1-minute candles (-1 = not reached, or the zone stop
-    // first), end = that M5 close. A runner stopped at the entry is left to the script. Checked on the closed trades since 8 Dec: 82 of 83 the same
+    // first), end = that M5 close. Checked on the closed trades since 8 Dec: 82 of 83 the same. Later on 29 Dec: a stop on touch (the zone
+    // stop, the runner's stop at the entry / Bounce plus $1) ends it in that minute too: the script tells it at the end of its own candle, or
+    // later, while the demo account's stop at the broker has closed the trade
+    const rtcOf = (r: Row) => r.play === 2 && !!rtc && !!r.rtc;   // (the Rebound's two-close stop is no stop on touch)
+    const stopAt = (px: number, m: number, v: number) => ({ v: Math.round(v * 10000) / 100, t: new Date(m * 60000).toISOString(), px: Math.round(px * 1000) / 1000 });
+    // the first minute from the entry to `to` whose price is at the zone stop (the entry minute: its close, a Bounce its low / high)
+    const zoneStop = (r: Row, to: number): { v: number; t: string; px: number } | null => {
+      const e = num(r.entry), dir = dirOf(r), s0 = Math.floor(T0(r) / 60000), st = parseFloat(r.stop); if (!PX || e == null || !Number.isFinite(s0) || s0 < PX.pb || !Number.isFinite(st) || rtcOf(r)) return null;
+      const dEnd = Math.min(to + 1, Math.floor(dayCutMs(tradingDayOf(s0 * 60000)) / 60000), PX.pb + PX.c.length);
+      for (let m = s0; m < dEnd; m++) { const i = m - PX.pb, c = PX.c[i], at = m === s0 && !!r.play; if (!Number.isNaN(c) && (dir === 1 ? (at ? c : PX.l[i]) <= st : (at ? c : PX.h[i]) >= st)) return stopAt(st, m, (st - e) * dir); }
+      return null;
+    };
     const runHi = (r: Row): { hit: number; end: { v: number; t: string; px: number } | null } => {
       const e = num(r.entry), dir = dirOf(r), s0 = Math.floor(T0(r) / 60000), tg = r.xp?.t1?.px ?? null, st = parseFloat(r.stop), no = { hit: -1, end: null };
       if (!PX || !F4?.m5 || e == null || tg == null || !Number.isFinite(s0) || s0 < PX.pb || !Number.isFinite(st)) return no;
@@ -1835,10 +1846,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       for (let m = s0; m < dEnd && m - PX.pb < PX.c.length; m++) {
         const i = m - PX.pb, c = PX.c[i], at = m === s0; if (Number.isNaN(c)) continue;
         if (hit < 0) {
-          if (dir === 1 ? (at && r.play ? c : PX.l[i]) <= st : (at && r.play ? c : PX.h[i]) >= st) return no;
+          if (dir === 1 ? (at && r.play ? c : PX.l[i]) <= st : (at && r.play ? c : PX.h[i]) >= st) return rtcOf(r) ? no : { hit, end: stopAt(st, m, (st - e) * dir) };
           if (dir === 1 ? (at ? c : PX.h[i]) < tg : (at ? c : PX.l[i]) > tg) continue;
           hit = m;
-        } else if (dir === 1 ? PX.l[i] <= rs : PX.h[i] >= rs) return { hit, end: null };
+        } else if (dir === 1 ? PX.l[i] <= rs : PX.h[i] >= rs) return { hit, end: rtcOf(r) ? null : stopAt(rs, m, ((tg - e) + (rs - e)) * dir * 0.5) };
         if ((m + 1) % 5) continue;
         const sg = F4.m5[m + 1 - F4.base / 60]; if (dir === 1 ? sg !== "-" : sg !== "+") continue;
         return { hit, end: { v: Math.round(((tg - e) * 0.5 + (c - e) * 0.5) * dir * 10000) / 100, t: new Date((m + 1) * 60000).toISOString(), px: Math.round(c * 1000) / 1000 } };
@@ -1957,8 +1968,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // 28 Dec (open trades): a taken trade is open exactly until its own Golden Map exit, not until the script closes its runner.
     // (a) the script still runs, but the exit is reached on the 1-minute candles (the whole lot at the first target, the step to the
     // entry, the Guard stop, the 3-zone target or its 4 hours): it leaves at that minute (er), as it is booked once the script closes;
-    // a stop the script has too is left to the script, which reports it at the bar close (29 Dec: only a stop on touch, which waits at the
-    // broker too; an M5 close is known here at once, the script tells it at the end of its own candle, on M20 up to 20 minutes later). (b) the script closed, but the exit in
+    // 29 Dec: a stop the script has too is taken here at once as well (an M5 close, then also a stop on touch): the script tells it at the end
+    // of its own candle, on M20 up to 20 minutes later; only a Rebound's two-close stop is left to the script. (b) the script closed, but the exit in
     // use still runs (mo): no result yet, everywhere. Both show the target and the stop the exit works with now (ls = a moved stop)
     const optOf = (r: Row): SimO => {
       const tf = Number(r.tf), low = tf >= 1 && tf <= 6, tide = r.f4?.tide?.n ?? -1, um = Math.floor(T0(r) / 60000) % 1440, on2 = sc && scIn(r, scT);
@@ -1981,7 +1992,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         simEnd = false; const s = simGG(as(used, r), o);
         if (s && wait) {
           const b = s.why === "first target" ? null : simGG(as("Run", { ...r, xp: { ...r.xp, t1: ownT1.get(e) ?? t1 } }), { ...o, sc: false, far: false, tgt: null, lk: 0 });
-          if (!b || Date.parse(b.t) > Date.parse(s.t) || (r.play !== 2 && /M5 close|further against|first stop close/.test(s.why))) end = s;
+          if (!b || Date.parse(b.t) > Date.parse(s.t) || !rtcOf(r)) end = s;
           if (t1) nt = { ...t1, px: s.tp, hit: !!s.t1, t: s.t1, fill: !!s.t1 };   // (also while the script's own report is awaited)
         } else if (!s && simEnd) {
           const L = simLive, em = en - dir * (used === "Guard" ? 15 : 20), px = o.tgt != null ? Math.round((en + dir * o.tgt) * 1000) / 1000 : ownT1.get(e)?.px ?? t1?.px ?? null;
@@ -1990,7 +2001,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         }
       } else if (wait && used === "Strike" && t1?.px != null) {
         const m = firstReach(Math.floor(T0(r) / 60000), dir, t1.px);
-        if (m != null) { const t = new Date(m * 60000).toISOString(); end = { v: Math.round((t1.px - en) * dir * 10000) / 100, t, px: t1.px }; nt = { ...t1, hit: true, t, fill: true }; }
+        const z = zoneStop(r, m ?? Infinity);
+        if (z) end = z;
+        else if (m != null) { const t = new Date(m * 60000).toISOString(); end = { v: Math.round((t1.px - en) * dir * 10000) / 100, t, px: t1.px }; nt = { ...t1, hit: true, t, fill: true }; }
       } else if (wait && used === "Run" && t1?.px != null) {
         const h = runHi(r); end = h.end; if (h.hit >= 0 && !t1.hit) nt = { ...t1, hit: true, t: new Date(h.hit * 60000).toISOString(), fill: true };
       }

@@ -27,6 +27,12 @@ function targetOf(r: Row, t1: number | null): [number, number | null] {
 // closed there while the page still held it (127 of 4,509 Grid trades since 26 Oct). The page's M5 close reaches them as a closed trade
 const brokerStop = (x: BookRow): number | null => (x.m5 ? emergencyOf(x) : x.stopMin ?? x.stop);
 
+// 29 Dec: a target waits at the broker $0.09 before the page's target (as the limit orders of the entries do: half the spread, the page's
+// candles are mid prices). At the exact price the broker's bid / ask missed 14 of 114 targets the page had reached, 6 of them at 0.09: such
+// a trade then left at market a minute later, about $1.40 worse
+export const TARGET_BEFORE = 0.09;
+const brokerTarget = (tp: number | null, dir: number) => (tp == null ? null : tp - dir * TARGET_BEFORE);
+
 // 28 Dec (faster): the same data with only the rows from RECENT_DAYS days before the start day on. A trade of the start day or later
 // needs no older row (the candles stay whole), and the old ones took nine tenths of the time: checked against every row since October
 // (4 products, start days 30 Nov to 28 Dec: the same text), and checked again on the server while it runs (scripts/demo-feed.ts)
@@ -58,7 +64,7 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
     // a quarter held: its stop is the entry, it leaves at `until` at the latest
     if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
     const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;
-    out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(brokerStop(x), 3), f2(tp, 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
+    out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(brokerStop(x), 3), f2(brokerTarget(tp, x.dir), 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
     // before its first target: the quarter it would keep, and whether it would be kept if the target were reached now
     if (form && !x.hit && tp != null && part > 0 && r.play !== 2 && r.play !== 4) Q.push(["Q", key(r), sd(x.dir), f2(qLotOf(whole, part)), keep, "", "", "", String(t0), f2(x.e, 3)].join("|"));
   }

@@ -80,7 +80,7 @@ export default function FollowSection() {
           <td>{two(g ? g.lot.toFixed(2) : "—", d ? d.lot.toFixed(2) : "—", t.dLot ? sg(t.dLot) : "")}</td><td><M v={g?.v ?? null} /><span className="entry-sub">demo {sg(d?.v ?? null)}{d?.open && d.banked ? ` · ${sg(d.banked)} banked` : ""}</span></td><td><b><M v={t.gap} /></b></td><td>{t.note || "—"}</td></tr>; })
           : <tr><td colSpan={11}>{diff && c?.trades.length ? "No differences." : "No trade yet since the start."}</td></tr>}</tbody>
       </table></div>
-      <p className="news-source">First line = the page, second line = the demo account with the gap in brackets. Price gaps in dollars an ounce, minus = worse for the demo. Closed by: stop, target, page (the page closed it), day end or account stop. A trade closed in two halves shows the average exit price and the last exit time.</p>
+      <p className="news-source">First line = the page, second line = the demo account with the gap in brackets. Price gaps in dollars an ounce, minus = worse for the demo. Closed by: stop, target, page (the page closed it), day end or account stop. A trade closed in two halves shows the average exit price and the last exit time, on both sides. A target order lies $0.09 before the page&apos;s target, so that the broker&apos;s price reaches it when the page&apos;s does.</p>
     </section>
   </div>;
 }

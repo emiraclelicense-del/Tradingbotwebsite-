@@ -45,6 +45,10 @@ export function labelOf(key: string): { play: string; tf: string } {
   return { play, tf: !m ? k[2] ?? "" : m >= 60 && m % 60 === 0 ? `H${m / 60}` : `M${m}` };
 }
 
+// 29 Dec: the page's exit price is the average of the lot, as the demo's is: a trade with half its lot out at the first target had the
+// page's last exit against the average of the demo's two halves ($2.74 apart on a trade whose exits were $0.03 apart)
+const avgOut = (dir: number, lot: number | null, e: number | null, v: number | null) => (lot && e != null && v != null ? Math.round((e + (dir * (v / lot + PAGE_COST)) / 100) * 1000) / 1000 : null);
+
 export type Feed = { at: number | null; trades: Map<string, PageT>; notPlaced: Map<string, string> };
 export function parseFeed(text: string): Feed | null {
   const out: Feed = { at: null, trades: new Map(), notPlaced: new Map() };
@@ -54,7 +58,7 @@ export function parseFeed(text: string): Feed | null {
     const f = l.trim().split("|"), dir = f[2] === "b" ? 1 : -1;
     if (f[0] === "H") out.at = num(f[2]);
     else if (f[0] === "O" && f.length >= 13) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[10]) ?? 0, e: num(f[4]), x: null, px: null, v: null, stop: num(f[5]) });
-    else if (f[0] === "C" && f.length >= 9) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[4]) ?? 0, e: num(f[5]), x: num(f[6]), px: num(f[7]), v: num(f[8]), stop: null });
+    else if (f[0] === "C" && f.length >= 9) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[4]) ?? 0, e: num(f[5]), x: num(f[6]), px: avgOut(dir, num(f[3]), num(f[5]), num(f[8])) ?? num(f[7]), v: num(f[8]), stop: null });
     else if (f[0] === "Q" && f[4] === "H") Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[6]) ?? 0, x: null, px: null, v: null });
     else if (f[0] === "R" && f.length >= 9) Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]) });
     else if (f[0] === "S") out.notPlaced.set(f[1], f[4] ?? "");

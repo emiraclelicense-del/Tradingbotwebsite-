@@ -552,10 +552,13 @@ export const loadedMark = () => copyMark;
 export const loadedMin = () => copyMin;
 export const lastCandle = (d: { four?: { px?: string; pb?: number } | null }) => { const p = d.four?.px; if (!p || !d.four?.pb) return 0; let n = 0; for (let i = p.indexOf(";"); i >= 0; i = p.indexOf(";", i + 1)) n++; return d.four.pb + n; };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function loadGoldenFast(supabase: any, fresh = false): Promise<GoldenData> {
+// today (30 Dec): only the rows the dashboard's Today needs (a sixth of the size); without that copy the whole one is read
+export async function loadGoldenFast(supabase: any, fresh = false, today = false): Promise<GoldenData & { today?: boolean }> {
   try {
     // a fresh read after a change names the rows' mark (tvwatch.ts): every page and visitor with the same mark shares ONE server
     // read (cached by Vercel), instead of one each (20 Dec: the site was paused on the Hobby CPU limit)
+    const small = today ? await fetch(`/api/golden-data?page=today${fresh && dataVer ? `&v=${dataVer}${dataMin ? `&c=${dataMin}` : ""}` : ""}`, { cache: "no-store" }).catch(() => null) : null;
+    if (small?.ok) { const d = (await small.json()) as GoldenData; if (d && Array.isArray(d.script) && !d.error) { addKm(d.km, d.seen); copyMark = small.headers.get("x-mark") ?? ""; copyMin = lastCandle(d); return { ...d, live: [], today: true }; } }
     const [res, lv] = await Promise.all([fetch(fresh ? (dataVer ? `/api/golden-data?v=${dataVer}${dataMin ? `&c=${dataMin}` : ""}` : `/api/golden-data?fresh=${Date.now()}`) : "/api/golden-data", fresh ? {} : { cache: "no-store" }), loadLive(supabase)]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = (await res.json()) as GoldenData;

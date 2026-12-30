@@ -9,7 +9,7 @@
 // ?maxAge=<s>: a copy at most that old (the demo feed's minute round, 28 Dec).
 // ?light=1&from=YYYY-MM-DD (28 Dec, the demo feed): only the rows of the last days before that start day (goldenLight), plain JSON;
 // with v=<mark>&m1=<newest candle> one read per pair, with maxAge=<s> a copy at most that old.
-import { goldenLight, goldenSnap } from "../../golden-snapshot";
+import { goldenLight, goldenPage, goldenSnap } from "../../golden-snapshot";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -27,6 +27,11 @@ export async function GET(request: Request) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !Number.isFinite(Date.parse(from)) || Date.parse(from) < Date.parse("2026-11-01")) return Response.json({ error: "from = the start day, YYYY-MM-DD (from November 2026)" }, { status: 400 });
       const l = await goldenLight({ from, v, m1, maxAgeMs });
       return new Response(l.body.slice(), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Read-At": l.readAt, "X-Mark": l.v, "X-Ms": l.ms } });
+    }
+    // ?page=today (30 Dec): the light copy of the trading day now for the dashboard's Today; with v and c as above
+    if (q.get("page") === "today") {
+      const l = await goldenPage({ v, c });
+      return new Response(l.body.slice(), { headers: { "Content-Type": "application/json; charset=utf-8", "Content-Encoding": "gzip", Vary: "Accept-Encoding", "Cache-Control": "no-store", "X-Read-At": l.readAt, "X-Mark": l.v } });
     }
     const out = await goldenSnap({ fresh, v, maxAgeMs, c });
     const br = out.br && /\bbr\b/.test(request.headers.get("accept-encoding") ?? "") ? out.br : null;

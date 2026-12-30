@@ -92,7 +92,8 @@ const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo 
 // 29 Dec: and the trades that have just reached their target or stop, before their minute is over: n, buy, sell = what is still open,
 // closed, full, part, stops, tgt = the figures of the boxes with them taken off
 export type LiveNow = { openNow: number; total: number; hi: number; n: number; buy: number; sell: number; closed: number; full: number; part: number; stops: number; tgt: number };
-export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = false, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [], judge = null }: {
+export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = false, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [], judge = null, notOn }: {
+  notOn?: Map<string, string>;   // why a trade of the product is not among the open ones (key as the demo record has it): closed, hidden (a filter), or the page's reason
   judge?: JudgeData | null;   // the Golden Judge, only for a login that may see it
   product: Product; keepQ?: boolean; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
   candles: C1[]; readAt: number; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
@@ -554,6 +555,13 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const v = tick ? partsNow(parts, x.d, tick.bid, tick.ask) : null;
     return <><b className={v == null ? "" : tone(Math.round(v * 100))}>{v == null ? "—" : cents(v)}</b><small className="gd-sub"> · {lots(lot)} at {(parts.reduce((a, p) => a + p[0] * p[1], 0) / lot).toFixed(2)}{!q && x.v ? ` (${cents(x.v)} banked)` : ""}</small></>;
   };
+  // 30 Dec (user): a trade open in the demo account and not on the page: a row of its own with what MT5 has, and the reason. An order that waited
+  // at the level is filled in that second, while the page takes the trade when the minute of its entry is over
+  const only = (() => { if (!demo) return []; const on = new Set(rows.map((r) => r.key.replace(/\|q$/, "").replace(/\|/g, " "))), now = sec || Date.now();
+    return Object.entries(demo.t).filter(([k, x]) => !on.has(k) && notOn?.get(k) !== "hidden" && (x.o.length || x.q)).map(([k, x]) => { const w = k.split(" "), P = x.q ? [...x.o, x.q] : x.o, lot = P.reduce((a, p) => a + p[0], 0), no = notOn?.get(k), t0 = x.i ?? 0;
+      return { k, x, play: ({ BGXI: 0, GBRK: 1, GRB: 2, GRC: 3, GBO: 4 } as Record<string, number>)[w[0]] ?? 0, tf: w[0] === "GBO" ? "" : w[2] ?? "", t0, lot, e: P.reduce((a, p) => a + p[0] * p[1], 0) / lot, v: tick ? partsNow(P, x.d, tick.bid, tick.ask) : null,
+        why: no === "closed" ? ["closed on the page", "the page has closed this trade; the demo account closes it within seconds"] : no ? [`page: ${no}`, "the page does not take this trade today for this reason; the demo account had taken it"]
+          : now - t0 < 180000 ? ["just filled", "the demo account's order was filled at the level; the page takes the trade when the minute of its entry is over"] : ["only in MT5", "this trade is in the demo account and not on the page"] }; }).sort((a, b) => b.t0 - a.t0); })();
   const demoSum = (() => { if (!demo) return null; let n = 0, lot = 0, v = 0, off = 0; const on = new Set(rows.map((r) => r.key.replace(/\|q$/, "").replace(/\|/g, " ")));
     for (const [k, x] of Object.entries(demo.t)) { const P = x.q ? [...x.o, x.q] : x.o; if (!P.length) continue; n++; if (!on.has(k)) off++; for (const p of P) lot += p[0]; if (tick) v += partsNow(P, x.d, tick.bid, tick.ask); }
     return { n, lot, v: tick ? v : null, off }; })();
@@ -623,9 +631,13 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
           <td className={gone ? tone(Math.round(o!.v)) : pl == null ? "" : tone(Math.round(pl))}><b>{gone ? bare(o!.v) : pl == null ? "—" : bare(o ? (pl * o.left) / r.openLot : pl)}</b><small className="gd-sub"> · {lots(gone ? o!.lot : o ? o.left : r.openLot)} at {r.e.toFixed(2)}{gone ? ", closed" : ""}</small>
             {o && !gone ? <small className="gd-sub"> ({bare(r.part + o.v)} banked)</small> : r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({bare(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{r.tide ?? "—"}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
           <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{r.exit}</td><td>{o ? <b title={`the price reached the ${at} (${o.px.toFixed(2)}) at ${hms} PKT; the 1-minute candle confirms it when the minute is over`}>{gone ? `closed ${hms}` : "first target hit"}<small className="gd-sub"> · {gone ? at : hms}</small></b> : status(r)}</td></tr>; })
-        : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
+        : only.length ? null : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
+        {only.map((r) => { const px = pxNow; return <tr key={r.k} className="gd-live-mt5" title={r.why[1]}>
+          <td>{r.t0 ? new Date(r.t0 + 18000000).toISOString().slice(11, 16) : "—"}</td><td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{r.tf ? tfName(r.tf) : "—"}</td><td><i className="gd-dot" style={{ background: r.x.d === 1 ? BUY_COL : SELL_COL }} />{r.x.d === 1 ? "buy" : "sell"}</td>
+          <td className="gd-dim">—</td><td className="gd-dim">not on the page</td><td><b className={r.v == null ? "" : tone(Math.round(r.v * 100))}>{r.v == null ? "—" : cents(r.v)}</b><small className="gd-sub"> · {lots(r.lot)} at {r.e.toFixed(2)}{r.x.v ? ` (${cents(r.x.v)} banked)` : ""}</small></td><td>—</td><td>{r.t0 ? Math.max(0, nowMin - Math.floor(r.t0 / 60000)) : "—"}</td>
+          <td>{px == null || r.x.s == null ? "—" : `$${((px - r.x.s) * r.x.d).toFixed(2)}`}</td><td>{r.x.g == null ? "—" : r.x.g.toFixed(2)}</td><td>{px == null || r.x.g == null ? "—" : `$${((r.x.g - px) * r.x.d).toFixed(2)}`}</td><td>—</td><td>{r.why[0]}</td></tr>; })}
         {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={4}>All open</td><td>{lots(now1.buy + now1.sell)}</td><td className={tone(Math.round(openNow))}><b>{bare(openNow)}</b><small className="gd-sub"> · {now1.n} open, {lots(now1.buy + now1.sell)} lots</small></td>
-          <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots{demoSum.off ? `, ${demoSum.off} not listed` : ""}</small></> : "…"}</td><td colSpan={7} /></tr> : null}</tbody></table></div>
+          <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots</small></> : "…"}</td><td colSpan={7} /></tr> : null}</tbody></table></div>
     {fs && under}
     </>}
     {top && topAt ? createPortal(top({ ...now1, total, hi }), topAt) : null}

@@ -5,7 +5,8 @@ import { FOLLOW_FROM, type FollowP, type GfRow } from "./follow";
 
 export type DemoPart = [lot: number, e: number];
 // o = the open parts, q = the quarter kept at the first target while open, v = booked so far (closed parts), x = the last close
-export type DemoLiveT = { d: 1 | -1; o: DemoPart[]; q?: DemoPart; v: number; x: number | null };
+// i = the first fill, s / g = the page's stop and target the order had (30 Dec: a trade the account has and the page does not list yet)
+export type DemoLiveT = { d: 1 | -1; o: DemoPart[]; q?: DemoPart; v: number; x: number | null; i?: number; s?: number; g?: number };
 export type DemoLive = { at: number; p: FollowP; login: string; from: number; t: Record<string, DemoLiveT> };
 
 const START = Date.parse(`${FOLLOW_FROM}T00:00:00Z`) - 2 * 3600000;   // the first trading day opens the evening before (New York)
@@ -21,6 +22,8 @@ export function demoLive(rows: GfRow[], p: FollowP, now: number): DemoLive {
     const lot = Number(f[4]), e = Number(f[5]); if (!(lot > 0 && e > 0)) continue;
     const x = (t[f[2]] ??= { d: r.side === "buy" ? 1 : -1, o: [], v: 0, x: null });
     inMs[f[2]] = Math.max(inMs[f[2]] ?? 0, Number(f[6]) || 0);
+    const ms = Number(f[6]) || 0; if (ms && ms < (x.i ?? Infinity)) x.i = ms;
+    if (r.result === "open" && f[3][0] !== "Q") { if (Number(f[11]) > 0) x.s = Number(f[11]); if (Number(f[12]) > 0) x.g = Number(f[12]); }
     if (r.result === "open") { if (f[3][0] !== "Q") x.o.push([lot, e]); else x.q = x.q ? [Math.round((x.q[0] + lot) * 100) / 100, (x.q[0] * x.q[1] + lot * e) / (x.q[0] + lot)] : [lot, e]; }
     else { x.v = Math.round((x.v + Number(r.profit_usd ?? 0)) * 100) / 100; if (f[3][0] !== "X" && f[13] !== "lot") x.x = Math.max(x.x ?? 0, Number(f[8]) || 0); }   // (X = lots closed because the page had fewer, EA v1.16)
   }

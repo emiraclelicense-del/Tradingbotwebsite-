@@ -15,8 +15,9 @@ const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.str
 const kept = <T,>(k: string, v: T): T => { try { const x = localStorage.getItem(k); return x ? (JSON.parse(x) as T) : v; } catch { return v; } };
 
 /** today's readings for a visitor that may see them, else null: read every 15 s while the tab is shown */
-export function useJudge(): JudgeData | null {
-  const [j, setJ] = useState<JudgeData | null>(null);
+// undefined = not asked yet (its line at the top keeps its place meanwhile), null = not for this visitor
+export function useJudge(): JudgeData | null | undefined {
+  const [j, setJ] = useState<JudgeData | null | undefined>(undefined);
   useEffect(() => {
     let stop = false, no = false, busy = false;
     const read = async () => {
@@ -68,8 +69,8 @@ export function JudgeStrip({ j, m1, px, open }: { j: JudgeData | null; m1: M1[];
 }
 
 /** one line at the top of the dashboard: the word and the zone of the next hour. A tap opens the section */
-export function JudgeMini({ j, m1, px, open, onOpen }: { j: JudgeData | null; m1: M1[]; px: number | null; open: boolean; onOpen: () => void }) {
-  const ms = useClock(); useNotes(j, m1, px, ms, open); if (!j) return null; const n = nowOf(j, m1, px, ms, open); if (!n) return null;
+export function JudgeMini({ j: j0, m1, px, open, onOpen }: { j: JudgeData | null | undefined; m1: M1[]; px: number | null; open: boolean; onOpen: () => void }) {
+  const j = j0 ?? null, ms = useClock(); useNotes(j, m1, px, ms, open); if (j0 === undefined) return <div className="gj-mini gj-wait" aria-hidden="true" />; if (!j) return null; const n = nowOf(j, m1, px, ms, open); if (!n) return null;
   return <button type="button" className={`gj-mini gj-${n.w.tone}`} onClick={onOpen} title="Open the Golden Judge"><span>Golden Judge</span><b className="gj-c"><Arrow w={n.x.word} />{n.w.name}</b>
     <span>{n.stale || (n.x.low_1h == null ? `missing: ${n.x.missing}` : <>until {pkt(n.end)}: <b>{range(n.x.low_1h, n.x.high_1h)}</b></>)}{n.side === "failed" ? " · failed" : n.side === "way" ? " · going his way" : ""}</span></button>;
 }

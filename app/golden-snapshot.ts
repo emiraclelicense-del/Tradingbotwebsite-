@@ -4,14 +4,15 @@
 // Kept on globalThis, so every route of this server process shares the one copy.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
-import { brotliCompress, constants, gunzipSync, gzipSync } from "zlib";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gunzipSync, gzip } from "zlib";
 import { addKm, computeGolden, GRID_SW, lastCandle, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
 import { boKeepable, boKey, boRows, gridTaken, type BoKeep } from "./golden-breakout/breakout";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dayRanges } from "./day-ranges";
 import { RECENT_DAYS, recentRows } from "./dashboard/demo-feed";
-import { tradingDayStart } from "./trading-day";
+import { addDay, tradingDayOf, tradingDayStart } from "./trading-day";
 import { qzOf } from "./golden-demos/quarter-switch";
 import { quarterSw, quarterTops, storeTops } from "./quarter-store";
 import { tvMark } from "./tv-mark";
@@ -46,6 +47,25 @@ export const goldenSnapReadAt = () => store.last?.readAt ?? "";
 /** connector timing log (22 Dec): the time a tool call spends getting the Golden data */
 export const toolTimer = new AsyncLocalStorage<{ dataMs: number }>();
 
+const gz = promisify(gzip);   // on a worker thread: the server answers meanwhile
+
+// 30 Dec (speed): the taken Golden Grid trades (gt) and the day tops (qt) of the whole copy took an engine run over every row since
+// October at each read: the server stood still for about five seconds, every minute. The days before yesterday do not change: they are
+// kept from the last run over every row (again after 30 minutes, on a new trading day, another position of the quarter switch or
+// another number of old rows), and only the rows of the last days are worked out (recentRows, as the demo feed).
+type GridPart = { gt: [number, number][]; qt?: Record<string, number> };
+const whole: { key: string; at: number; part: GridPart } = ((globalThis as { __goldenWhole?: { key: string; at: number; part: GridPart } }).__goldenWhole ??= { key: "", at: 0, part: { gt: [] } });
+const gridRun = (d: GoldenData): GridPart => { const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "ahead") }); return { gt: gridTaken(g.all), qt: g.quarter?.tops }; };
+export function gridPart(d: GoldenData, keep = whole, now = Date.now()): GridPart {
+  const day = addDay(tradingDayOf(now), -1), a = tradingDayStart(day), n = (L: { length: number }, f: (i: number) => string) => { let k = 0; for (let i = 0; i < L.length; i++) if (Date.parse(f(i)) < a) k++; return k; };
+  const key = JSON.stringify([day, d.qsw ?? null, n(d.script, (i) => d.script[i].touch), n(d.skipped, (i) => d.skipped[i].touch), n(d.brk, (i) => d.brk[i].t), n(d.rr.rb, (i) => d.rr.rb[i].trig), n(d.rr.rc, (i) => d.rr.rc[i].trig)]);
+  if (key !== keep.key || now - keep.at > 30 * 60000) { const part = gridRun(d); keep.key = key; keep.at = now; keep.part = part; return part; }
+  const r = gridRun({ ...recentRows(d, day), qt: keep.part.qt }), s = a / 1000, qt: Record<string, number> = {};
+  for (const [k, v] of Object.entries(keep.part.qt ?? {})) if (k < day) qt[k] = v;
+  for (const [k, v] of Object.entries(r.qt ?? {})) if (k >= day) qt[k] = v;
+  return { gt: [...keep.part.gt.filter((x) => x[0] < s), ...r.gt.filter((x) => x[0] >= s)], qt };
+}
+
 async function build(v: string): Promise<Snap> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) throw new Error("no database settings");
@@ -59,13 +79,13 @@ async function build(v: string): Promise<Snap> {
   let gt: [number, number][] | undefined;
   d.qsw = quarterSw();
   try {
-    const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "ahead") });
-    gt = d.bo?.length ? gridTaken(g.all) : undefined; d.qt = g.quarter?.tops; storeTops(d.qt);
+    const g = gridPart(d);
+    gt = d.bo?.length ? g.gt : undefined; d.qt = g.qt; storeTops(d.qt);
   } catch { gt = undefined; }
   let bk: BoKeep | undefined;
   try { bk = boKeep(d, gt); } catch { bk = undefined; }
   const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
-  const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(gzipSync(json)), readAt: new Date().toISOString() };
+  const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(await gz(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready
   if (!store.brBusy) {
@@ -118,7 +138,7 @@ function startBuild(v: string): Promise<Snap> {
 export type Light = { at: number; key: string; from: string; body: Uint8Array; readAt: string; v: string; ms: string };
 const light: { last: Light | null; building: Promise<Light> | null; bKey: string } =
   ((globalThis as { __goldenLight?: { last: Light | null; building: Promise<Light> | null; bKey: string } }).__goldenLight ??= { last: null, building: null, bKey: "" });
-async function buildLight(from: string, v: string, key: string): Promise<Light> {
+async function readLight(from: string): Promise<{ t0: number; d: GoldenData; json: Buffer; readAt: string; ms: string }> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, pub = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, svc = process.env.SUPABASE_SERVICE_ROLE_KEY ?? pub;
   if (!url || !pub || !svc) throw new Error("no database settings");
   const t0 = Date.now(), o = { auth: { persistSession: false } };
@@ -132,8 +152,30 @@ async function buildLight(from: string, v: string, key: string): Promise<Light> 
   const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "demo") }).all) : undefined;
   let bk: BoKeep | undefined;
   try { bk = gt && existsSync(BO_KEEP) ? (JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep) : undefined; } catch { bk = undefined; }
-  const t2 = Date.now(), body = new Uint8Array(Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] })));
-  return (light.last = { at: t0, key, from, body, readAt: all.readAt ?? new Date(t0).toISOString(), v, ms: `read ${t1 - t0} (day ${tDay}) points ${t2 - t1} json ${Date.now() - t2}` });
+  const t2 = Date.now(), json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
+  return { t0, d, json, readAt: all.readAt ?? new Date(t0).toISOString(), ms: `read ${t1 - t0} (day ${tDay}) points ${t2 - t1} json ${Date.now() - t2}` };
+}
+async function buildLight(from: string, v: string, key: string): Promise<Light> {
+  const r = await readLight(from);
+  return (light.last = { at: r.t0, key, from, body: new Uint8Array(r.json), readAt: r.readAt, v, ms: r.ms });
+}
+
+// ---------- 30 Dec: the dashboard's Today ----------
+// The page Today shows only trades entered today, but read and worked out every row since October in the browser, again at every change:
+// the browser stood still for about ten seconds each time. It now gets the light copy of today (the same figures, checked for the four
+// products), a sixth of the size, one read per mark of the rows and candle minute, shared by every visitor.
+type Page = { at: number; day: string; v: string; c: number; body: Uint8Array; readAt: string };
+const page: { last: Page | null; building: Promise<Page> | null } = ((globalThis as { __goldenPage?: { last: Page | null; building: Promise<Page> | null } }).__goldenPage ??= { last: null, building: null });
+export async function goldenPage(o: { v?: string; c?: number } = {}): Promise<Page> {
+  const day = tradingDayOf(Date.now()), sig = tvMark()?.sig ?? "", v = o.v || sig;
+  const ok = (l: Page | null) => !!l && l.day === day && (o.v ? l.v === o.v && l.c >= (o.c ?? 0) : l.v === v && Date.now() - l.at < SNAP_FRESH_MS);
+  for (let i = 0; i < 4; i++) { if (ok(page.last)) return page.last!; if (!page.building) break; await page.building.catch(() => undefined); }
+  if (page.building) return page.building;
+  const p: Promise<Page> = (light.building ? light.building.then(() => undefined, () => undefined) : Promise.resolve()).then(async () => {
+    const r = await readLight(day); return (page.last = { at: r.t0, day, v, c: lastCandle(r.d), body: new Uint8Array(await gz(r.json)), readAt: r.readAt });
+  }).finally(() => { if (page.building === p) page.building = null; });
+  page.building = p; p.catch(() => undefined);
+  return p;
 }
 export async function goldenLight(o: { from: string; v?: string; m1?: string; maxAgeMs?: number }): Promise<Light> {
   const v = o.v ?? "", key = `${o.from}|${v}|${o.m1 ?? ""}`;

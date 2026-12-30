@@ -3,7 +3,7 @@
 // line = closed + open of every trade, green above zero and red below; closed only and open only to switch on and off; under it on
 // the same clock the lots open (buys up, sells down) and the risk at the stops; the figures on top, all figures at the minute
 // touched, the slider, and any trading day since 26 Oct 2026 (arrows, date). The numbers: day-chart.ts.
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { GoldenData, LiveBar } from "../golden-demos/engine";
 import { dayChart, type DayChartData, type DcPt } from "./day-chart";
 import { EXITS, PLAY_COL, SHORT, type Filters, type Prod } from "./model";
@@ -23,9 +23,10 @@ function ticks(lo: number, hi: number) {
   for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(Math.round(v)); return out;
 }
 
-export default function DayChartCard({ f, name, data, live, utc, days, prodOf, lotsNote, showLosers = false }: { f: Filters; name: string; data: Pick<GoldenData, "four" | "bo">; live: LiveBar[]; utc: boolean; days: string[]; prodOf: (day: string) => Prod | undefined; lotsNote?: string; showLosers?: boolean }) {
+export default function DayChartCard({ f, name, data, live, utc, days, prodOf, onDay, lotsNote, showLosers = false }: { onDay?: (day: string) => void; f: Filters; name: string; data: Pick<GoldenData, "four" | "bo">; live: LiveBar[]; utc: boolean; days: string[]; prodOf: (day: string) => Prod | undefined; lotsNote?: string; showLosers?: boolean }) {
   const [pick, setPick] = useState<string | null>(null);
   const last = days[days.length - 1] ?? null, day = pick && days.includes(pick) ? pick : last, i = day ? days.indexOf(day) : -1;
+  useEffect(() => { if (day) onDay?.(day); }, [day, onDay]);
   const p = day ? prodOf(day) : undefined, lv = day === last ? live : NO_LIVE;
   const D = useMemo(() => (p && day ? dayChart(p, f, day, data, lv) : null), [p, f, day, data, lv]);
   // a date without trading (weekend, holiday) goes to the trading day before it

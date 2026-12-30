@@ -1,6 +1,6 @@
 // 24 Dec (demo accounts): the text /api/demo-feed sends a demo account EA (format in app/api/demo-feed/route.ts)
 import { DEFAULT_FILTERS, closedOf, gridOf, openOf, planProds, productOf, type Product } from "./model";
-import { tradingDayOf, tradingDayStart } from "../trading-day";
+import { tradingDayOf, tradingDayStart, tradingDayEnd } from "../trading-day";
 import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
@@ -42,6 +42,12 @@ export function recentRows(data: GoldenData, from: string, days = RECENT_DAYS): 
   const a = tradingDayStart(from) - days * 86400000, on = (t: string) => !(Date.parse(t) < a);
   return { ...data, qtOn: true, script: data.script.filter((x) => on(x.touch)), skipped: data.skipped.filter((x) => on(x.touch)), brk: data.brk.filter((x) => on(x.t)),
     rr: { ...data.rr, rb: data.rr.rb.filter((x) => on(x.trig)), rc: data.rr.rc.filter((x) => on(x.trig)) } };
+}
+
+// 30 Dec (speed): the rows for ONE past trading day: as recentRows, and without the rows of the days after the next one
+export function dayRows(data: GoldenData, day: string): GoldenData {
+  const d = recentRows(data, day), b = tradingDayEnd(day) + 86400000, on = (t: string) => !(Date.parse(t) >= b);
+  return { ...d, script: d.script.filter((x) => on(x.touch)), skipped: d.skipped.filter((x) => on(x.touch)), brk: d.brk.filter((x) => on(x.t)), rr: { ...d.rr, rb: d.rr.rb.filter((x) => on(x.trig)), rc: d.rr.rc.filter((x) => on(x.trig)) } };
 }
 
 export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode): string {

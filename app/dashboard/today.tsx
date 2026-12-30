@@ -52,7 +52,7 @@ export default function Today({ f, prods, live, candles, readAt, dots, utc, d0, 
 
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom (older candles come by themselves, back to 1 September 2026); drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
-      <LiveChart judge={judge} product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} keepQ={!!p.g.quarter?.now?.keep} closed={D.closed} marks={marksOf(D, p, d0, f)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
+      <LiveChart judge={judge} product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} keepQ={!!p.g.quarter?.now?.keep} closed={D.closed} marks={marksOf(D, p, d0, f)} notOn={notOnOf(D, p)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 
@@ -144,6 +144,14 @@ function ClosedLine({ T }: { T: ReturnType<typeof todayTiles> }) {
 
 // the chart's markers: the open trades and the trades entered today that closed
 // the rows of today a switch held back (not taken, with the switch's name), for the live chart's marks
+// 30 Dec: for a trade that is open in the demo account only: closed on the page, left out by it (the reason) or hidden by a filter
+function notOnOf(D: Day, p: Prod) {
+  const m = new Map<string, string>(), key = (k: string) => k.replace(/\|/g, " ");
+  for (const r of p.rows) m.set(key(r.tk ?? r.key), r.rl && !r.rl.inR && r.rl.marks.length ? r.rl.marks[0] : "hidden");
+  for (const [k, why] of p.plan?.skip ?? []) m.set(key(k), why);
+  for (const t of D.closed) if (!t.q) m.set(key(t.r.tk ?? t.r.key), "closed");
+  return m;
+}
 function skippedOf(p: Prod, d0: number) {
   const out: { t0: number; dir: number; e: number; text: string }[] = [];
   for (const r of p.rows) { if (!r.rl || r.rl.inR || !r.rl.marks.length) continue; const t0 = Date.parse(r.rl.t0), e = leadNum(r.entry); if (!(t0 >= d0) || e == null) continue;

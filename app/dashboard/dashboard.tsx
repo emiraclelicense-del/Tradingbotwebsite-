@@ -4,10 +4,10 @@ import dynamic from "next/dynamic";
 // of Golden Grid, Golden Signals and Golden Harvest, one product at a time at its own lots and exit, with the same trades and the
 // same numbers as their own pages. Built one section at a time in the order of the design: A Today first.
 import "./dashboard.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
+import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, loadedMark, loadedMin, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, oneName, planDay, planProds, productOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
@@ -43,6 +43,7 @@ import Risk from "./risk";
 import Combos from "./combos";
 import DayView from "./day";
 import { loadRowChanges, type RowChange } from "./data-risk";
+import { dayRows, recentRows } from "./demo-feed";
 
 type Sec = { k: string; label: string; ready: boolean };
 // 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
@@ -55,6 +56,9 @@ const HIDDEN_TABS = ["day", "signals", "risk", "combinations"];
 const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
 const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
+// 30 Dec (speed): the sections whose figures need only the rows of the period chosen (and the week before it), not every row since October
+const PERIOD_SECS = new Set(["results", "timeframes", "time", "exits", "replay"]);
+type Copy = { d: GoldenData; m: string };
 
 export default function GoldenDashboard() {
   // light / dark: the device's own setting first; the sun button switches the whole page and is remembered
@@ -82,22 +86,6 @@ export default function GoldenDashboard() {
     if (/SamsungBrowser/i.test(navigator.userAgent)) return;
     const h = () => setUpBtn(window.scrollY > 900); h(); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h);
   }, []);
-  // the Golden data (the server's copy; read again when the TradingView rows change, checked every minute)
-  const [data, setData] = useState<GoldenData>(EMPTY_GOLDEN);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let alive = true;
-    let readAt: string | undefined, stop = () => {};
-    const load = async (fresh: boolean) => { const d = await loadGoldenFast(supabase, fresh); if (alive && !d.error) { readAt = d.readAt; setData(d); setLoading(false); } else if (alive) setLoading(false); };
-    load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
-    return () => { alive = false; stop(); };
-  }, []);
-  // the High-impact USD releases of the News page (section D), read once
-  const [high, setHigh] = useState<number[] | null>(null);
-  useEffect(() => { let alive = true; loadHighNews(supabase).then((x) => { if (alive) setHigh(x); }); return () => { alive = false; }; }, []);
-  // the zones log's touch times (section E touch count), read once from the server
-  const [zones, setZones] = useState<ZoneTouch[] | null>(null);
-  useEffect(() => { let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, []);
   // gold 1-minute candles of the last 3 days, read again every minute (only the new ones)
   // 29 Dec: also while the tab is behind another one (up to 2 hours), and at once when it is looked at again: a hidden tab had read
   // nothing, and the chart then said the price feed had stopped
@@ -167,27 +155,64 @@ export default function GoldenDashboard() {
     if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
   useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "results" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
 
-  // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
   // the Golden Grid switches the Switches tab turned the other way (user 22 Dec: on / off as the filters; this page only, not saved);
   // Golden Signals and Golden Harvest keep their own switches (grid0, the Golden Grid as it runs)
   const [gsw, setGsw] = useState<Record<string, boolean>>({});
   const nSw = Object.keys(gsw).length;
+  const d0 = todayStart(readAt || Date.now()), today = tradingDayOf(d0 + 3600000);
+  const perNow = useMemo(() => periodRange(days, dFrom, dTo), [days, dFrom, dTo, d0]);
+
+  // the Golden data (the server's copy; read again when the TradingView rows change, checked every few seconds).
+  // 30 Dec (speed): the page read and worked out every row since October, at the start and at every change, and stood still for about ten
+  // seconds each time. Today reads the small copy (the rows of the last days, the same figures); every row is read when another period, a
+  // section that looks at all of them or a changed switch asks for it
+  const needAll = nSw > 0 || !PERIOD_SECS.has(sec) || (days !== "today" && sec !== "replay");
+  const [small, setSmall] = useState<Copy | null>(null), [all, setAll] = useState<Copy | null>(null);
+  useEffect(() => {
+    let alive = true, readAt: string | undefined, stop = () => {}, again: ReturnType<typeof setTimeout> | undefined;
+    const load = async (fresh: boolean) => {
+      const d = await loadGoldenFast(supabase, fresh, !needAll); if (!alive) return true; if (d.error) return false;
+      readAt = d.readAt; const m = loadedMark() ? `${loadedMark()}|${loadedMin()}` : `at ${Date.now()}`, same = (o: Copy | null) => (o?.m === m ? o : null);
+      if (d.today) setSmall((o) => same(o) ?? { d, m });
+      else { setAll((o) => same(o) ?? { d, m }); setSmall((o) => same(o) ?? { d: recentRows(d, tradingDayOf(Date.now())), m }); }
+      return true; };
+    const first = async () => { const ok = await load(false); if (!alive) return; if (ok) stop = watchTvSync(() => readAt, () => load(true)); else again = setTimeout(() => { void first(); }, 8000); };
+    void first();
+    return () => { alive = false; stop(); clearTimeout(again); };
+  }, [needAll]);
+  // every row, once it is of the same read as the small copy (an older one is read again first)
+  const allNow = all && small && all.m === small.m ? all.d : null;
+  // what the page works out: the data, the period and how much of it. A click is drawn first and worked out after it (deferred), with
+  // "Working out" in between, so the page does not stand still under the finger
+  const view = useMemo(() => {
+    const data = (needAll ? allNow : small?.d) ?? EMPTY_GOLDEN, loading = needAll ? !allNow : !small, full = needAll && !(perNow.from > 0 && PERIOD_SECS.has(sec) && !nSw);
+    return { data, loading, per: perNow, full, k: `${needAll}|${full}|${full ? "" : perNow.from}|${perNow.from}|${perNow.to}` };
+  }, [needAll, allNow, small, perNow, sec, nSw]);
+  const cur = useDeferredValue(view), { loading, per, full } = cur, whole = cur.data, working = cur.k !== view.k;
+  // a period that starts later than October: only its rows (and the week before it) go through the engine
+  const data = useMemo(() => (loading || full || !(per.from > 0) ? whole : recentRows(whole, tradingDayOf(per.from + 3600000))), [whole, loading, full, per]);
+  // the High-impact USD releases of the News page (section D) and the zones log's touch times (section E): read when their section is opened
+  const [high, setHigh] = useState<number[] | null>(null), highOn = sec === "time";
+  useEffect(() => { if (!highOn || high) return; let alive = true; loadHighNews(supabase).then((x) => { if (alive) setHigh(x); }); return () => { alive = false; }; }, [highOn, high]);
+  const [zones, setZones] = useState<ZoneTouch[] | null>(null), zonesOn = sec === "conditions" || sec === "risk";
+  useEffect(() => { if (!zonesOn || zones) return; let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, [zonesOn, zones]);
+
+  // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
   const grid0 = useMemo(() => gridOf(data, loading), [data, loading]);
   const grid = useMemo(() => (nSw ? gridOf(data, loading, gsw) : grid0), [data, loading, gsw, nSw, grid0]);
   const flipSw = (k: string, v: boolean) => setGsw((o) => { const n = { ...o }; if (v === (GRID_SW as Record<string, unknown>)[k]) delete n[k]; else n[k] = v; return n; });
-  const [extra, setExtra] = useState<Partial<Record<Product, Prod>>>({});
+  const [extra0, setExtra] = useState<{ k: string; p: Partial<Record<Product, Prod>> }>({ k: "", p: {} });
+  const viewK = cur.k, extra = useMemo(() => (extra0.k === viewK ? extra0.p : {}), [extra0, viewK]);   // never the products of another period
   useEffect(() => {
     if (loading) return;
     // one at a time, each in its own task, so a click (a tab, Replay) gets through between them
     let id2: ReturnType<typeof setTimeout> | undefined;
     // 24 Dec (user: the live chart was gone at times): the product shown keeps its old copy until the new one is ready (before,
     // a new read left Golden Harvest out for the seconds its engine run takes, so its page showed "No data" and lost the chart)
-    const id = setTimeout(() => { const signals = productOf("signals", data, grid0, false); setExtra((o) => ({ ...o, signals }));
-      id2 = setTimeout(() => setExtra({ signals, harvest: productOf("harvest", data, grid0, false) }), 60); }, 120);
+    const id = setTimeout(() => { const signals = productOf("signals", data, grid0, false); setExtra((o) => ({ k: viewK, p: { ...(o.k === viewK ? o.p : {}), signals } }));
+      id2 = setTimeout(() => setExtra({ k: viewK, p: { signals, harvest: productOf("harvest", data, grid0, false) } }), 60); }, 120);
     return () => { clearTimeout(id); if (id2) clearTimeout(id2); };
-  }, [data, grid0, loading]);
-  const d0 = todayStart(readAt || Date.now());
-  const per = useMemo(() => periodRange(days, dFrom, dTo), [days, dFrom, dTo, d0]);
+  }, [data, grid0, loading, viewK]);
   // 24 Dec Golden Breakout: its Golden Grid point from Golden Grid as it runs (grid0)
   const boP = useMemo(() => (loading ? undefined : productOf("breakout", data, grid0, false)), [data, grid0, loading]);
   const prods0 = useMemo(() => ({ grid: productOf("grid", data, grid, loading), ...extra, ...(boP ? { breakout: boP } : {}) }), [data, grid, loading, extra, boP]);
@@ -201,25 +226,37 @@ export default function GoldenDashboard() {
   const testsP = useMemo(() => (testsOn ? testsProd(data, grid) : null), [data, grid, testsOn]);
   // Golden Grid versions, live (step 3): the page computes Golden Shield / Power / Balance from Golden Origin's own closed trades
   // (every trade from 26 Oct for the switches; the page's filters pick the trades counted)
-  const gridP = prods.grid;
+  // 30 Dec: they need every trade since 26 Oct, so with a shorter period they are worked out after the page is drawn
+  const isGrid = f.product === "grid", verOn = !loading && isGrid && cur.k.startsWith("true") && (sec === "results" || sec === "switches");
+  const [gridAll, setGridAll] = useState<{ d: GoldenData; p: Prod; at: number } | null>(null);   // the one before stays until the next is ready (at most once a minute)
+  useEffect(() => { if (!verOn || full || gridAll?.d === whole) return; const id = setTimeout(() => setGridAll({ d: whole, p: productOf("grid", whole, gridOf(whole, false), false), at: Date.now() }), Math.max(400, gridAll ? gridAll.at + 60000 - Date.now() : 0)); return () => clearTimeout(id); }, [verOn, full, whole, gridAll]);
+  const gridP = useMemo(() => (!verOn ? undefined : full ? prods.grid : !gridAll ? undefined : lotsM === "page" ? gridAll.p : planDay("grid", gridAll.p, gridAll.d, lotsM, per.from, per.to)), [verOn, full, prods, gridAll, lotsM, per]);
+  const verD = full || !gridAll ? whole : gridAll.d;
   const vlive = useMemo(() => {
     // without the daily candles the trend side is unknown: The team's file is shown until they are read
-    if (loading || !gridP || f.product !== "grid" || !data.d1 || !Object.keys(data.d1).length) return null;
+    if (!gridP || !verD.d1 || !Object.keys(verD.d1).length) return null;
     const base = { ...DEFAULT_FILTERS, exit: f.exit, which: f.which, cost: f.cost }, s0 = tradingDayStart(LIVE_START);
     const seen = new Set(closedOf(gridP, { ...f, oneLot: false }, s0, Infinity, false).map((t) => t.r.key));
-    return liveVersions(closedOf(gridP, { ...base, oneLot: false }, s0, Infinity, false), closedOf(gridP, { ...base, oneLot: true }, s0, Infinity, false), data, vd?.swLive ?? [], f.cost, (t) => seen.has(t.r.key));
-  }, [loading, gridP, f, data, vd]);
-  const vdx = useMemo(() => (vd && vlive ? { ...vd, live: vlive.days, swLive: vlive.sw, swNow: vlive.now, liveOpen: vlive.open, liveFile: vd.live } : vd), [vd, vlive]);
+    return liveVersions(closedOf(gridP, { ...base, oneLot: false }, s0, Infinity, false), closedOf(gridP, { ...base, oneLot: true }, s0, Infinity, false), verD, vd?.swLive ?? [], f.cost, (t) => seen.has(t.r.key));
+  }, [gridP, f, verD, vd]);
+  const vdx = useMemo(() => (vd && vlive ? { ...vd, live: vlive.days, swLive: vlive.sw, swNow: vlive.now, liveOpen: vlive.open, liveFile: vd.live } : verOn && !gridP ? null : vd), [vd, vlive, verOn, gridP]);
   const live: LiveBar[] = useMemo(() => candles.filter((c) => c.m * 60000 >= d0).map((c) => ({ m: c.m, h: c.h, l: c.l, c: c.c })), [candles, d0]);
   // 28 Dec (day chart): the product on any trading day at the lots line chosen, the line starting that day as it does for Today
   const cDays = useMemo(() => (loading ? [] : chartDays(data.four)), [data, loading]);
-  const dayProd = useMemo(() => { const seen = new Map<string, Prod | undefined>(), today = tradingDayOf(d0 + 3600000), q = prods0[f.product];
-    return (day: string) => { if (day === today) return prods[f.product]; if (lotsM === "page" || !q) return q;
-      if (!seen.has(day)) seen.set(day, planDay(f.product, q, data, lotsM, tradingDayStart(day), tradingDayEnd(day))); return seen.get(day); }; }, [prods, prods0, f.product, lotsM, data, d0]);
+  // 30 Dec: an older day of the one-day view: every row is read once (kept for the day), and that day's rows go through the engine
+  const [oldDay, setOldDay] = useState(""), [old, setOld] = useState<{ day: string; d: GoldenData } | null>(null), oldOn = !!oldDay && oldDay !== today && old?.day !== today;
+  useEffect(() => { if (!oldOn) return; let alive = true, id: ReturnType<typeof setTimeout> | undefined; const read = () => loadGoldenFast(supabase).then((d) => { if (!alive) return; if (d.error) id = setTimeout(read, 8000); else setOld({ day: today, d }); });
+    void read(); return () => { alive = false; clearTimeout(id); }; }, [oldOn, today]);
+  const oldProd = useMemo(() => { const seen = new Map<string, Prod | undefined>(), k = f.product;
+    return (day: string) => { if (!old || old.day !== today) return undefined;
+      if (!seen.has(day)) { const d = dayRows(old.d, day), q = productOf(k, d, gridOf(d, false), false); seen.set(day, lotsM === "page" ? q : planDay(k, q, d, lotsM, tradingDayStart(day), tradingDayEnd(day))); } return seen.get(day); }; }, [old, today, f.product, lotsM]);
+  const dayProd = useMemo(() => { const seen = new Map<string, Prod | undefined>(), q = prods0[f.product];
+    return (day: string) => { if (day === today) return prods[f.product]; if (!full) return oldProd(day); if (lotsM === "page" || !q) return q;
+      if (!seen.has(day)) seen.set(day, planDay(f.product, q, data, lotsM, tradingDayStart(day), tradingDayEnd(day))); return seen.get(day); }; }, [prods, prods0, f.product, lotsM, data, today, full, oldProd]);
   const dots = useMemo(() => (loading ? [] : grid.h1Dots(0, Date.now() + 3600000)), [grid, d0, loading]);
 
   const nSet = [f.play >= 0, f.tf.length > 0, f.side !== "all", f.session !== "all", !!f.dot, f.exit !== "map", f.which !== "rules", f.oneLot || !f.cost].filter(Boolean).length;
-  const isGrid = f.product === "grid", bt = isGrid && src === "bt";
+  const bt = isGrid && src === "bt";
   const productName = PRODUCTS.find((p) => p[0] === f.product)![1] + (isGrid ? ` · ${vName(ver)}` : "");
   const toggleTf = (v: string) => set("tf", f.tf.includes(v) ? f.tf.filter((x) => x !== v) : [...f.tf, v]);
   const sessionName = f.session === "all" ? "All" : (SESSION_LABELS as Record<string, string>)[f.session] ?? PARTS.find((p) => p[0] === f.session)?.[1] ?? f.session;
@@ -253,7 +290,7 @@ export default function GoldenDashboard() {
       <JudgeMini j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} onOpen={() => setJudgeOn(true)} />
       {!present && <>
         {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}
-        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}{judge && <button type="button" className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}</div>
+        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}{judge !== null && <button type="button" disabled={!judge} style={judge ? undefined : { visibility: "hidden" }} className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}</div>
         {!showJudge && <>
         {/* 24 Dec (team, compounding option): Lots next to the product choice */}
         <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000, breakout: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} className="gd-lotsbar" dash />
@@ -285,11 +322,13 @@ export default function GoldenDashboard() {
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
           {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today{pxNow != null && pxMin > 0 && <span className="gd-goldnow">Gold {pxNow.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {hmP(pxMin)} PKT{utc ? ` · ${hmU(pxMin)} UTC` : ""}</span>}<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
-          {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "results" && isToday ? <><Today judge={judge} f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
+          {(working || (loading && !isToday)) && !bt && s.k !== "replay" ? <p className="gd-empty gd-working" role="status">{loading ? "Reading the trades…" : "Working out…"}</p>
+            : bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
+            : s.k === "results" && isToday ? <><Today judge={judge ?? null} f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
               /* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */
-              dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
+              dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} onDay={setOldDay} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
               <AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
+            : s.k === "results" && isGrid && ver !== "origin" && verOn && !gridP ? <p className="gd-empty gd-working" role="status">Working out…</p>
             : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null}
                 dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays.filter((d) => tradingDayStart(d) >= per.from && tradingDayStart(d) < per.to)} prodOf={() => prods[f.product]} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots of the period`} showLosers />} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />{f.product === "breakout" && <Breakouts rows={prods.breakout?.bo} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />}<AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
             : s.k === "switches" && isGrid ? (<><GridSwitches g={prods.grid?.g ?? grid} product="grid" data={data} loading={loading} fromMs={per.from} toMs={per.to} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} /><SwitchLog />{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)

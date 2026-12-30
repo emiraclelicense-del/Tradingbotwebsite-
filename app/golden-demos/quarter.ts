@@ -22,6 +22,9 @@ export const Q_NO_BO: QForm = { k: "6h_nobo", label: "6 hours, day in plus and D
 
 // the quarter of a lot: to the nearest 0.01, at least 0.01, never more than the part banked at the first target
 export const qLotOf = (lot: number, bk: number) => Math.min(Math.max(0.01, Math.round(lot * 25 + 1e-7) / 100), Math.round(lot * bk * 1e6) / 1e6);
+// 30 Dec (user): the lots of an OPEN trade as MT5 holds them. The accounts close whole 0.01 lots only: the part at the first target is
+// rounded down (0.13 half = 0.06, 0.07 stays), and a part under 0.01 is not closed. The results of closed trades keep the exact share
+export const mtPart = (lot: number, f: number) => (f >= 1 ? lot : Math.min(lot, Math.floor(lot * f * 100 + 1e-6) / 100));
 export type QOut = { m: number; px: number; why: "entry" | "time" | "guard" | "not running" | "open" };
 export type Quarter = QOut & { key: string; s0: number; play: number; dir: number; e: number; t1m: number; t1p: number; bk: number; lot: number; q: number; add: number; day: string; marks?: boolean[] };
 

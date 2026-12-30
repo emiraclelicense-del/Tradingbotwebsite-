@@ -13,7 +13,7 @@
 import { COST, num, rowMapExitMs, usedOf, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import { minutePx } from "../golden-demos/four";
 import { stopOf } from "../golden-demos/stop-of";
-import { qAt } from "../golden-demos/quarter";
+import { mtPart, qAt } from "../golden-demos/quarter";
 import { boKey } from "../golden-breakout/breakout";
 import { closedOf, openOf, t0Of, type CT, type ExitK, type Filters, type Prod } from "./model";
 import { addDay, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
@@ -84,7 +84,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   };
   // a trade that held a quarter, as two from the entry on: the rest (its part at the first target without the quarter) and the quarter
   const two = (r: Row, whole: number, s0: number, e: number, dir: number, x0: number, vRest: number | null, xq: number, won: boolean) => {
-    const q = r.q!, w = qAt(q, e, dir, whole, c$), rest = whole - w.l, sh = partShare(r, "map"), part = sh && q.t1 < x0 ? { m: q.t1, f: rest > 1e-9 ? Math.max(0, sh * whole - w.l) / rest : 0, px: q.t1p } : null, s = stopOf(r);
+    const q = r.q!, w = qAt(q, e, dir, whole, c$), rest = whole - w.l, sh = partShare(r, "map"), part = sh && q.t1 < x0 ? { m: q.t1, f: rest > 1e-9 ? Math.max(0, (x0 === Infinity ? mtPart(whole, sh) : sh * whole) - w.l) / rest : 0, px: q.t1p } : null, s = stopOf(r);
     if (x0 >= m0) T.push({ r, s0, x: x0, e, dir, lot: rest, v: vRest, won, part, stops: stopsOf(r, e, dir, x0, part, null) });
     if (xq >= m0) T.push({ r, s0, x: xq, e, dir, lot: w.l, v: w.made, won, part: null, stops: s == null ? [] : [[-Infinity, s], [q.t1, e]], n0: x0, q: true });
   };

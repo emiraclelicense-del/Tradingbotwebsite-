@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
-import { qLotOf } from "../golden-demos/quarter";
+import { mtPart, qLotOf } from "../golden-demos/quarter";
 import { targetOf } from "./demo-feed";
 import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
@@ -51,9 +51,9 @@ export function liveRows(bk: OpenBook, adj: number, keepQ = false): LiveRow[] {
   const c = COST - adj;
   return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
     // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
-    const moved = r.ls != null || b.f > 0 || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
+    const moved = r.ls != null || b.f > 0 || (b.hit && targetOf(r, b.t1)[0] < 1) || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
     const emg = moved ? null : emergencyOf(b);   // 29 Dec: also a trade without the second close (an M5 close $10 against, $20 on touch)
-    const share = targetOf(r, b.t1)[0] || 1, whole = b.whole ?? b.lot, t1Lot = Math.min(b.openLot, Math.max(0, Math.round((whole * share - (keepQ && !b.q && !b.hit && r.play !== 2 && r.play !== 4 ? qLotOf(whole, share) : 0)) * 1e4) / 1e4));
+    const share = targetOf(r, b.t1)[0] || 1, whole = b.whole ?? b.lot, t1Lot = Math.min(b.openLot, Math.max(0, Math.round((mtPart(whole, share) - (keepQ && !b.q && !b.hit && r.play !== 2 && r.play !== 4 ? qLotOf(whole, share) : 0)) * 1e4) / 1e4));
     const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
     return { key: `${r.tk ?? r.key}${b.q ? "|q" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
       stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on),
@@ -525,7 +525,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   const outRef = useRef(new Map<string, number>());
   const outs = new Map<string, { t: number; why: "target" | "stop"; px: number; lot: number; v: number; left: number }>();
   for (const r of rows) {
-    const why = reached(r), px = why === "target" ? r.t1 : why === "stop" ? r.emg ?? r.stop : null; if (!why || px == null || r.pl == null || bk.px == null || !(r.openLot > 0)) { outRef.current.delete(r.key); continue; }
+    const why = reached(r), px = why === "target" ? r.t1 : why === "stop" ? r.emg ?? r.stop : null; if (!why || px == null || r.pl == null || bk.px == null || !(r.openLot > 0) || (why === "target" && !(r.t1Lot > 0))) { outRef.current.delete(r.key); continue; }
     const t = outRef.current.get(r.key) ?? live?.t ?? Date.now(), lot = why === "stop" ? r.openLot : Math.min(r.openLot, r.t1Lot); outRef.current.set(r.key, t);
     outs.set(r.key, { t, why, px, lot, v: ((r.pl + (px - bk.px) * r.dir * r.openLot * 100) * lot) / r.openLot, left: r.openLot - lot });
   }

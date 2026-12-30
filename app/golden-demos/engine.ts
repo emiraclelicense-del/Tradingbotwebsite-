@@ -15,7 +15,7 @@ import EXIT_FIX from "./exit-times.json";
 import MIN_FIX from "./entry-exit-minutes.json";
 import D2_ROWS from "./d2-rows.json";
 import { ppFigures } from "./paper-lines";
-import { qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
+import { mtPart, qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
 import { type QSw, type QZ } from "./quarter-switch";
 import { ptOf, type STrade } from "./planner";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
@@ -2461,8 +2461,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       // the part out at the first target (Golden Map exit Run / Split 1/2, Guard 30 %), banked once the target is hit
       const u = k3 ? "Rebound 3-zone target" : usedOf(r), f0 = hit && t1 != null && e != null ? (u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0) : 0;
       // (with a quarter held: the part of the lot without it; a quarter that has closed: its result in the banked part)
-      const f = held && f0 ? Math.max(0, f0 * whole - q0!.l) / lot : f0;
-      const banked = f0 && e != null ? (t1! - e) * dir * (q0 ? f0 * whole - q0.l : f0 * lot) * 100 + (q0 && !held ? (q0.made ?? 0) + COST * q0.l : 0) : 0, openLot = held ? whole * (1 - f0) : lot * (1 - f);
+      // 30 Dec: that part in whole 0.01 lots, as the accounts in MT5 close it (mtPart)
+      const out1 = f0 ? Math.max(0, mtPart(whole, f0) - (q0?.l ?? 0)) : 0, f = !f0 ? 0 : held ? out1 / lot : mtPart(whole, f0) / whole;
+      const banked = f0 && e != null ? (t1! - e) * dir * out1 * 100 + (q0 && !held ? (q0.made ?? 0) + COST * q0.l : 0) : 0, openLot = Math.round(lot * (1 - f) * 1e6) / 1e6;
       // 24 Dec (team, message 2, point 1): past the first target the rest has the stop its Golden Map exit works with then: the runner
       // stop at the entry (Bounce: entry + $1), in place of the old stop $20 away
       const rs = f0 > 0 && e != null ? Math.round((r.play === 0 && !r.sch2 ? e + dir * 1 : e) * 1000) / 1000 : null;
@@ -2489,14 +2490,14 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
       const lvAt = new Map(lv.map((b) => [b.m, b.c]));
       // a part banked at the first target leaves the open line at that minute (the still-open trades: as in the book above)
-      const hitOf = new Map(out.filter((b) => b.f > 0).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
+      const hitOf = new Map(out.filter((b) => b.hit && !b.q).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
       const partOf = (r: Row) => { const o = hitOf.get(r); if (o) return o; const t1 = r.xp?.t1, u = r.play === 2 && r.a1?.on ? "Rebound 3-zone target" : usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
         const m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN; return f && Number.isFinite(m) ? { m, f } : { m: Infinity, f: 0 }; };
       const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).flatMap((r) => { const a = { s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r), n0: -Infinity };
           if (!r.q || !withQ) return [a];
           // the quarter as a line of its own from the entry on (it counts as a trade once the rest has left)
           const l = qAt(r.q, a.e, a.dir, a.lot).l, m1 = a.lot - l, u = usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
-          return [...(m1 > 1e-9 ? [{ ...a, lot: m1, p: f ? { m: r.q.t1, f: Math.max(0, f * a.lot - l) / m1 } : { m: Infinity, f: 0 } }] : []), { ...a, lot: l, end: qHeld(r) ? Infinity : r.q.m, p: { m: Infinity, f: 0 }, n0: a.end }]; })
+          return [...(m1 > 1e-9 ? [{ ...a, lot: m1, p: f ? { m: r.q.t1, f: Math.max(0, (hitOf.has(r) ? mtPart(a.lot, f) : f * a.lot) - l) / m1 } : { m: Infinity, f: 0 } }] : []), { ...a, lot: l, end: qHeld(r) ? Infinity : r.q.m, p: { m: Infinity, f: 0 }, n0: a.end }]; })
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;

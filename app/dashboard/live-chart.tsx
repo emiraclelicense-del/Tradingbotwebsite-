@@ -527,7 +527,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const q = r.key.endsWith("|q"), x = demo.t[(q ? r.key.slice(0, -2) : r.key).replace(/\|/g, " ")];
     if (!x) return r.t0 < demo.from ? <span className="gd-dim">—</span> : (sec || Date.now()) - r.t0 < 90000 ? <span className="gd-dim" title="just entered on the page; the demo account follows within seconds">waiting</span>
       : <span className="gd-dim" title="this trade is on the page but not in the demo account">not taken</span>;
-    const parts = q ? (x.q ? [x.q] : []) : x.o, lot = parts.reduce((a, p) => a + p[0], 0);
+    // the quarter is a position of its own in MT5; until the page shows it in its own row it belongs to this one, as in the page's lot
+    const own = q || rows.some((y) => y.key === `${r.key}|q`), parts = q ? (x.q ? [x.q] : []) : x.q && !own ? [...x.o, x.q] : x.o, lot = parts.reduce((a, p) => a + p[0], 0);
     if (!parts.length) return <span className="gd-dim" title={`the demo account has closed this trade${x.x ? ` at ${hmP(x.x)} PKT` : ""}; the page still holds it`}>closed {q ? "" : cents(x.v)}</span>;
     const v = tick ? partsNow(parts, x.d, tick.bid, tick.ask) : null;
     return <><b className={v == null ? "" : tone(Math.round(v * 100))}>{v == null ? "—" : cents(v)}</b><small className="gd-sub"> · {lots(lot)} at {(parts.reduce((a, p) => a + p[0] * p[1], 0) / lot).toFixed(2)}{!q && x.v ? ` (${cents(x.v)} banked)` : ""}</small></>;

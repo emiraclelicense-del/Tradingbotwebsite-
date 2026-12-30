@@ -10,6 +10,7 @@
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LotsCtx } from "../golden-demos/lots-bar";
+import { hmOf, inTime, nextSessions, type NextSess } from "./sessions";
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
@@ -213,7 +214,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   useEffect(() => { const A = api.current; if (!A) return; A.chart.timeScale().applyOptions({ rightOffset: jRoom() }); if (follow.current) A.chart.timeScale().scrollToRealTime(); }, [jWant, tf]);
   useEffect(() => { try { api.current?.chart.applyOptions({}); } catch { /* removed */ } }, [judge, L.judge, L.judgeW]);
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
@@ -320,18 +321,28 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // 23 Dec: the sessions at the top of the pane (Asian / London / New York as the page counts them), each from its first candle
     // to the next session's, with its PKT times
-    const ss = { segs: [] as { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[], on: false };
+    const ss = { segs: [] as { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[], on: false, next: [] as NextSess[], last: 0, o0: 0, tf: 1 };
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "top" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
       if (!ss.on || !ss.segs.length) return;
       const fill: Record<Session, string> = { asian: "rgba(212,167,44,0.30)", london: "rgba(41,98,255,0.26)", newyork: "rgba(171,71,188,0.26)" }, ink = css("--gd-text", "#e6edeb"), ts = chart.timeScale();
       tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const y = 1, half = ts.options().barSpacing / 2;
-        c.font = "10.5px sans-serif"; c.textBaseline = "middle";
+        c.font = "10.5px sans-serif"; c.textBaseline = "middle"; let end = 0;   // end = where the last text ends
+        // 30 Dec: right of the last candle by the minutes the market is open: the session now to its end, then the next two
+        const xl = ss.next.length ? ts.timeToCoordinate(T(ss.last)) : null, X = (o: number) => xl! - half + ((o + ss.o0) / ss.tf) * half * 2;
         for (const g of ss.segs) { const a0 = ts.timeToCoordinate(g.t0), b0 = g.t1 != null ? ts.timeToCoordinate(g.t1) : null, bl = ts.timeToCoordinate(g.tl);
-          if (a0 == null) continue; const a = a0 - half, b = b0 != null ? b0 - half : bl != null ? bl + half : null;
+          if (a0 == null) continue; const a = a0 - half, b = b0 != null ? b0 - half : g.t1 == null && xl != null && ss.next[0].s === g.s ? X(ss.next[0].ob) : bl != null ? bl + half : null;
           if (b == null || b < 0 || a > Z.width) continue; const x = Math.max(0, a), w = Math.min(Z.width, b) - x - 1; if (w <= 0) continue;
           c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill();
           const t = w > c.measureText(g.lab).width + 8 ? g.lab : SESSION_LABELS[g.s];
-          if (w > c.measureText(t).width + 8) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); } } }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+          if (w > c.measureText(t).width + 8) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } }
+        if (xl == null || xl > Z.width) return;
+        const out: NextSess[] = [];   // the ones with no room for their name on the screen: named at the right edge
+        for (const g of ss.next.slice(1)) { const x = Math.max(0, X(g.oa)), w = Math.min(Z.width, X(g.ob)) - x - 1;
+          if (w > 0) { c.globalAlpha = 0.6; c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.globalAlpha = 1; }
+          const t = [g.lab, g.short].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } else out.push(g); }
+        if (!out.length) return; const n = out[0], wait = inTime(Math.max(0, Math.ceil(n.a - Date.now() / 60000)));
+        const t = [`Next: ${n.lab}, ${wait}${out[1] ? ` · then ${out[1].lab}` : ""}`, `Next: ${n.lab}, ${wait}`, `Next: ${n.short}, ${wait}`, `Next: ${n.short}`].find((v) => Z.width - c.measureText(v).width - 14 > end + 6); if (!t) return;
+        const w = c.measureText(t).width + 10, x = Z.width - w - 2; c.fillStyle = css("--gd-card", "#121d22"); c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.fillStyle = fill[n.s]; c.fill(); c.fillStyle = ink; c.fillText(t, x + 5, y + STRIP_H / 2 + 0.5); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss };
     chart.subscribeCrosshairMove((p) => {
       cur.current = p.time && p.point ? { x: chart.timeScale().timeToCoordinate(p.time) ?? p.point.x, m: Number(p.time) / 60 - PKT } : null;
@@ -363,6 +374,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the data ----
+  const q15 = Math.floor(lastM / 15), NS = useMemo(() => (q15 ? nextSessions(q15 * 15) : []), [q15]);
   const follow = useRef(true), shown = useRef<{ tf: number; B: Bar[] } | null>(null);
   // the session of a candle's start, worked out once per half hour (three weeks of M1 are 20,000 candles)
   const sessMem = useRef(new Map<number, Session>()), sessAt = (m: number) => { const k = Math.floor(m / 30), x = sessMem.current; let s = x.get(k); if (!s) { s = sessionOf(new Date(m * 60000).toISOString()); x.set(k, s); } return s; };
@@ -380,12 +392,12 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     A.vp.P = VP; A.vp.on = L.vp; A.vp.t0 = T(B.find((b) => b.m >= day0)?.m ?? day0);
     const dotAt = new Map(dots.map((d) => [Math.floor(d.e / 3600000), d.dot]));
     // the sessions: a new one where the session of a candle's start changes
-    A.ss.on = L.sess; A.ss.segs = [];
+    A.ss.on = L.sess; A.ss.segs = []; A.ss.next = L.sess && tf <= 60 ? NS : []; A.ss.last = B[B.length - 1].m; A.ss.o0 = q15 * 15 - A.ss.last; A.ss.tf = tf;   // o0 = from the last candle's start to the quarter of an hour the next sessions count from
     if (L.sess && tf <= 60) { const hmP = (m: number) => { const q = (((m + PKT) % 1440) + 1440) % 1440; return `${String(Math.floor(q / 60)).padStart(2, "0")}:${String(q % 60).padStart(2, "0")}`; };
       let i0 = 0;
       for (let i = 1; i <= B.length; i++) { const s0 = sessAt(B[i0].m);
         if (i < B.length && sessAt(B[i].m) === s0 && B[i].m - B[i - 1].m < 1440) continue;
-        const end = i < B.length ? hmP(B[i - 1].m + tf) : "now";   // the end of its last candle
+        const end = i < B.length ? hmP(B[i - 1].m + tf) : NS[0]?.s === s0 ? hmOf(NS[0].b) : "now";   // the end of its last candle; now = the session's own end
         A.ss.segs.push({ t0: T(B[i0].m), t1: i < B.length ? T(B[i].m) : null, tl: T(B[i - 1].m), s: s0, lab: `${SESSION_LABELS[s0]} ${hmP(B[i0].m)}–${end} PKT` }); i0 = i; } }
     A.st.on = L.strip; A.st.segs = !L.strip ? [] : tf > 60 ? B.flatMap((b, i) => { const dot = dotAt.get(Math.floor(b.last / 60)); return dot ? [{ t0: T(b.m), t1: i + 1 < B.length ? T(B[i + 1].m) : null, tl: T(b.m), dot }] : []; })
       : dots.flatMap((d) => { const i0 = firstAt(B, d.e / 60000), i1 = firstAt(B, d.e / 60000 + 60);
@@ -395,7 +407,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     if (k == null) { follow.current = true; ts.scrollToRealTime(); }
     else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange({ from: keep.from + sh, to: keep.to + sh }); else if (follow.current) ts.scrollToRealTime();
     if (hOk) ts.applyOptions({ fixLeftEdge: true });   // not past the first candle into empty space (without the older ones the few there are would be stretched)
-  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0, hOk]);
+  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0, hOk, NS]);
 
   // the price lines: open trades, the day's open, the profiles, the lines placed by hand
   useEffect(() => {

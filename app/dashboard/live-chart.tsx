@@ -104,7 +104,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   const [hl, setHl] = useState<number[]>([]), [ruler, setRuler] = useState<{ a: { t: number; p: number }; b: { t: number; p: number } | null } | null>(null);
   const [hover, setHover] = useState<{ t: number; o: number; h: number; l: number; c: number; v: number; p: number | null } | null>(null);
   const [sec, setSec] = useState(0), [duka, setDuka] = useState<Map<number, number>>(new Map());
-  const [aset, setAset] = useState<AlertSet>(loadSet), [log, setLog] = useState<LogRow[]>([]), [showA, setShowA] = useState(false), [showLog, setShowLog] = useState(false);
+  const [aset, setAset] = useState<AlertSet>(loadSet), [log, setLog] = useState<LogRow[]>([]), [showA, setShowA] = useState(false), [showL, setShowL] = useState(false), [showLog, setShowLog] = useState(false);
   const [toast, setToast] = useState<string[]>([]);
   // the price every second (user 23 Dec): /api/live-tick (the MT5 tick feed on the VPS), read while the tab is shown and the market
   // is open; a price older than 15 s counts as none (the chart then stays on the 1-minute candles). raw = the broker's mid, mins =
@@ -590,14 +590,15 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         <button type="button" className={tool === "hline" ? "on" : ""} onClick={() => setTool(tool === "hline" ? "" : "hline")} title="Click on the chart to place a horizontal line">― Line</button>
         {hl.length > 0 && <button type="button" onClick={() => setHl([])} title="Remove the lines placed by hand">Clear lines ({hl.length})</button>}
         <button type="button" onClick={backNow} title="Back to the newest candle, price scale on automatic">⇥ Now</button>
+        <button type="button" className={showL ? "on" : ""} aria-expanded={showL} onClick={() => setShowL(!showL)} title="What the chart shows: zones, sessions, volume, lines, marks, RSI, ATR">⚙ Settings {showL ? "▴" : "▾"}</button>
         <button type="button" className={showA ? "on" : ""} onClick={() => setShowA(!showA)}>🔔 Alerts</button>
-        {fs && <button type="button" className={fsMore ? "on" : ""} aria-expanded={fsMore} onClick={() => setFsMore(!fsMore)} title="The figures, the open trades and the whole-day line under the chart">{fsMore ? "▴ Hide panel & trades" : "▾ Show panel & trades"}</button>}
+        {fs && <button type="button" className={fsMore ? "on" : ""} aria-expanded={fsMore} onClick={() => setFsMore(!fsMore)} title="The open trades and the whole-day line under the chart">{fsMore ? "▴ Hide trades" : "▾ Show trades"}</button>}
         <button type="button" onClick={toggleFs}>{fs ? "✕ Close" : "⛶ Full screen"}</button>
       </div>
     </div>
-    <div className="gd-live-layers">{LAYERS.filter(([k]) => judge || !k.startsWith("judge")).map(([k, n]) => <label key={k}><input type="checkbox" checked={L[k]} onChange={(e) => setL({ ...L, [k]: e.target.checked })} />{n}</label>)}
+    {showL && <div className="gd-live-layers">{LAYERS.filter(([k]) => judge || !k.startsWith("judge")).map(([k, n]) => <label key={k}><input type="checkbox" checked={L[k]} onChange={(e) => setL({ ...L, [k]: e.target.checked })} />{n}</label>)}
       {L.zz && <label>swing $ <input type="number" min={0.5} step={0.5} value={zzDev === "" ? dev : zzDev} onChange={(e) => setZzDev(e.target.value === "" ? "" : Number(e.target.value))} style={{ width: 64 }} />{zzDev !== "" && <button type="button" onClick={() => setZzDev("")}>auto</button>}</label>}
-      {L.duka && !duka.size && <small className="gd-sub">no Dukascopy ticks for these days yet</small>}</div>
+      {L.duka && !duka.size && <small className="gd-sub">no Dukascopy ticks for these days yet</small>}</div>}
     {showA && <div className="gd-live-alerts">
       <div className="gd-live-aset">{ALERTS.map(([k, n]) => <label key={k} className={k === "demo" ? "gd-dim" : ""}><input type="checkbox" checked={aset[k]} onChange={(e) => setA({ [k]: e.target.checked } as Partial<AlertSet>)} />{n}{k === "demo" ? " (not connected yet: see the Demo Accounts page)" : ""}</label>)}</div>
       <div className="gd-live-aset"><label><input type="checkbox" checked={aset.sound} onChange={(e) => { setA({ sound: e.target.checked }); if (e.target.checked) beep("info"); }} />Sound</label>
@@ -616,7 +617,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     {toast.length > 0 && <div className="gd-live-toast" role="status">{toast.map((t, i) => <p key={i}>🔔 {t}</p>)}</div>}
     <div className="gd-live-cw"><div ref={el} className="gd-live-chart" style={{ "--gd-ind": `${(L.rsi ? RSI_H : 0) + (L.atr ? ATR_H : 0)}px` } as CSSProperties} />{cdTag}{olderOn && <span className="gd-live-old">reading older candles…</span>}</div>
 
-    {(!fs || fsMore) && <>
+    {/* 30 Dec (user): in full screen the figures always stand under the chart; the button opens only the trades and the whole-day line */}
     {(fs || !top) && <div className="gd-live-panel">
       <div><span>Open now</span><b className={tone(Math.round(openNow))}>{money(openNow)}</b></div>
       <div><span>Closed today</span><b className={tone(Math.round(now1.closed))}>{money(now1.closed)}</b></div>
@@ -626,7 +627,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       <div><span>At the stops</span><b className={tone(Math.round(now1.closed + now1.stops))}>{money(now1.closed + now1.stops)}</b><small>emergency stop for second-close trades</small></div>
       <div><span>Best case at the targets</span><b className={tone(Math.round(now1.closed + now1.tgt))}>{money(now1.closed + now1.tgt)}</b></div>
     </div>}
-
+    {(!fs || fsMore) && <>
     <div className="gd-table-wrap gd-live-list"><table className="gd-table"><thead><tr><th title="the time of the entry (PKT)">Entry time</th><th>Play</th><th>Chart</th><th>Side</th><th>Lot</th><th title="the part still running, at the price now, after the cost of its own lots (the sum = Open now); beside it its lot and the page's entry price; banked = the part closed at the first target, already in Closed today">Open P/L</th><th title={`the product's demo account${demo?.login ? ` ${demo.login}` : ""} in MT5: the part still open at the broker's price now, every second (a buy at the bid, a sell at the ask, as MT5 shows it, before commission and swap); beside it its lot and its real price in`}>Demo (MT5)</th><th>Tide</th><th>Min</th><th>To stop</th><th>First target</th><th>To target</th><th>Exit</th><th>Status</th></tr></thead>
       <tbody>{sorted.length ? sorted.map((r) => { const px = pxNow, pl = plNow(r), toS = px == null || r.stop == null ? null : (px - r.stop) * r.dir, toT = px == null || r.t1 == null || r.hit ? null : (r.t1 - px) * r.dir;
         const o = outs.get(r.key), at = o?.why, gone = whole1(r.key), hms = o ? new Date(o.t + PKT * 60000).toISOString().slice(11, 19) : ""; return <tr key={r.key} className={`${sel === r.key ? "gd-on" : ""}${gone ? " gd-live-out" : ""}`} onClick={() => pick(r.key)} style={{ cursor: "pointer" }} title="Show it on the chart">

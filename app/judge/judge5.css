@@ -1,0 +1,20 @@
+/* Golden Judge 5: the section of the quarter-hour layer. Colours are those of version 4 and of the dashboard, in the dark and the light view */
+.gj5{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px;align-items:stretch}.gj5>*{min-width:0}
+.gj5>.gj-nav,.gj5>.gj5-wide,.gj5>.gj5-idea,.gj5>.gj5-old,.gj5>.gj-idea,.gj5>.gj-bad{grid-column:1/-1}
+.gj5-idea{margin:0;font-size:14px;font-weight:650}.gj5 h3 small{font-weight:500;color:var(--gd-muted);font-size:13px}.gj5 h4{margin:6px 0 0;font-size:14px}
+.gj5-head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}.gj5-word{font-size:22px;font-weight:800}.gj5-re,.gj5-rel{font-size:13px;border:1px solid var(--gd-border);border-radius:8px;padding:1px 8px;white-space:normal}.gj5-re{border-color:var(--gj-rg)}
+.gj5-chart{display:flex;max-width:100%}.gj5-chart>svg{flex:none}.gj5-scroll{overflow-x:auto;flex:1;min-width:0;-webkit-overflow-scrolling:touch}.gj5-scroll svg{max-width:none}.gj-svg .gj5-n{fill:var(--gd-text);font-weight:700}
+.gj5-row,.gj5-ask{display:flex;flex-wrap:wrap;gap:8px}.gd .gj5-row button,.gd .gj5-ask button,.gd .gj5-btn,.gd .gj5-enter button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text);font:inherit;font-weight:650;cursor:pointer}.gd .gj5-row button[aria-pressed=true]{background:var(--gd-accent);border-color:var(--gd-accent);color:#14110a}.gj5 button:disabled{opacity:.45;cursor:default}
+.gd .gj5-ask input{min-height:44px;width:128px;padding:0 10px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text);font:inherit;font-size:18px;font-weight:800}
+.gj5-two{display:grid;gap:12px 24px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+.gj5-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:baseline}.gj5-bar b{font-size:19px;font-weight:800}.gj5-bar small{color:var(--gd-muted)}.gj5-bar>i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--gd-border);overflow:hidden;display:block}.gj5-bar>i>i{display:block;height:100%}
+.gj5-tf{display:grid;gap:7px}.gj5-tf>div{display:grid;grid-template-columns:72px 1fr 56px;gap:10px;align-items:center}.gj5-tf i{height:12px;border-radius:6px;background:var(--gd-border);display:block}.gj5-tf i.up{background:var(--gj-up)}.gj5-tf i.dn{background:var(--gj-dn)}.gj5-tf b{text-align:right}
+.gj5-big{font-size:18px;font-weight:800;line-height:1.3}.gj-card .gj5-list{padding-left:18px;display:grid;gap:6px}.gj5-list small{color:var(--gd-muted)}
+.gj5-view{border-left:3px solid var(--gd-accent);padding-left:12px}.gj5-view small{color:var(--gd-muted)}.gj5-view p{white-space:pre-wrap;overflow-wrap:anywhere}
+.gj5-enter{display:grid;gap:8px}.gd .gj5-enter textarea{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text);font:inherit;resize:vertical}
+.gj5-slide{display:grid;gap:2px}.gj5-slide input{width:100%;height:44px;margin:0;accent-color:var(--gd-accent)}
+.gd .gj5-rep th,.gd .gj5-rep td{white-space:nowrap;min-width:0}.gd .gj5-rep td:first-child{white-space:normal;min-width:96px}
+.gj5 details summary,.gj5-old summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:650;list-style:none}.gj5 details summary::before,.gj5-old summary::before{content:"\25B8";color:var(--gd-muted)}.gj5 details[open]>summary::before,.gj5-old[open]>summary::before{content:"\25BE"}.gj5 summary::-webkit-details-marker{display:none}
+/* the site's general table rule makes the 5th column wide and pale */
+.gd .gj5 .gj-t td:nth-child(5){color:inherit;min-width:0;white-space:nowrap}.gd .gj5 .gj-t td.gj-good{color:var(--gj-up)}.gd .gj5 .gj-t td.gj-bad{color:var(--gj-dn)}.gj5-old{border-top:1px solid var(--gd-border)}
+@media (max-width:699px){.gj5-word{font-size:20px}.gj5-old .gj-sec{margin-top:6px}}

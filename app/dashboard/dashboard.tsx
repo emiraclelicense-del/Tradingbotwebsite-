@@ -19,6 +19,7 @@ import Switches from "./switches";
 import GridSwitches, { SwitchLog } from "./grid-switches";
 import ProductSwitches from "./product-switches";
 import { JudgeNotes, JudgeSection, useJudge } from "../judge/judge";
+import { JudgeSection5, useJudge5 } from "../judge/judge5";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
 const ReplayView = dynamic(() => import("../replay/replay-view"), { ssr: false, loading: () => <p className="gd-empty">Loading the replay…</p> });
 import { HIDDEN_MAX, watchTvSync } from "../golden-demos/tvwatch";
@@ -139,7 +140,7 @@ export default function GoldenDashboard() {
   const [utc, setUtc] = useState(false);
   const [sec, setSec] = useState("results");
   // the Golden Judge (an indicator, its own section): only for a login that may see it, null for everyone else
-  const judge = useJudge(), [judgeOn, setJudgeOn] = useState(false), showJudge = judgeOn && !!judge;
+  const judge = useJudge(), five = useJudge5(), [judgeOn, setJudgeOn] = useState(false), showJudge = judgeOn && !!judge;
   const [filtersOpen, setFiltersOpen] = useState(false);
   // the Day view (section L): the trading day shown; opened by tapping a day bar or a calendar day on Results
   const [dayPick, setDayPick] = useState("");
@@ -322,13 +323,13 @@ export default function GoldenDashboard() {
     {!present && !showJudge && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.filter((s) => !HIDDEN_TABS.includes(s.k)).map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
-      {showJudge ? <section className="gd-section" aria-label="Golden Judge"><h2 className="gd-h2">Golden Judge<small> · every full hour while gold trades · times in PKT</small></h2><JudgeSection today={judge!} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} /></section> : (() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
+      {showJudge ? <section className="gd-section" aria-label="Golden Judge"><h2 className="gd-h2">Golden Judge<small> · every {five ? "quarter of an hour" : "full hour"} while gold trades · times in PKT</small></h2>{(() => { const v4 = <JudgeSection today={judge!} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} />; return five ? <JudgeSection5 today={five} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} old={v4} /> : v4; })()}</section> : (() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
           {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today{pxNow != null && pxMin > 0 && <span className="gd-goldnow">Gold {pxNow.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {hmP(pxMin)} PKT{utc ? ` · ${hmU(pxMin)} UTC` : ""}</span>}<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {(working || (loading && !isToday)) && !bt && s.k !== "replay" ? <p className="gd-empty gd-working" role="status">{loading ? "Reading the trades…" : "Working out…"}</p>
             : bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "results" && isToday ? <><Today judge={judge ?? null} f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
+            : s.k === "results" && isToday ? <><Today judge={judge ?? null} five={five} f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
               /* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */
               dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} onDay={setOldDay} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
               <AcctCards starts={data.starts} prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>

@@ -1,4 +1,4 @@
-import { numbers, readings, record, results, status, waiting } from "../../judge/store";
+import { came5, days5, numbers, numbers5, readings, record, record5, report5, results, rows5, status, status5, views5, waiting, waiting5 } from "../../judge/store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TICK_COLS } from "../../tick-data/cols";
 import { timingSafeEqual } from "node:crypto";
@@ -341,10 +341,12 @@ const TOOLS = [
   },
   {
     name: "golden_judge",
-    description: "The Golden Judge (30 Dec): an indicator with one reading at every full hour while gold trades (it opens, closes and skips no trade). Each reading as it was written, never changed later: t / hour_utc / hour_pkt, price, usual_day, word (BEARISH, RANGING, BULLISH, NO JUDGMENT), strength 0-3, right_4h, the zones low/mid/high of the next 1h, 2h, 4h and of the day end, market_now, strong_call, release, missing, the reasons, version, made (when it was written) and kind (live = in time, late = more than 5 minutes after the hour, after = calculated afterwards). result = what came of it, added when the time is over: close_1h/2h/4h/end, in_* (closed inside the zone), side_* (the side was right), box (failed / way), call (targets, lost, right at the day end). record = the running record per version and for the readings calculated afterwards, [how many, how many right].",
+    description: "The Golden Judge (30 Dec): an indicator with one reading at every full hour while gold trades (it opens, closes and skips no trade). Each reading as it was written, never changed later: t / hour_utc / hour_pkt, price, usual_day, word (BEARISH, RANGING, BULLISH, NO JUDGMENT), strength 0-3, right_4h, the zones low/mid/high of the next 1h, 2h, 4h and of the day end, market_now, strong_call, release, missing, the reasons, version, made (when it was written) and kind (live = in time, late = more than 5 minutes after the hour, after = calculated afterwards). result = what came of it, added when the time is over: close_1h/2h/4h/end, in_* (closed inside the zone), side_* (the side was right), box (failed / way), call (targets, lost, right at the day end). record = the running record per version and for the readings calculated afterwards, [how many, how many right]. With quarters=true: Golden Judge 5, the quarter-hour layer on top of it (30 Dec): a reading at :00, :15, :30 and :45 (type quarter) and the boxes drawn again after a break (type break, quarter = the reading they belong to), with every field of the calculation (boxes low/high/half/until and the inner part of 1h, 2h, 4h and end, release_ahead, day_high_stands, day_low_stands, over_last_high, under_last_low, green, turn, holds_4h, holds_day, holds_23h, level_50/35/20, frames, board), made, version and kind (live or after = calculated afterwards); result = close_* and in_* of every box and for each chance whether it came. With report=true: the daily report of the trading days instead.",
     inputSchema: {
       type: "object",
       properties: {
+        quarters: { type: "boolean", description: "true = the readings of every quarter of an hour and the redrawn boxes of Golden Judge 5" },
+        report: { type: "boolean", description: "true = the daily reports of Golden Judge 5 of the trading days between from and to (default: the newest one)" },
         from: { type: "string", description: "From this hour (UTC, ISO or YYYY-MM-DD), included; without from and to: the last 24 readings" },
         to: { type: "string", description: "Up to (not including) this hour (UTC)" },
         version: { type: "string", description: "Only the readings of this version (exact name)" },
@@ -959,6 +961,15 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 2000, 20000));
     const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, value: Number(r.value), available_from_utc: new Date(String(r.available_from_utc)).toISOString().replace(/:00\.000Z$/, "Z") }));
     return { count: out.length, ...note(more), ...(seen ? { seen_at: seen } : {}), rows: out };
+  }
+  if (name === "golden_judge" && (a.quarters === true || a.report === true)) {
+    const D = days5(); if (!D.length) throw new Error("no reading yet: Golden Judge 5 does not run on this server");
+    const f = iso(a.from), to = iso(a.to), v = typeof a.version === "string" ? a.version.trim() : "", max = lim(a.limit, 200, 2000), d0 = f ? tradingDayOf(Date.parse(f)) : to ? D[0] : D[D.length - 1], d1 = to ? tradingDayOf(Date.parse(to)) : D[D.length - 1], days = D.filter((d) => d >= d0 && d <= d1);
+    const head = { in_use: numbers5()?.version ?? null, waiting: waiting5(), status: status5(), first_day: D[0], last_day: D[D.length - 1], ...(a.record === true ? { record: record5(), market_views: views5() } : {}) };
+    if (a.report === true) { const some = days.slice(0, 31); return { ...head, count: some.length, ...note(days.length > some.length), reports: some.map((d) => report5(d)).filter(Boolean) }; }
+    const out: object[] = []; let more = false;
+    for (const d of days) { const C = came5(d); for (const x of rows5(d)) { if ((f && x.t * 1000 < Date.parse(f)) || (to && x.t * 1000 >= Date.parse(to)) || (v && x.version !== v)) continue; if (out.length >= max && (f || to)) { more = true; break; } out.push({ ...x, result: C[(x.type === "break" ? "b" : "") + x.t] ?? {} }); } if (more) break; }
+    const L = f || to ? out : out.slice(-Math.min(max, 24)); return { ...head, count: L.length, ...note(more), readings: L };
   }
   if (name === "golden_judge") {
     const all = readings(); if (!all.length) throw new Error("no reading yet: the Golden Judge does not run on this server");

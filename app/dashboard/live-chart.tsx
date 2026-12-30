@@ -19,7 +19,10 @@ import { targetOf } from "./demo-feed";
 import { partsNow, type DemoLive } from "../demo-accounts/demo-live";
 import { supabase } from "../supabase";
 import { JudgeStrip } from "../judge/judge";
-import { WORDS, endOf } from "../judge/view";
+import { WORDS, endOf, pkt as pktOf } from "../judge/view";
+import { JudgeTop5 } from "../judge/judge5";
+import type { Five } from "../judge/types5";
+import { atOf, freshOf, tone as tone5 } from "../judge/view5";
 import type { JudgeData } from "../judge/types";
 import { marketOpen, nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
@@ -37,9 +40,9 @@ const money = (v: number) => (Math.round(v) === 0 ? "$0" : sg0(v));
 const bare = (v: number) => { const r = Math.round(v); return r ? `${r < 0 ? "−" : "+"}$${Math.abs(r).toLocaleString("en-US")}` : "$0"; };   // without the share of the account
 const cents = (v: number) => { const r = Math.round(v * 100) / 100; return `${r < 0 ? "−" : r > 0 ? "+" : ""}$${Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
-type Layer = "judge" | "judgeW" | "sess" | "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip" | "rsi" | "atr";
-const LAYERS: [Layer, string][] = [["judge", "Judge zones"], ["judgeW", "Judge words"], ["sess", "Sessions"], ["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"], ["rsi", "RSI 14"], ["atr", "ATR 14"]];
-const LAYER0: Record<Layer, boolean> = { judge: true, judgeW: true, sess: true, vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false, strip: true, rsi: true, atr: true };
+type Layer = "judge" | "judge2" | "judgeE" | "judge4" | "judgeW" | "sess" | "vol" | "duka" | "ema" | "open" | "asia" | "lines" | "marks" | "vp" | "vpPrev" | "zz" | "strip" | "rsi" | "atr";
+const LAYERS: [Layer, string][] = [["judge", "Judge zones"], ["judge2", "Judge box, 2 hours"], ["judgeE", "Judge box, day end"], ["judge4", "Judge version 4 beside it"], ["judgeW", "Judge words"], ["sess", "Sessions"], ["vol", "Tick volume"], ["duka", "Dukascopy ticks"], ["ema", "M5 EMA 50"], ["open", "Day open"], ["asia", "Asian morning"], ["lines", "Trade lines"], ["marks", "Trade marks"], ["vp", "Volume profile"], ["vpPrev", "Day before (POC / VAH / VAL)"], ["zz", "ZigZag"], ["strip", "Market condition (H1)"], ["rsi", "RSI 14"], ["atr", "ATR 14"]];
+const LAYER0: Record<Layer, boolean> = { judge: true, judge2: false, judgeE: false, judge4: false, judgeW: true, sess: true, vol: true, duka: false, ema: true, open: true, asia: true, lines: true, marks: true, vp: false, vpPrev: false, zz: false, strip: true, rsi: true, atr: true };
 const mem = <V,>(k: string, v0: V): V => { try { const x = localStorage.getItem(k); return x ? { ...v0, ...JSON.parse(x) } : v0; } catch { return v0; } };
 const memSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
 // one open trade as the chart, the list and the alerts read it
@@ -94,10 +97,11 @@ const firstAt = (B: Bar[], m: number) => { let lo = 0, hi = B.length; while (lo 
 // 29 Dec: and the trades that have just reached their target or stop, before their minute is over: n, buy, sell = what is still open,
 // closed, full, part, stops, tgt = the figures of the boxes with them taken off
 export type LiveNow = { openNow: number; total: number; hi: number; n: number; buy: number; sell: number; closed: number; full: number; part: number; stops: number; tgt: number };
-export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = false, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [], judge = null, notOn, view = "" }: {
+export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = false, closed, marks, skipped, whole, tiles, high, under, topAt = null, top, dots = [], judge = null, five = null, notOn, view = "" }: {
   view?: string;   // the filters as one text: when it changes the alerts learn the new trades first
   notOn?: Map<string, string>;   // why a trade of the product is not among the open ones (key as the demo record has it): closed, hidden (a filter), or the page's reason
   judge?: JudgeData | null;   // the Golden Judge, only for a login that may see it
+  five?: Five | null;   // Golden Judge 5, the quarter-hour layer: its boxes take the place of the two moving zones, for a login of its own list
   product: Product; keepQ?: boolean; topAt?: HTMLElement | null; top?: (x: LiveNow) => ReactNode;
   candles: C1[]; readAt: number; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
@@ -208,11 +212,13 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     A.chart.priceScale("d").applyOptions({ scaleMargins: { top: 1 - f(0.16 * P0 + Q.ind), bottom: f(Q.foot + Q.ind) } });
   };
   const jr = useRef<JudgeData | null>(null); jr.current = judge;
+  // version 5 only while its reading is the newest one that should be there: without it version 4 stands alone, as before
+  const five5 = five && freshOf(five, sec || Date.now(), marketOpen(sec || Date.now())).fresh ? five : null, j5r = useRef<Five | null>(null); j5r.current = five5;
   // room for the Judge's zones to the right of the price: the whole 4 hours where the width allows it, at most 30% of it (none without the Judge)
   const jWant = judge && L.judge ? Math.ceil(240 / tf) + 2 : 8, jWantR = useRef(8); jWantR.current = jWant;
   const jRoom = () => Math.max(8, Math.min(jWantR.current, Math.floor((el.current?.clientWidth ?? 0) * 0.3 / 7)));
   useEffect(() => { const A = api.current; if (!A) return; A.chart.timeScale().applyOptions({ rightOffset: jRoom() }); if (follow.current) A.chart.timeScale().scrollToRealTime(); }, [jWant, tf]);
-  useEffect(() => { try { api.current?.chart.applyOptions({}); } catch { /* removed */ } }, [judge, L.judge, L.judgeW]);
+  useEffect(() => { try { api.current?.chart.applyOptions({}); } catch { /* removed */ } }, [judge, five5, L.judge, L.judge2, L.judgeE, L.judge4, L.judgeW]);
   // ---- the chart (made once) ----
   const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number } } | null>(null);
   useEffect(() => {
@@ -250,19 +256,32 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const jx = () => { const X = ib.current, n = X ? X.B.length - 1 : -1, x1 = n >= 0 ? chart.timeScale().timeToCoordinate(T(X!.B[n].m)) : null; if (!X || x1 == null) return null; const sp = chart.timeScale().options().barSpacing, B = X.B;
       return (m: number) => { const i = m >= B[n].m ? n + (m - B[n].m) / X.tf : (() => { const k = firstAt(B, m); return k > 0 && B[k].m > m ? k - 1 + Math.min(1, (m - B[k - 1].m) / X.tf) : k; })(); return x1 - (n - i) * sp - sp / 2; }; };
     const jZ = (y: JudgeData["rows"][number]) => WORDS[y.word].dir || y.word === "RANGING" ? css(`--gj-${WORDS[y.word].tone}`, "#888") : css("--gj-no", "#888");
+    // version 5: a pale box for every finished hour as it was drawn at the full hour, with its size, a thick red frame where gold closed
+    // outside, and the boxes of this quarter (or those redrawn after a break) from their own time on
+    const boxes5 = (j: Five, c: CanvasRenderingContext2D, width: number, X: (m: number) => number) => {
+      const a = atOf(j.rows); if (!a) return; const S = ibL.current, col = (t: number) => css(`--gj-${tone5(j.hours.find((h) => h.t === t))}`, "#888"), text = css("--gd-text", "#ddd");
+      const box = (t: number, e: number, l: number | null | undefined, h: number | null | undefined, o: { c: string; fill?: number; line?: number; w?: number; dash?: number[] }) => { if (l == null || h == null) return null; const x0 = X(t / 60), x1 = X(e / 60); if (x1 < 0 || x0 > width) return null; const u = cs.priceToCoordinate(h), d = cs.priceToCoordinate(l); if (u == null || d == null) return null;
+        if (o.fill) { c.globalAlpha = o.fill; c.fillStyle = o.c; c.fillRect(x0 + 1, u, x1 - x0 - 2, d - u); } if (o.line) { c.globalAlpha = o.line; c.strokeStyle = o.c; c.lineWidth = o.w ?? 1; c.setLineDash(o.dash ?? []); c.strokeRect(x0 + 1.5, u + 0.5, x1 - x0 - 3, d - u - 1); c.setLineDash([]); } c.globalAlpha = 1; return { x0, x1, u }; };
+      const label = (s: string, x: number, y: number, mid = false) => { c.globalAlpha = 1; c.fillStyle = text; c.font = "600 11px sans-serif"; c.textAlign = mid ? "center" : "left"; c.fillText(s, x, y); };
+      for (const y of j.rows) { if (y.type !== "quarter" || y.t % 3600 || y.low_1h == null || (y.until_1h ?? 0) > a.x.t) continue; const no = j.came[y.t]?.in_1h === false, q = box(y.t, y.until_1h!, y.low_1h, y.high_1h, { c: col(y.t), fill: 0.09, line: 0.35 }); if (no) box(y.t, y.until_1h!, y.low_1h, y.high_1h, { c: css("--gj-dn", "#F08A74"), line: 1, w: 3 }); if (q && q.x1 - q.x0 > 24) label(`±${Math.round(y.half_1h!)}`, (q.x0 + q.x1) / 2, q.u - 4, true); }
+      if (S.judge4) { const w = j.hours[j.hours.length - 1]; for (const h of j.hours) box(h.t, h.t + 3600, h.low_1h, h.high_1h, { c: text, line: 0.7, dash: [3, 3] }); if (w) box(w.t, endOf(w.t, 4), w.low_4h, w.high_4h, { c: text, line: 0.5, dash: [3, 3] }); }
+      const b = a.b, k = col(a.x.hour); if (S.judgeE && b.until_end) box(b.t, b.until_end, b.low_end, b.high_end, { c: k, line: 0.7, dash: [2, 4] }); if (S.judge2 && b.until_2h) box(b.t, b.until_2h, b.low_2h, b.high_2h, { c: k, fill: 0.05, line: 0.7, dash: [6, 3] });
+      const f = b.until_4h ? box(b.t, b.until_4h, b.low_4h, b.high_4h, { c: k, fill: 0.09, line: 0.5 }) : null; if (b.until_4h) box(b.t, b.until_4h, b.low_4h_inner, b.high_4h_inner, { c: k, fill: 0.13 });
+      const n = b.until_1h ? box(b.t, b.until_1h, b.low_1h, b.high_1h, { c: k, fill: 0.2, line: 1 }) : null, q = f ?? n; if (q) { let y = q.u - 5; if (a.x.release_ahead && a.x.release_title && a.x.release_at) { label(`${a.x.release_title} ${pktOf(a.x.release_at)}`, q.x0 + 3, y); y -= 13; } if (a.redrawn) label(`redrawn ${pktOf(a.redrawn.t)}`, q.x0 + 3, y); } };
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
-      const j = jr.current; if (!j || !ibL.current.judge) return;
+      const j = jr.current, j5 = j5r.current; if ((!j && !j5) || !ibL.current.judge) return;
       tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const X = jx(); if (!X) return; c.save();
+        if (j5) { boxes5(j5, c, Z.width, X); c.restore(); return; } if (!j) { c.restore(); return; }
         const zone = (y: JudgeData["rows"][number], e: number, l: number | null, h: number | null, op: number, st: number) => { if (l == null || h == null) return; const a = X(y.t / 60), b = X(e / 60); if (b < 0 || a > Z.width) return; const u = cs.priceToCoordinate(h), d = cs.priceToCoordinate(l); if (u == null || d == null) return;
           c.fillStyle = c.strokeStyle = jZ(y); c.globalAlpha = op; c.fillRect(a + 1, u, b - a - 2, d - u); c.globalAlpha = st; c.lineWidth = 1; c.strokeRect(a + 1.5, u + 0.5, b - a - 3, d - u - 1); };
         j.rows.forEach((y, i) => { const now = i === j.rows.length - 1; if (now) zone(y, endOf(y.t, 4), y.low_4h, y.high_4h, 0.1, 0.5); zone(y, endOf(y.t, 1), y.low_1h, y.high_1h, now ? 0.24 : 0.08, now ? 1 : 0.35); });
         c.restore(); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "top" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
-      const j = jr.current; if (!j || (!ibL.current.judge && !ibL.current.judgeW)) return;
+      const j = jr.current, j5 = j5r.current; if (!j || (!ibL.current.judge && !ibL.current.judgeW)) return;
       tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const X = jx(); if (!X) return; const foot = boxes(Z.height, ibL.current).y0; c.save();
         for (const y of j.rows) { const e = endOf(y.t, 1), a = X(y.t / 60), b = X(e / 60); if (b < 0 || a > Z.width) continue;
-          if (ibL.current.judge && y.r.in_1h === false && y.r.close_1h != null) { const q = cs.priceToCoordinate(y.r.close_1h); if (q != null) { c.strokeStyle = css("--gj-dn", "#F08A74"); c.lineWidth = 2; c.beginPath(); c.arc(b - 2, q, 5, 0, 7); c.stroke(); } }
-          if (ibL.current.judgeW) { c.fillStyle = jZ(y); c.globalAlpha = WORDS[y.word].dir ? [0.35, 0.55, 0.8, 1][y.strength] : 1; c.fillRect(a + 1, foot - 9, Math.max(1, b - a - 2), 6); c.globalAlpha = 1; } }
+          if (!j5 && ibL.current.judge && y.r.in_1h === false && y.r.close_1h != null) { const q = cs.priceToCoordinate(y.r.close_1h); if (q != null) { c.strokeStyle = css("--gj-dn", "#F08A74"); c.lineWidth = 2; c.beginPath(); c.arc(b - 2, q, 5, 0, 7); c.stroke(); } }
+          if (ibL.current.judgeW) { c.fillStyle = j5 ? css(`--gj-${tone5(y)}`, "#888") : jZ(y); c.globalAlpha = j5 ? 1 : WORDS[y.word].dir ? [0.35, 0.55, 0.8, 1][y.strength] : 1; c.fillRect(a + 1, foot - 9, Math.max(1, b - a - 2), 6); c.globalAlpha = 1; } }
         c.restore(); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // the RSI and ATR boxes, drawn over the foot of the pane and of the price scale (so no price line, name or price of the candles shows
     // there); moved and zoomed with the candles, each scaled to what is on the screen
@@ -597,7 +616,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   })();
 
   return <div ref={box} className={`gd-live ${fs ? `gd-live-fs${fsMore ? "" : " gd-live-fs-min"}` : ""}`}>
-    {judge && <JudgeStrip j={judge} m1={candles} px={pxNow} open={marketOpen(sec || Date.now())} />}
+    {five5 ? <JudgeTop5 j={five5} old={judge} m1={candles} px={pxNow} open={marketOpen(sec || Date.now())} /> : judge && <JudgeStrip j={judge} m1={candles} px={pxNow} open={marketOpen(sec || Date.now())} />}
     <div className="gd-live-bar">
       <div className="gd-live-tfs">{TFS.map(([n, m]) => <button key={n} type="button" className={tf === m ? "on" : ""} aria-pressed={tf === m} onClick={() => setTf(m)}>{n}</button>)}</div>
       <span className="gd-live-cd" title="The next M5 candle closes in">M5 close in <b>{cd}</b></span>
@@ -613,7 +632,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         <button type="button" onClick={toggleFs}>{fs ? "✕ Close" : "⛶ Full screen"}</button>
       </div>
     </div>
-    {showL && <div className="gd-live-layers">{LAYERS.filter(([k]) => judge || !k.startsWith("judge")).map(([k, n]) => <label key={k}><input type="checkbox" checked={L[k]} onChange={(e) => setL({ ...L, [k]: e.target.checked })} />{n}</label>)}
+    {showL && <div className="gd-live-layers">{LAYERS.filter(([k]) => (judge || five || !k.startsWith("judge")) && (five || !["judge2", "judgeE", "judge4"].includes(k))).map(([k, n]) => <label key={k}><input type="checkbox" checked={L[k]} onChange={(e) => setL({ ...L, [k]: e.target.checked })} />{n}</label>)}
       {L.zz && <label>swing $ <input type="number" min={0.5} step={0.5} value={zzDev === "" ? dev : zzDev} onChange={(e) => setZzDev(e.target.value === "" ? "" : Number(e.target.value))} style={{ width: 64 }} />{zzDev !== "" && <button type="button" onClick={() => setZzDev("")}>auto</button>}</label>}
       {L.duka && !duka.size && <small className="gd-sub">no Dukascopy ticks for these days yet</small>}</div>}
     {showA && <div className="gd-live-alerts">

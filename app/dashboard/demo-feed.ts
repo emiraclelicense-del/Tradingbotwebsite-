@@ -5,7 +5,9 @@ import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
-import { COST, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { COST, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { minutePx } from "../golden-demos/four";
+import { HV_NEW, HV_SW } from "../golden-harvest/harvest";
 import type { AcctMode } from "../golden-demos/acct-lines";
 import { boKey } from "../golden-breakout/breakout";
 
@@ -50,7 +52,40 @@ export function dayRows(data: GoldenData, day: string): GoldenData {
   return { ...d, script: d.script.filter((x) => on(x.touch)), skipped: d.skipped.filter((x) => on(x.touch)), brk: d.brk.filter((x) => on(x.t)), rr: { ...d.rr, rb: d.rr.rb.filter((x) => on(x.trig)), rc: d.rr.rc.filter((x) => on(x.trig)) } };
 }
 
-export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode): string {
+// 30 Dec (team note: the demo takes only trades that stay on the page). Which trade is the signal of its block (same play and side, 5
+// minutes or less apart) is known only once the entry minutes of the block stand: a row that carries the start of its chart candle gets
+// its real minute from the 1-minute candles (engine.ts realMin), and the signal can move to another chart then. 30 Dec 05:54 PKT: M6 was the
+// Wide signal and M5 a Golden Grid trade of Golden Harvest; two minutes later M6's minute was 05:55, M5 was the signal, and Harvest leaves
+// that signal out. Harvest never takes a Wide signal 05:00-08:59 PKT, a Core signal outside it, a Top signal with H1 ADX under 20:
+const MIN = 60000, SETTLE = 4 * MIN;
+const sigChart = (play: number, tf: number) => (play === 0 ? tf >= 5 : play === 2 && tf >= 15);
+/** a Bounce / Rebound that Golden Harvest would leave out if it were a signal, at its entry t or in the two minutes after it */
+export function leftIfSignal(r: { play: number; tf: string; h1s?: { adx?: number | null } | null }, t: number): boolean {
+  const tf = Number(r.tf); if (!sigChart(r.play, tf)) return false;
+  const core = r.play === 0 ? tf >= 10 : true, weak = HV_SW.htop && !((r.h1s?.adx ?? -1) >= HV_NEW.topAdx);
+  return [t, t + 2 * MIN].some((x) => {
+    const d = new Date(x), pkt = (d.getUTCHours() + 5) % 24, early = pkt >= HV_NEW.early[0] && pkt < HV_NEW.early[1];
+    if (d.getUTCHours() >= 13) return false;
+    return !core ? HV_SW.hcw && early : tf >= 20 ? weak : weak || (HV_SW.hcw && !early);
+  });
+}
+/** is the signal of the block of a trade entered at t still open: a row of that play and side in the 5 minutes up to it has no minute yet
+ *  that the candles confirm (at most SETTLE after the entry, then the page's reading stands) */
+export function openBlock(data: GoldenData, now: number): (play: number, side: string, t: number) => boolean {
+  const px = minutePx(data.four), loose: { play: number; side: string; t: number }[] = [];
+  const see = (play: number, side: string, tf: string, iso: string, price: string) => {
+    const t = Date.parse(iso), n = Number(tf), v = Number(price); if (!(now - t < SETTLE + 5 * MIN) || !sigChart(play, n) || t % MIN || (t / MIN) % n) return;
+    for (let m = t / MIN; px && m < t / MIN + n; m++) { const i = m - px.pb; if (i >= 0 && i < px.c.length && !Number.isNaN(px.c[i]) && px.l[i] - 0.005 <= v && v <= px.h[i] + 0.005) return; }
+    loose.push({ play, side: side.toLowerCase(), t });
+  };
+  for (const z of data.script) if (!z.alone) see(0, z.side, z.tf, z.touch, z.entry);
+  for (const x of data.rr.rb) if (!x.alone) see(2, x.side, x.tf, x.trig, x.lvl);
+  return (play, side, t) => { const m = Math.floor(t / MIN) * MIN; return now - m < SETTLE && loose.some((l) => l.play === play && l.side === side.toLowerCase() && l.t <= m && m - l.t <= 5 * MIN); };
+}
+
+/** given = the trades the last text had open: one the account already has is never held back */
+export const demoFeedText = (data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string> = new Set()): string => feedOf(data, live, product, from, mode, given).text;
+function feedOf(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string>) {
   // 28 Dec note, part 2 (hold a quarter): each trading day with the position of the switch that was on that day
   const grid = gridOf(data, false, {}, null, "demo"), p0 = productOf(product, data, grid, false), now = Date.now();
   const a = tradingDayStart(from), b = now + 2 * 86400000;
@@ -68,8 +103,16 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
   // 29 Dec (EA v1.16, sets a lot to the page's): on Golden Harvest such a level waits with an order too, at the signal's lot. When another chart
   // is the signal of that minute, or the page does not take it, the account sets the lot or closes it as soon as the page has the minute
   const inMinute = (t: number) => now < (Math.floor(t / 60000) + 1) * 60000 + 3000, pickOf = (r: Row) => product === "signals" || (product === "harvest" && !["Grid", "Breakout"].includes(p0.tier.get(r.tk ?? r.key) ?? "Grid"));
+  // 30 Dec: a level that only waits gets no order when Harvest would leave it out as a signal; a trade there is given once the minute is
+  // over and the block's signal stands (Golden Signals: every signal)
+  const blockOpen = product === "signals" || product === "harvest" ? openBlock(data, now) : () => false;
+  const notYet = (r: Row, t: number) => {
+    if (product === "signals") return !r.alone && !given.has(key(r)) && blockOpen(r.play, r.side, t);
+    if (product !== "harvest" || !leftIfSignal(r, t)) return false;
+    return r.alone ? true : !given.has(key(r)) && (inMinute(t) || blockOpen(r.play, r.side, t));
+  };
   for (const x of bk.rows) {
-    const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a) || ((r.alone ? product !== "harvest" : inMinute(t0)) && pickOf(r))) continue;
+    const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a) || ((r.alone ? product !== "harvest" : inMinute(t0)) && pickOf(r)) || notYet(r, t0)) continue;
     // a quarter held: its stop is the entry, it leaves at `until` at the latest
     if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
     const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;
@@ -94,7 +137,24 @@ export function demoFeedText(data: GoldenData, live: LiveBar[], product: Product
     for (const t of L.stopped) out.push(["S", clean(t.key), sd(t.dir), String(t.s0 * 60000), "Account stop"].join("|"));
   }
   out.push("E|end");
-  return out.join("\n") + "\n";
+  return { text: out.join("\n") + "\n", grid, book: bk.rows };
+}
+
+// 30 Dec (team note), Golden Grid's Side stop: a side takes no new trade once its closed trades of the day are at the line (-$3,000 at the
+// base lot). An order at a level fills in the second the price is there, and the same move closes the open trades of that side at their
+// stops: 30 Dec 10:15:00 PKT thirteen sells closed (-$2,427 to -$4,826), 10:15:02 a waiting sell was filled that the page no longer takes. So an
+// order waits only while the side would still be open with the price AT its level: every open trade of the side whose stop (or $10 against
+// on an M5 close) lies before it counted as closed there. Trades past their first target are not counted (they do not lose)
+function sideAt(grid: ReturnType<typeof gridOf>, book: BookRow[], now: number): (dir: number, price: number) => number {
+  const day = tradingDayOf(now), closed: Record<number, number> = { 1: 0, [-1]: 0 }, open: { dir: number; e: number; at: number; m5: boolean; lot: number }[] = [];
+  for (const r of grid.recRows()) {
+    if (!r.rl?.inR || r.alone) continue;
+    const dir = r.side.toLowerCase() === "buy" ? 1 : -1, lot = grid.lotOf(r), today = tradingDayOf(Date.parse(r.rl.t0)) === day, q = r.q ? qAt(r.q, Number(r.entry), dir, lot, COST) : null;
+    if (today && r.map != null) closed[dir] += ((r.map0 ?? r.map) - COST) * lot + (q?.rest ?? 0);
+    if (q?.made != null && r.q!.day === day) closed[dir] += q.made;
+  }
+  for (const x of book) if (!x.q && !x.hit && !x.r.alone && x.e != null && tradingDayOf(Date.parse(x.r.rl?.t0 ?? x.r.t)) === day) { const at = x.m5 ? x.e - x.dir * 10 : x.stopMin ?? x.stop; if (at != null) open.push({ dir: x.dir, e: x.e, at, m5: x.m5, lot: grid.lotOf(x.r) }); }
+  return (dir, price) => open.reduce((a, o) => (o.dir === dir && (o.at - price) * dir >= 0 ? a + Math.min(0, ((o.m5 ? price : o.at) - o.e) * dir * 100 - COST) * o.lot : a), closed[dir]);
 }
 
 /** the keys (as the feed writes them) of every row the data holds, whatever the page decides about it */
@@ -127,17 +187,25 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
   // being there does not mean that the rules skip it
   const utc = (s: string) => Date.parse(/Z$|\+00:?0?0?$/.test(s) ? s : `${s.replace(" ", "T")}Z`);
   const young = new Set<string>(all.filter((x) => { const y = x as { touch?: string; limits?: unknown; trig?: unknown; t?: string }, t = utc(String((y.limits ? y.touch : "") || (typeof y.trig === "string" ? y.trig : "") || y.t || y.touch || "").trim()); return now < (Math.floor(t / 60000) + 1) * 60000 + 3000; }).map((x) => x.key));
+  if (product === "signals" || product === "harvest") {
+    const f = openBlock(rows, now);
+    for (const z of rows.script) if (f(0, z.side, utc(z.touch))) young.add(z.key);
+    for (const x of rows.rr.rb) if (f(2, x.side, utc(x.trig))) young.add(x.key);
+  }
   const o = waitRows(w, data.four, (k) => have.has(k), { dTrend: (data.quiet?.[tradingDayOf(now)] as { t?: number } | undefined)?.t, dayOpen: data.d1?.[tradingDayOf(now)]?.[0] }), list: WaitLine[] = [];
   if (!o.list.length) return { px: o.px, near: 0, list, due: o.due, have, young };
   // the nearest level counts first in the 7% side limit, and all of them after the trades already there
   addKm(o.km); addSeen(Object.fromEntries([...o.list].sort((a, b) => Math.abs(a.level - o.px) - Math.abs(b.level - o.px)).map((x, i) => [x.key, now + i])));
-  const text = demoFeedText({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode);
+  const { text, grid, book } = feedOf({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode, new Set());
+  const side = product === "grid" ? sideAt(grid, book, now) : null;
   const line = new Map(text.split("\n").filter((l) => /^[OS]\|/.test(l)).map((l) => [l.split("|")[1], l.split("|")]));
   const quarter = new Map(text.split("\n").filter((l) => l.startsWith("Q|")).map((l) => [l.split("|")[1], l.split("|")]));
   // 29 Dec: a Rebound waits in two halves, also for the 3-zone target (the whole lot at one target): when its row comes the account sets
   // both halves as the page has it, the whole lot at that target, or one half at the first target and the other running
   for (const x of o.list) {
     const l = line.get(x.key.replace(/\|/g, " ")); if (!l) continue;
+    // the price at the order: its level, or the price now when that is worse for the side
+    if (side && l[0] === "O" && side(x.dir, x.dir === 1 ? Math.min(o.px, x.level) : Math.max(o.px, x.level)) <= -SIDE_STOP_USD) l.splice(0, 5, "S", l[1], l[2], "", "Side stop near");
     const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined;
     list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? (x.play === 2 ? "0.5" : l[7]) : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
   }

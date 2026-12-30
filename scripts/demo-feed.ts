@@ -101,7 +101,8 @@ if (mode === "wait") {
 const { data, res } = await read(isLight && full ? whole(q0()) : u0.toString(), isLight ? whole(q0()) : "");
 for (const from of froms) {
   const file = `${out}/${p}_${from}.txt`, tmp = `${file}.tmp`;
-  const { text, kept } = keepMissing(text0(file), demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder"), rowKeys(data), Date.now());
+  const last = text0(file), given = new Set(last.split("\n").filter((l) => l.startsWith("O|")).map((l) => l.split("|")[1]));
+  const { text, kept } = keepMissing(last, demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder", given), rowKeys(data), Date.now());
   if (kept.length) { const keys = kept.map((l) => l.split("|").slice(0, 2).join(" ")).join(", "), kf = `${out}/kept_${p}.txt`; if (text0(kf).trimEnd().split("\n").at(-1)?.slice(25) !== keys) appendFileSync(kf, `${new Date().toISOString()} ${keys}\n`); }
   writeFileSync(tmp, text); renameSync(tmp, file);
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);

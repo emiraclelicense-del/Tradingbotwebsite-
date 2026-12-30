@@ -8,7 +8,7 @@ import { qAt } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, HV_BO_RISK, hvBoOn, hvGolden, hvPicks, hvRecord, hvSw } from "../golden-harvest/harvest";
+import { HV_ACCT, HV_BO_RISK, hvBoOn, hvGolden, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -17,7 +17,7 @@ export const PRODUCTS: [Product, string, string][] = [["grid", "Golden Grid", "G
 export type ExitK = "map" | "run" | "strike" | "split" | "guard";
 export const EXITS: [ExitK, string][] = [["map", "Golden Map"], ["run", "Run"], ["strike", "Strike"], ["split", "Split"], ["guard", "Guard"]];
 export type Which = "rules" | "traded" | "paper";
-export const WHICH: [Which, string][] = [["rules", "Taken with the rules"], ["traded", "All as traded"], ["paper", "Paper (every row)"]];
+export const WHICH: [Which, string][] = [["rules", "Taken with the rules"], ["traded", "All as traded"], ["paper", "Every row, taken or not"]];
 export type Part = "night" | "early" | "community" | "evening";
 // the team's parts of the day (PKT hours, together the 24 hours)
 export const PARTS: [Part, string, number, number][] = [["night", "Night", 0, 5], ["early", "Early", 5, 9], ["community", "Community", 9, 18], ["evening", "Evening", 18, 24]];
@@ -93,21 +93,28 @@ const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "breakout") return breakoutProd(data, grid);
   if (product === "grid") return { rows: grid.all, lotOf: grid.lotOf, one: ONE_LOT, tier: new Map(), g: grid, note: "every Golden Grid trade at the lot used (base lot 0.1)" };
-  const src = planSources(data), tier = new Map<string, string>(), lot = new Map<string, number>();
-  if (product === "signals") {
-    // Golden Signals: every signal of the Wide list (Top and Core are inside it) at its tier lot
-    const rows: Row[] = [];
-    for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
-    // the signals still open at their account plan lot (28 Dec rule of the account, as signalsAcctTrades; a signal the account
-    // does not take is not open on it)
-    const acctOpen: PTrade[] = [], seen = new Set<string>();
-    for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (seen.has(k) || !r.rl || r.rl.pl != null) continue; seen.add(k); const l = sgLot(s.tier, r); if (l == null) continue; const t = openPT(r, l); if (t) acctOpen.push(t); }
-    return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", rowOf: new Map(rows.map((r) => [keyOf(r), r])), acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false), acctOpen };
-  }
+  const src = planSources(data);
+  if (product === "signals") return signalsProd(src, grid);
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
   // the trades it leaves out (not placed) - each trade's lot, Golden Map result and exit exactly as on the Harvest page
-  const hs = hvSw(data), hg = hvGolden(data, hs, "all", "", "", loading), rec0 = hvRecord(hg, src, hs), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
+  return harvestProd(data, hvSw(data), loading, src);
+}
+// Golden Signals from its sources: every signal of the Wide list (Top and Core are inside it) at its tier lot
+export function signalsProd(src: ReturnType<typeof planSources>, grid: G): Prod {
+  const tier = new Map<string, string>(), lot = new Map<string, number>();
+  const rows: Row[] = [];
+  for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (tier.has(k)) continue; tier.set(k, s.tier); lot.set(k, s.tierLot); rows.push(r); }
+  // the signals still open at their account plan lot (28 Dec rule of the account, as signalsAcctTrades; a signal the account
+  // does not take is not open on it)
+  const acctOpen: PTrade[] = [], seen = new Set<string>();
+  for (const { s, r } of src.list("Wide")) { const k = keyOf(r); if (seen.has(k) || !r.rl || r.rl.pl != null) continue; seen.add(k); const l = sgLot(s.tier, r); if (l == null) continue; const t = openPT(r, l); if (t) acctOpen.push(t); }
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: grid, note: "every signal of the lists at its tier lot (Top, Core, Wide)", rowOf: new Map(rows.map((r) => [keyOf(r), r])), acct: signalsAcctTrades(src, true), acctNoTests: signalsAcctTrades(src, false), acctOpen };
+}
+// Golden Harvest with a set of switches (hs): the page's own (hvSw), or one of them another way for the figures on the switch cards
+export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = planSources(data)): Prod {
+  const tier = new Map<string, string>(), lot = new Map<string, number>();
+  const hg = hvGolden(data, hs, "all", "", "", loading), rec0 = hvRecord(hg, src, hs), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
   const by = new Map<string, Row>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const r of hg.all) by.set(keyOf(r), r);
   for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }

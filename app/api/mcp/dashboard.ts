@@ -7,7 +7,7 @@ import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines"
 import { goldenForTools } from "../../golden-snapshot";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { qLotOf } from "../../golden-demos/quarter";
-import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
+import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, signalsProd, harvestProd, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
 import { BT_YEARS, VERSIONS, dailyOf, summaryOf, switchesOf, vStat, type SwDay, type VDay, type VStat } from "../../dashboard/versions";
 import { FILE_STATES_END, LIVE_START, liveVersions } from "../../dashboard/versions-live";
 import { readVersionsFiles } from "../../dashboard/versions-files";
@@ -24,6 +24,9 @@ import { COMPARE_NOTE, compareJson } from "../../demo-accounts/follow";
 import { loadCompare } from "../../demo-accounts/follow-data";
 import { dayLine, resultsData, rowParts, timeframesData, todayData, todayResults, todayTiles, type TfCell } from "../../dashboard/data";
 import { tfName } from "../../dashboard/ui-text";
+import { hvSw } from "../../golden-harvest/harvest";
+import { planSourcesWith } from "../../golden-signals/report";
+import { setOfText } from "../../switch-cards/short";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, "public", "public", any, any>;
@@ -67,6 +70,7 @@ export const DASH_TOOL = {
       trades: { type: "string", description: "rules (default: taken with the rules), traded (all as traded) or paper (every row)" },
       lot: { type: "string", description: "used (default: the lot each trade had on its product) or one (every trade at 1 lot)" },
       cost: { type: "string", description: "on (default: after $17 a lot) or off" },
+      cards: { type: "string", description: "30 Dec: whole cards or parts of the product's short board turned another way for every trade (a what-if, it changes no switch), e.g. 'releases=off' or 'rw=off,mt=off'; golden_grid, golden_harvest or golden_signals. A card = all its parts together. The keys are in product_switches" },
       rows: { type: "number", description: "results: how many trades to list, newest first (default 0, max 3000)" },
       day: { type: "string", description: "day: the trading day YYYY-MM-DD (default: the last trading day, today while it runs)" },
       version: { type: "string", description: "switches: golden_shield (default), golden_power or golden_balance" },
@@ -134,15 +138,18 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const f = filtersOf(a);
   const data = await goldenForTools(pub);
   if (data.error) throw new Error(data.error);
-  const grid = gridOf(data, false), p0 = productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
+  // 30 Dec: cards or parts of the short board another way for the product asked for (the other products as they run)
+  const ov = f.product === "breakout" ? {} : setOfText(f.product, a.cards, data.swl, data.qsw), asked = Object.keys(ov).length > 0;
+  if ("quarter" in ov) throw new Error("Hold a quarter: ask golden_demos with hold_quarter=off, or product_switches for its figures");
+  const grid = gridOf(data, false, f.product === "grid" ? ov : {}), p0 = asked && f.product === "harvest" ? harvestProd(data, hvSw(data, ov)) : asked && f.product === "signals" ? signalsProd(planSourcesWith(data, ov), grid) : productOf(f.product, data, grid, false), name = PRODUCTS.find((x) => x[0] === f.product)![1];
   // 24 Dec (compounding option): lots = fixed / ladder / weekly - the product at that line of its account card for the section's period
   const lm = lotsArg(a.lots), lper = (() => { const dF = ymd(a.from), dT = ymd(a.to);
     if (section === "day" && !dF && !dT && a.days == null) { const d = dayOf(a, data); return { ...periodRange("custom", d, d), from: tradingDayStart(d), to: tradingDayEnd(d) }; }
     return periodRange(section === "today" ? "today" : dF || dT ? "custom" : pick(a.days, DAYS, "all"), dF, dT); })();
-  const planAll = (P: Partial<Record<Product, ReturnType<typeof productOf>>>) => (lm ? { ...P, ...planProds(P, data, lm, lper.from, lper.to, {}, false) } : P);
+  const planAll = (P: Partial<Record<Product, ReturnType<typeof productOf>>>) => (lm ? { ...P, ...planProds(P, data, lm, lper.from, lper.to, f.product === "grid" ? ov : {}, false) } : P);
   const p = lm ? planAll({ [f.product]: p0 })[f.product]! : p0;
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",
-    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost" };
+    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost", ...(asked ? { cards_turned: ov } : {}) };
   const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters, lots_line: lotsJson(p.plan),
     // 23 Dec (base lot note): the Golden Grid figures are at the base lot 0.1 (its one-lot view at a flat 0.1); Signals and Harvest keep their own lots
     base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan", golden_breakout: "$500 at the first stop (lot = 500 / (100 x distance), rounded down to 0.01)" } };
@@ -398,7 +405,7 @@ async function versionsSection(section: "versions" | "switches", a: Record<strin
   const inLive = (d: { day: string }) => d.day >= from && d.day <= to, inYear = (d: { day: string }) => year === "all" || d.day.startsWith(year);
   const rules = { R1: "trend side = daily Supertrend (7, 3) of the last closed trading day (ATR 7 Wilder, hl2, 17:00 New York candles)", R2: "trend switch: against-trend trades' Golden Origin result over the previous 20 trading days below 0 -> against-trend Bounces and Reclaims skipped",
     R3: "S1: M1-M6 Bounces and Reclaims against the daily EMA 20/50 side, previous 5 trading days below 0 -> skipped", R4: "Fed day: the whole FOMC trading day out", R5: "weekly cap: the version's week so far -$100,000 or worse (lot used) with ATR 14 >= 30 at a day's close -> rest of the week out",
-    R7: "stand-aside (Shield, Balance): the version's 1-lot paper line below its 20-day average at a day's close -> next trading day out", exits: "Power / Balance: E1 every Rebound target 4 x stop distance, 4-hour close; E2 with-trend Bounce = Run; E3 with-trend Reclaim half at the first target, rest stop at entry, 16:45 New York; E4 against-trend Reclaim target 2 x first-target distance, 16:45 New York; Reclaim stop = first 5-minute close beyond the row stop, at least $10; the rest Golden Map",
+    R7: "stand-aside (Shield, Balance): the version's 1-lot line without the rule below its 20-day average at a day's close -> next trading day out", exits: "Power / Balance: E1 every Rebound target 4 x stop distance, 4-hour close; E2 with-trend Bounce = Run; E3 with-trend Reclaim half at the first target, rest stop at entry, 16:45 New York; E4 against-trend Reclaim target 2 x first-target distance, 16:45 New York; Reclaim stop = first 5-minute close beyond the row stop, at least $10; the rest Golden Map",
     first_days: `the trend switch and S1 of ${LIVE_START} to ${FILE_STATES_END} are the team's file states` };
   const swJson = (x: SwDay, d?: VDay) => ({ day: x.day, trend_side: x.trend || null, trend_switch: x.ts ? "closed" : "open", s1: x.s1 ? "closed" : "open", fed_day: x.fed, atr14_prev_close: x.atr == null ? null : m2(x.atr),
     ...(d ? { weekly_cap_stopped: d.cap, stand_aside: d.aside, skipped: d.skipped, skipped_would_have_made: m2(d.skippedV), day_result: m2(d.lot) } : {}) });

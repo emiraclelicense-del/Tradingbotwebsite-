@@ -33,7 +33,7 @@ export function QuarterSwitch({ data }: { data: GoldenData }) {
   return <section className="table-card gm-parts" id="hold-a-quarter">
     <div className="table-title"><h2>Hold a quarter · switch of the Golden Grid</h2><span className="tv-title-right">28 Dec part 2 · the page and its demo account together · a change counts from the next trading day</span></div>
     <p className="gm-plan-note">Today: <b>{posText(now)}</b>{next ? <> · from <b>{dayText(next.from)}, 04:00 PKT: {posText(next)}</b></> : null}. At the first target of a taken Bounce, Break or Reclaim a quarter of the lot is not closed; its stop is the entry from the next minute; it leaves by its position: after 6 hours (at the latest Friday 16:55 New York), at the day&apos;s end (16:45 New York), or at the day&apos;s end only on a running day (two of four signs). <b>Day in plus</b> = kept only when the trades closed earlier that trading day are not below zero together; <b>Day guard</b> = all quarters close when the day has fallen to two thirds of a top of twice the usual one.
-      It is one trade with the rest; its money counts on the trading day it closes. Rebounds, Golden Signals and Golden Breakout keep none; Golden Harvest has it on paper only.</p>
+      It is one trade with the rest; its money counts on the trading day it closes. Rebounds, Golden Signals and Golden Breakout keep none; Golden Harvest has it off.</p>
     <div className="history-filters">
       <fieldset className="time-filter"><legend>Position</legend><div className="time-filter-buttons">{Q_POS.map(([k, t]) => btn(e.pos === k, t, () => { setEdit({ ...e, pos: k }); setMsg(""); }))}</div></fieldset>
       <fieldset className="time-filter"><legend>With it</legend><div className="time-filter-buttons">
@@ -82,7 +82,7 @@ export function PartsCard({ data, f, k, ready, label }: { data: GoldenData; f: G
   const table = (keys: string[], M: Map<string, number>[], head: string) => <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>{head}</th>{R.map((r) => <th key={r.k}>{r.label}</th>)}</tr></thead>
     <tbody>{keys.map((d) => <tr key={d}><td>{d}</td>{M.map((m, i) => { const v = m.get(d) ?? 0, p = M[0].get(d) ?? 0; return <td key={i} className={cls(v)}>{usd0(v)}{i && Math.abs(p - v) >= 0.5 ? <small className="gm-wd"> page {sg0(p - v)}</small> : null}</td>; })}</tr>)}</tbody></table></div>;
   return <section className="table-card gm-parts" ref={box}>
-    <div className="table-title"><h2>The page without parts 1 and 2 (paper)</h2><span className="tv-title-right">28 Dec note · {label} · Golden Map, lot used, after cost{st.at && page ? ` · worked out ${st.at.slice(11, 16)} UTC` : ""}</span></div>
+    <div className="table-title"><h2>The page without parts 1 and 2 (worked out beside it)</h2><span className="tv-title-right">28 Dec note · {label} · Golden Map, lot used, after cost{st.at && page ? ` · worked out ${st.at.slice(11, 16)} UTC` : ""}</span></div>
     <p className="gm-plan-note">Part 1 = the Move-day targets 28 and 12 (on from the open of Mon 28 Dec, before 25 and 9). Part 2 = hold a quarter (the switch above). Each line is the whole page worked out again with that part off, its skips too.</p>
     {!page ? <p className="gm-plan-note">{st.err ? `Could not be worked out in this browser: ${st.err}` : "Working out the lines (a few seconds)…"}</p> : <>
       <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th>Line</th><th>Total</th><th>The parts make</th><th>Trades</th><th>Losing days</th><th>Worst day</th></tr></thead>

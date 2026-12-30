@@ -4,10 +4,10 @@ import dynamic from "next/dynamic";
 // of Golden Grid, Golden Signals and Golden Harvest, one product at a time at its own lots and exit, with the same trades and the
 // same numbers as their own pages. Built one section at a time in the order of the design: A Today first.
 import "./dashboard.css";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
-import { ALL_TFS, EMPTY_GOLDEN, GRID_SW, SESSION_LABELS, loadGoldenFast, loadedMark, loadedMin, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
+import { ALL_TFS, EMPTY_GOLDEN, SESSION_LABELS, loadGoldenFast, loadedMark, loadedMin, periodRange, type DayMode, type GoldenData, type LiveBar } from "../golden-demos/engine";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, WHICH, closedOf, gridOf, oneName, planDay, planProds, productOf, startOf, todayStart, type Filters, type Prod, type Product } from "./model";
 import type { Candle } from "./gold-chart";
 import Today from "./today";
@@ -16,8 +16,10 @@ import { chartDays } from "./day-chart";
 import Timeframes from "./timeframes";
 import Results from "./results";
 import Switches from "./switches";
-import GridSwitches, { SwitchLog } from "./grid-switches";
-import ProductSwitches from "./product-switches";
+import SwitchBoard from "../switch-cards/switch-board";
+import { eurOldOf } from "../golden-demos/retrace";
+import { DayStateBar } from "../golden-demos/paper-lines-view";
+import SwitchLog from "./switch-log-view";
 import { JudgeNotes, JudgeSection, useJudge } from "../judge/judge";
 import { JudgeSection5, useJudge5 } from "../judge/judge5";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
@@ -45,7 +47,6 @@ import Combos from "./combos";
 import DayView from "./day";
 import { loadRowChanges, type RowChange } from "./data-risk";
 import { dayRows, recentRows } from "./demo-feed";
-import { nowSw } from "../golden-demos/switch-log";
 import { useRenew } from "../renew";
 
 type Sec = { k: string; label: string; ready: boolean };
@@ -158,10 +159,7 @@ export default function GoldenDashboard() {
     if (d && [...PERIOD_MAIN, ...PERIOD_MORE].some((x) => x[0] === d)) setDays(d as DayMode); }, []);
   useEffect(() => { const h = `#${sec}${days !== "today" ? `/${days}` : ""}`; if (window.location.hash !== h && (sec !== "results" || days !== "today" || window.location.hash)) history.replaceState(null, "", h); }, [sec, days]);
 
-  // the Golden Grid switches the Switches tab turned the other way (user 22 Dec: on / off as the filters; this page only, not saved);
-  // Golden Signals and Golden Harvest keep their own switches (grid0, the Golden Grid as it runs)
-  const [gsw, setGsw] = useState<Record<string, boolean>>({});
-  const nSw = Object.keys(gsw).length;
+  const [nRead, setNRead] = useState(0), again = useCallback(() => setNRead((n) => n + 1), []);   // a switch was changed on the board: the rows are read again
   const d0 = todayStart(readAt || Date.now()), today = tradingDayOf(d0 + 3600000);
   const perNow = useMemo(() => periodRange(days, dFrom, dTo), [days, dFrom, dTo, d0]);
 
@@ -169,28 +167,28 @@ export default function GoldenDashboard() {
   // 30 Dec (speed): the page read and worked out every row since October, at the start and at every change, and stood still for about ten
   // seconds each time. Today reads the small copy (the rows of the last days, the same figures); every row is read when another period, a
   // section that looks at all of them or a changed switch asks for it
-  const needAll = nSw > 0 || !PERIOD_SECS.has(sec) || (days !== "today" && sec !== "replay");
+  const needAll = !PERIOD_SECS.has(sec) || (days !== "today" && sec !== "replay");
   const [small, setSmall] = useState<Copy | null>(null), [all, setAll] = useState<Copy | null>(null);
   useEffect(() => {
-    let alive = true, readAt: string | undefined, stop = () => {}, again: ReturnType<typeof setTimeout> | undefined;
+    let alive = true, readAt: string | undefined, stop = () => {}, retry: ReturnType<typeof setTimeout> | undefined;
     const load = async (fresh: boolean) => {
       const d = await loadGoldenFast(supabase, fresh, !needAll); if (!alive) return true; if (d.error) return false;
       readAt = d.readAt; const m = loadedMark() ? `${loadedMark()}|${loadedMin()}` : `at ${Date.now()}`, same = (o: Copy | null) => (o?.m === m ? o : null);
       if (d.today) setSmall((o) => same(o) ?? { d, m });
       else { setAll((o) => same(o) ?? { d, m }); setSmall((o) => same(o) ?? { d: recentRows(d, tradingDayOf(Date.now())), m }); }
       return true; };
-    const first = async () => { const ok = await load(false); if (!alive) return; if (ok) stop = watchTvSync(() => readAt, () => load(true)); else again = setTimeout(() => { void first(); }, 8000); };
+    const first = async () => { const ok = await load(nRead > 0); if (!alive) return; if (ok) stop = watchTvSync(() => readAt, () => load(true)); else retry = setTimeout(() => { void first(); }, 8000); };
     void first();
-    return () => { alive = false; stop(); clearTimeout(again); };
-  }, [needAll]);
+    return () => { alive = false; stop(); clearTimeout(retry); };
+  }, [needAll, nRead]);
   // every row, once it is of the same read as the small copy (an older one is read again first)
   const allNow = all && small && all.m === small.m ? all.d : null;
   // what the page works out: the data, the period and how much of it. A click is drawn first and worked out after it (deferred), with
   // "Working out" in between, so the page does not stand still under the finger
   const view = useMemo(() => {
-    const data = (needAll ? allNow : small?.d) ?? EMPTY_GOLDEN, loading = needAll ? !allNow : !small, full = needAll && !(perNow.from > 0 && PERIOD_SECS.has(sec) && !nSw);
+    const data = (needAll ? allNow : small?.d) ?? EMPTY_GOLDEN, loading = needAll ? !allNow : !small, full = needAll && !(perNow.from > 0 && PERIOD_SECS.has(sec));
     return { data, loading, per: perNow, full, k: `${needAll}|${full}|${full ? "" : perNow.from}|${perNow.from}|${perNow.to}` };
-  }, [needAll, allNow, small, perNow, sec, nSw]);
+  }, [needAll, allNow, small, perNow, sec]);
   const cur = useDeferredValue(view), { loading, per, full } = cur, whole = cur.data, working = cur.k !== view.k;
   // a period that starts later than October: only its rows (and the week before it) go through the engine
   const data = useMemo(() => (loading || full || !(per.from > 0) ? whole : recentRows(whole, tradingDayOf(per.from + 3600000))), [whole, loading, full, per]);
@@ -201,9 +199,7 @@ export default function GoldenDashboard() {
   useEffect(() => { if (!zonesOn || zones) return; let alive = true; fetch("/api/zone-touches").then((r) => r.json()).then((j) => { if (alive) setZones(Array.isArray(j.rows) ? j.rows : []); }).catch(() => { if (alive) setZones([]); }); return () => { alive = false; }; }, [zonesOn, zones]);
 
   // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
-  const grid0 = useMemo(() => gridOf(data, loading), [data, loading]);
-  const grid = useMemo(() => (nSw ? gridOf(data, loading, gsw) : grid0), [data, loading, gsw, nSw, grid0]);
-  const flipSw = (k: string, v: boolean) => setGsw((o) => { const n = { ...o }; if (v === (nowSw("grid", data.swl, GRID_SW) as Record<string, unknown>)[k]) delete n[k]; else n[k] = v; return n; });
+  const grid0 = useMemo(() => gridOf(data, loading), [data, loading]), grid = grid0;
   const [extra0, setExtra] = useState<{ k: string; p: Partial<Record<Product, Prod>> }>({ k: "", p: {} });
   const viewK = cur.k, extra = useMemo(() => (extra0.k === viewK ? extra0.p : {}), [extra0, viewK]);   // never the products of another period
   useEffect(() => {
@@ -222,9 +218,9 @@ export default function GoldenDashboard() {
   // 24 Dec (team, compounding option): Lots = Page / Fixed / Ladder / Weekly for every figure of the dashboard (the account cards
   // keep the page lots: prods0). 28 Dec (user): Ladder from the start, the line the four demo accounts trade
   const [lotsM, setLotsM] = useState<LotsMode>("ladder");
-  const prods = useMemo(() => (lotsM === "page" || loading ? prods0 : { ...prods0, ...planProds(prods0, data, lotsM, per.from, per.to, gsw, loading) }), [prods0, lotsM, loading, data, per, gsw]);
+  const prods = useMemo(() => (lotsM === "page" || loading ? prods0 : { ...prods0, ...planProds(prods0, data, lotsM, per.from, per.to, {}, loading) }), [prods0, lotsM, loading, data, per]);
   // a new version of the website: this page loads itself again with the same choices (not during a what-if of the switches or a presentation)
-  useRenew({ f, lotsM, utc, dFrom, dTo, ver, src, btYear, judgeOn }, (k) => { setF({ ...DEFAULT_FILTERS, ...k.f }); setLotsM(k.lotsM); setUtc(k.utc); setDFrom(k.dFrom); setDTo(k.dTo); setVer(k.ver); setSrc(k.src); setBtYear(k.btYear); setJudgeOn(k.judgeOn); }, nSw > 0 || present);
+  useRenew({ f, lotsM, utc, dFrom, dTo, ver, src, btYear, judgeOn }, (k) => { setF({ ...DEFAULT_FILTERS, ...k.f }); setLotsM(k.lotsM); setUtc(k.utc); setDFrom(k.dFrom); setDTo(k.dTo); setVer(k.ver); setSrc(k.src); setBtYear(k.btYear); setJudgeOn(k.judgeOn); }, present);
   setPctAcct(prods[f.product]?.plan?.acct ?? 0);
   // the three signal tests (section I), worked out only when that section is open
   const testsOn = !loading && sec === "signals";
@@ -290,7 +286,6 @@ export default function GoldenDashboard() {
         <button type="button" className="gd-tag-btn" onClick={() => setUtc(!utc)} aria-pressed={utc} title="Times in PKT (UTC + 5); click to show UTC beside them">{utc ? "PKT + UTC" : "PKT"}</button>
         {(() => { const t = Math.max(pxMin, candles.length ? candles[candles.length - 1].m * 60000 : 0);   // the price minute, as Today's figures
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
-        {nSw > 0 && isGrid && <span className="gd-tag-sw">{nSw} Golden Grid switch{nSw > 1 ? "es" : ""} changed · what-if, not saved <button type="button" className="gd-tag-btn" onClick={() => setGsw({})}>Reset</button></span>}
       </p>
       <JudgeNotes j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} />
       {!present && <>
@@ -336,8 +331,8 @@ export default function GoldenDashboard() {
             : s.k === "results" && isGrid && ver !== "origin" && verOn && !gridP ? <p className="gd-empty gd-working" role="status">Working out…</p>
             : s.k === "results" ? <><Results f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} utc={utc} four={data.four} ver={ver} vd={isGrid ? vdx : null}
                 dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays.filter((d) => tradingDayStart(d) >= per.from && tradingDayStart(d) < per.to)} prodOf={() => prods[f.product]} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots of the period`} showLosers />} /* onDay={(d) => { setDayPick(d); setSec("day"); window.scrollTo({ top: 0 }); }} -- Day view hidden (user 21 Dec) */ />{f.product === "breakout" && <Breakouts rows={prods.breakout?.bo} from={per.from} to={per.to} label={per.dayLabel} utc={utc} />}<AcctCards starts={data.starts} prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>
-            : s.k === "switches" && isGrid ? (<><GridSwitches g={prods.grid?.g ?? grid} product="grid" data={data} loading={loading} fromMs={per.from} toMs={per.to} sw={gsw} onSw={flipSw} onReset={() => setGsw({})} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} /><SwitchLog own={data.swl} />{vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>}<ProductSwitches product={f.product} data={data} loading={loading} gridSw={gsw} /></>)
-            : s.k === "switches" ? <><GridSwitches g={grid0} product={f.product} data={data} loading={loading} fromMs={per.from} toMs={per.to} onSw={flipSw} onReset={() => setGsw({})} from="" to="" label={per.dayLabel} /><ProductSwitches product={f.product} data={data} loading={loading} /><SwitchLog own={data.swl} /></>
+            : s.k === "switches" ? (f.product === "breakout" ? <p className="gd-empty">Golden Breakout has one rule and no switches of its own.</p> : <><SwitchBoard p={f.product} eurOld={f.product === "signals" ? null : eurOldOf(data)} onChanged={again} />{f.product !== "signals" && !loading && <DayStateBar days={(f.product === "harvest" ? prods.harvest?.g ?? grid0 : prods.grid?.g ?? grid).ppDays} className="gd-sub" />}
+              {isGrid && (vdx ? <Switches vd={vdx} ver={ver} src={src} from={per.from > 0 ? tradingDayOf(per.from + 3600000) : "0000-00-00"} to={Number.isFinite(per.to) ? tradingDayOf(per.to - 3600000) : "9999-12-31"} label={per.dayLabel} btYear={btYear} /> : <p className="gd-empty">{vfile === null ? "The switch files are not on this server yet." : "Reading the switches…"}</p>)}<SwitchLog /></>)
             : s.k === "replay" ? <ReplayView />
             : s.k === "signals" ? <Signals f={f} from={per.from} to={per.to} label={per.dayLabel} utc={utc} sig={prods.signals} tests={testsP} hv={prods.harvest} />
             : s.k === "combinations" ? <Combos f={f} p={prods[f.product]} from={per.from} to={per.to} label={per.dayLabel} />

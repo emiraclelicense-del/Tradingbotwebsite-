@@ -10,7 +10,7 @@ export const VERSIONS: { k: VersionK; name: string; sub: string; col: string; da
   { k: "origin", name: "Golden Origin", sub: "Today's page", col: "#7a7a7a", dash: true },
   { k: "shield", name: "Golden Shield", sub: "Safe", col: "#2f6fd6" },
   { k: "power", name: "Golden Power", sub: "Max", col: "#e0662a" },
-  { k: "balance", name: "Golden Balance", sub: "Paper only", col: "#b8901c" },
+  { k: "balance", name: "Golden Balance", sub: "Worked out only", col: "#b8901c" },
 ];
 export const vName = (k: VersionK) => VERSIONS.find((v) => v.k === k)!.name;
 const BY_NAME = new Map(VERSIONS.map((v) => [v.name, v.k]));

@@ -6,15 +6,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dropRowCache, GRID_SW } from "../../golden-demos/engine";
 import { goldenForTools } from "../../golden-snapshot";
-import { quarterSw } from "../../quarter-store";
-import { HV_CHANGES, hvSw, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../../golden-harvest/harvest";
-import { planSources } from "../../golden-signals/report";
-import { BOARD_PRODUCTS, board, boardLines } from "../../switch-cards/board";
-import { didOf, figOf, runOf, type Fig, type Run } from "../../switch-cards/compute";
-import type { FlipRes } from "../../switch-cards/flips.worker";
-import { LINES, PP_SW, notUsed, notUsedWhy, PRODUCT_NAME, flipOf, lineOn, mergedKey, mergedOn, onOf, paperOf, setKey, swOf as cardSw, type CardProduct } from "../../switch-cards/list";
-import { snapRuns } from "../../switch-cards/snap-read";
-import { switchChanges } from "../../switch-store";
+import { boardOut, statDetail } from "../../switch-cards/server";
+import { PRODUCTS3 } from "../../switch-cards/short";
+import { pastSum, weeksOf, type PartOut, type PastYear, type Side, type StatRow } from "../../switch-cards/stat-file";
+import type { SwProduct } from "../../golden-demos/switch-log";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "../replay/candles";
 import { HEAD, build, mondayOf, weekTrades } from "../replay/data";
@@ -57,17 +52,19 @@ export const REPLAY_TOOLS = [
   },
   {
     name: "product_switches",
-    description: "Golden Dashboard, Switches tab card 'The switches of each product': every switch in the board's groups after the 22 Dec clean-up (merged pairs as one switch with their paper lines, 'Off, on paper' folded) with its state (on / off / paper / not used) on Golden Grid (its page), Golden Signals (the lists' fixed set) and Golden Harvest (its own board, acting on its Golden Grid trades), and which ones differ. "
-      + "cards=golden_grid|golden_signals|golden_harvest adds the switch cards of that product (the dashboard's cards): for each switch what it did (trades skipped / taken / changed), On and Off (total, trades, drawdown - Golden Grid and Golden Harvest: the deepest equity fall with the open trades, minute by minute; Golden Signals: closed results - worst day, losing days) and switch_on_makes, its paper lines, for the period from / to (default the whole record); switch='sc,bt' limits it to some switches (the figures are the copy the server works out every few minutes, data_utc says from when). "
-      + "harvest_without=true adds the card 'Golden Harvest · with / without each 22 Dec change': since 26 Oct at its lot plan after cost, one change undone at a time (profit and equity drawdown with / without; takes a few seconds).",
+    description: "The short switch board of Golden Grid, Golden Harvest and Golden Signals (30 Dec): every card and its parts, and the list 'Switched off', each with key, state (on / off), since when, and three rows with the result if ON, if OFF and ON minus OFF: today and since 26 October 2026 (team zones, at the lots of the account card, Ladder), and 2007 to 25 October 2026 (computer zones, page lots, not the account; never add the two). "
+      + "If on / if off = the product with only this card or part another way, worked out from the start of the period; a card = all its parts off together. Without product: the states of the three products. "
+      + "With key (a card or part, e.g. 'releases' or 'p:sw') and detail = days, weeks, trades or years: what stands behind a row. This tool can never turn a switch on or off.",
     inputSchema: {
       type: "object",
       properties: {
-        harvest_without: { type: "boolean", description: "also work out Golden Harvest with / without each 22 Dec change (default false)" },
-        cards: { type: "string", description: "golden_grid, golden_signals or golden_harvest: add that product's switch cards with their figures" },
-        switch: { type: "string", description: "with cards: only these switches, comma separated keys (e.g. 'sc,bt,rtc'); default every switch" },
-        from: { type: "string", description: "with cards: first trading day YYYY-MM-DD (default the whole record)" },
-        to: { type: "string", description: "with cards: last trading day YYYY-MM-DD (default the whole record)" },
+        product: { type: "string", description: "golden_grid, golden_harvest or golden_signals: its board with the figures (default: the states of all three, without figures)" },
+        key: { type: "string", description: "with product: only these cards or parts, comma separated keys, e.g. 'releases' or 'rw,mt'. c: or p: in front picks the card or the part when both have the same key" },
+        detail: { type: "string", description: "with product and one key: days (the days it did something), weeks, trades (with day, or from / to) or years (the years before 26 October 2026)" },
+        period: { type: "string", description: "with detail days / trades: since (default, since 26 October 2026) or today" },
+        day: { type: "string", description: "with detail=trades: the trading day YYYY-MM-DD" },
+        from: { type: "string", description: "with detail: first trading day YYYY-MM-DD" },
+        to: { type: "string", description: "with detail: last trading day YYYY-MM-DD" },
       },
     },
   },
@@ -91,77 +88,37 @@ const rowObj = (x: (string | number | null)[]) => {
   };
 };
 
-export async function replayTool(name: string, a: A, pub: Db) {
-  if (name === "product_switches") {
-    const own = switchChanges(), B = board({}, quarterSw(), own), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
-    const out: Record<string, unknown> = {
-      page: "Golden Dashboard (/), Switches tab: The switches of each product",
-      on_count: Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], `${all.filter((l) => l.state[p] === "on").length} of ${all.length}`])),
-      families: B.map((fm) => ({ family: fm.fam, what: fm.what, folded: fm.fold, cards: fm.cards.map((c) => ({ card: c.title ?? null, switches: c.lines.map((l) => ({
-        key: l.k, switch: l.label, ...(l.parts.length ? { one_switch_for: l.parts } : {}), ...(l.paper.length ? { paper_lines: l.paper } : {}),
-        ...Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], l.note?.[p] ? `${l.state[p]} (${l.note[p]})` : l.state[p]])), differs: BOARD_PRODUCTS.some((p) => l.state[p] !== l.state.grid) })) })) })),
-      note: "Golden Grid: the switches of its page. Golden Signals: the lists' own fixed set. Golden Harvest: its own board (its signal and test trades follow the Golden Signals lists). Paper = worked out and shown, not traded. A merged switch is On when every part is on; Off turns its main part off.",
-    };
-    const cp = (Object.entries(PK).find(([, v]) => v === a.cards)?.[0] ?? null) as CardProduct | null;
-    if (cp) {
-      const data = await goldenForTools(pub);
-      if (data.error) throw new Error(data.error);
-      const f = cardSw(cp, {}, own), want = typeof a.switch === "string" && a.switch.trim() ? new Set(a.switch.split(",").map((x) => x.trim())) : null;
-      const d0 = ymd(a.from), d1 = ymd(a.to), from = d0 ? tradingDayStart(d0) : 0, to = d1 ? tradingDayEnd(d1) : Infinity;
-      const lines = LINES.filter((l) => !want || want.has(l.k)), stOf = (l: (typeof LINES)[number]) => (paperOf(f, l.k) || (PP_SW.has(l.k) && !lineOn(f, l)) ? "paper" : lineOn(f, l) ? "on" : "off");
-      // 29 Dec: the runs come from the server's copy (snap-read.ts); only a switch it does not have is worked out here
-      const snap = await snapRuns(cp, f), base: Run = snap?.base ?? runOf(cp, data, f), res: Record<string, FlipRes> = {}, t0 = Date.now(), LATE = "not worked out: the question took a minute; ask again with switch= and fewer switches";
-      const fig = (x: Fig) => ({ total: m2(x.total), trades: x.n, drawdown: m2(x.dd), worst_day: x.worst ? { day: x.worst.day, usd: m2(x.worst.usd) } : null, losing_days: x.losing, days: x.days });
-      const flip = async (k: string) => { if (res[k] || Date.now() - t0 > WORK_MAX) return; const s0 = Date.now(), kept = snap?.flips.get(k), r = kept ?? runOf(cp, data, flipOf(f, k)), on = !k.includes("=") && onOf(f, k), A = on ? base : r, Bx = on ? r : base;
-        res[k] = { k, on: figOf(A, data, from, to), off: figOf(Bx, data, from, to), did: didOf(A, Bx, from, to) };
-        if (!kept) dropRowCache(data);
-        await breathe(Date.now() - s0); };
-      const cards: Record<string, unknown>[] = [];
-      out.switch_cards = {
-        product: PRODUCT_NAME[cp], period: d0 || d1 ? `${d0 || "start"} to ${d1 || "now"}` : "the whole record", now: fig(figOf(base, data, from, to)),
-        basis: "Golden Map after the $17 cost, at the lot used (Golden Grid base lot 0.1; Golden Harvest its lot plan; Golden Signals the tier lots); drawdown: Golden Grid and Golden Harvest with the open trades minute by minute (the deepest equity fall), Golden Signals closed results in entry order. six_years: the six-year back-test files hold the versions' switches only, none of these.",
-        ...(snap ? { data_utc: snap.readAt } : {}),
-        cards,
-      };
-      for (const l of lines) cards.push(await (async () => {
-          if (notUsed(cp, l.k)) return { key: l.k, switch: l.label, state: "not used", note: notUsedWhy(cp, l.k) };
-          // as the cards (cards.tsx lineRes): a merged line from its own key, On / Off the right way round
-          let r: FlipRes | null = null;
-          if (!l.merge) { await flip(l.k); r = res[l.k] ?? null; }
-          else { const mk = mergedKey(f, l.merge); await flip(mk); for (const [, st] of l.merge.paper) await flip(setKey(st)); const q = res[mk];
-            r = !q ? null : mergedOn(f, l.merge) ? { ...q, on: q.off, off: q.on, did: { skipped: q.did.taken, taken: q.did.skipped, changed: q.did.changed } } : q; }
-          if (!r) return { key: l.k, switch: l.label, state: stOf(l), note: LATE };
-          return { key: l.k, switch: l.label, state: stOf(l), what_it_did: r.did, on: fig(r.on), off: fig(r.off), switch_on_makes: m2(r.on.total - r.off.total),
-            ...(l.merge ? { paper_lines: l.merge.paper.map(([lab, st]) => { const q = res[setKey(st)]; return q ? { line: lab, with_it: fig(q.on), from_now: m2(q.on.total - q.off.total) } : { line: lab, note: "not worked out" }; }) } : {}),
-            six_years: "not in the six-year files" };
-      })());
-    }
-    if (a.harvest_without === true) {
-      const data = await goldenForTools(pub);
-      if (data.error) throw new Error(data.error);
-      await breathe(300);
-      const src = planSources(data); await breathe(1000);
-      const tier = hvTier(src); await breathe(300);
-      const hs = hvSw(data), g = hvGolden(data, hs, "all"); await breathe(1000);
-      const full = hvStats(hvRecord(g, src, hs), data.four, tier); await breathe(300);
-      if (!full) throw new Error("no Golden Harvest figures");
-      const base = { profit: full.st.profit, dd: full.st.eq.peak.usd };
-      const changes: Record<string, unknown>[] = [];
-      out.harvest_with_without = {
-        basis: "since 26 Oct, Golden Harvest lot plan, Golden Map exit, after cost; one change undone at a time, the rest as on its board; drawdown = equity peak to low",
-        with_now: { profit_after_cost: m2(base.profit), drawdown: m2(base.dd) },
-        changes,
-      };
-      for (const c of HV_CHANGES) {
-          const s0 = Date.now(), R = hvWithout(data, src, hs, c), h = R ? hvStats(R, data.four, tier) : null;
-          changes.push(h ? { change: c.label, without_profit: m2(h.st.profit), the_change_makes: m2(base.profit - h.st.profit), drawdown_with: m2(base.dd), drawdown_without: m2(h.st.eq.peak.usd) }
-            : { change: c.label, without: "off on the board" });
-          if (changes.length % 6 === 0) dropRowCache(data);   // the rows of each setting are kept for a few changes only (memory)
-          await breathe(Date.now() - s0);
-      }
-    }
-    return out;
+// the short board: read from what the server program wrote (scripts/switch-snap.ts) and the team's file of the years before. Read only
+const PK: Record<SwProduct, string> = { grid: "golden_grid", harvest: "golden_harvest", signals: "golden_signals" };
+function switchBoardTool(a: A) {
+  const page = "The switch board (Golden Dashboard, tab Switches; the pages of Golden Grid, Golden Harvest and Golden Signals)", state = (v: boolean) => (v ? "on" : "off"), sinceT = (s: string) => s || "before 2026-12-28";
+  if (a.product == null || a.product === "") return { page, products: Object.fromEntries(PRODUCTS3.map((p) => { const b = boardOut(p); return [PK[p], { cards: b.cards.map((c) => ({ key: c.k, card: c.label, state: state(c.now), since: sinceT(c.since), parts: c.parts.map((x) => ({ key: x.k, part: x.label, state: state(x.now), since: sinceT(x.since) })) })), switched_off: b.off.map((x) => ({ key: x.k, switch: x.label })) }]; })) };
+  const p = PRODUCTS3.find((x) => PK[x] === a.product); if (!p) throw new Error("product = golden_grid, golden_harvest or golden_signals");
+  const b = boardOut(p), S = b.stats?.items ?? {}, want = typeof a.key === "string" && a.key.trim() ? a.key.split(",").map((x) => x.trim()) : null, hit = (t: "c" | "p", k: string) => !want || want.includes(k) || want.includes(`${t}:${k}`);
+  const side = (x: Side) => ({ result: m2(x.usd), closed_trades: x.n, losing_days: x.losing, deepest_fall_with_open_trades: m2(x.fall) }), diff = (v: number) => (Math.abs(v) < 0.5 ? "ON changed nothing" : `ON ${v > 0 ? "saved" : "cost"} $${Math.abs(Math.round(v)).toLocaleString("en-US")}`);
+  const row = (r?: StatRow) => (r ? { if_on: side(r.on), if_off: side(r.off), on_minus_off: m2(r.on.usd - r.off.usd), in_words: diff(r.on.usd - r.off.usd), days_it_did_something: r.days, helped_days: r.helped, hurt_days: r.hurt, trades_skipped: r.skipped, trades_taken: r.taken, trades_changed: r.changed, winners_among_them: r.won, ...(Math.abs(r.rest) >= 0.01 ? { of_it_from_the_lot_step_on_other_days: r.rest } : {}) } : "being worked out");
+  const past = (l: PastYear[] | null) => { if (!l) return "not in yet"; const s = pastSum(l); return { if_on: s.on, if_off: s.off, on_minus_off: s.diff == null ? null : m2(s.diff), years: s.years, helped_years: s.helped, hurt_years: s.hurt, trades_skipped: s.skipped, winners_among_them: s.won, losing_days: { if_on: s.losingOn, if_off: s.losingOff }, deepest_fall_in_one_year: { if_on: s.fallOn, if_off: s.fallOff }, lots: "page lots, not the account" }; };
+  const rows = (k: string, l: PastYear[] | null) => ({ today: row(S[k]?.today), since_26_october_2026: row(S[k]?.since), from_2007_to_25_october_2026: past(l), ...(S[k] ? { worked_out_utc: S[k].at } : {}) });
+  const part = (x: PartOut) => ({ key: x.k, part: x.label, what: x.what, state: state(x.now), since: sinceT(x.since), ...(x.fix ? { note: x.fix } : {}), ...rows(`p:${x.k}`, x.past) });
+  if (typeof a.detail === "string" && a.detail.trim()) {
+    if (!want || want.length !== 1) throw new Error("detail: give one key, e.g. key=releases");
+    const all = [...b.cards.flatMap((c) => c.parts), ...b.off], k0 = want[0].replace(/^[cp]:/, ""), c = want[0].startsWith("p:") ? undefined : b.cards.find((x) => x.k === k0), x = c ?? all.find((y) => y.k === k0); if (!x) throw new Error(`no card or part '${want[0]}' on ${PK[p]}`);
+    const k = `${c ? "c" : "p"}:${k0}`, what = a.detail.trim().toLowerCase(), head = { page, product: PK[p], key: k, name: x.label, state: state(x.now) };
+    if (what === "years") return { ...head, lots: "computer zones, page lots, not the account; with the Side stop, without the 7% side limit; compare on minus off, the base is not the same for every switch", years: x.past ?? "not in yet" };
+    const d = statDetail(p, k); if (!d) return { ...head, note: "being worked out" };
+    const f = ymd(a.day) || ymd(a.from), t = ymd(a.day) || ymd(a.to), L = (a.period === "today" ? d.today : d.since).filter((y) => (!f || y.day >= f) && (!t || y.day <= t)), lots = "team zones, at the lots of the account card (Ladder)";
+    if (what === "weeks") return { ...head, lots, worked_out_utc: d.at, weeks: weeksOf(L).map((w) => ({ week_from: w.day, days: w.days, if_on: m2(w.on), if_off: m2(w.off), on_minus_off: m2(w.on - w.off), trades: w.n })) };
+    if (what === "days") return { ...head, lots, worked_out_utc: d.at, days: L.map((y) => ({ day: y.day, if_on: y.on, if_off: y.off, on_minus_off: m2(y.on - y.off), trades: y.trades.length })) };
+    if (what === "trades") { const T = L.flatMap((y) => y.trades.map((z) => ({ day: y.day, entry_utc: isoMin(z.t), play: ["bounce", "break", "rebound", "reclaim", "breakout"][z.play], chart: z.tf, side: z.dir > 0 ? "buy" : "sell", what: z.what, if_on: z.on, if_off: z.off, lot_if_on: z.lotOn, lot_if_off: z.lotOff }))); return { ...head, lots, worked_out_utc: d.at, count: T.length, ...(T.length > 1500 ? { note: "the newest 1,500; ask for a day or from / to" } : {}), trades: T.slice(0, 1500) }; }
+    throw new Error("detail = days, weeks, trades or years");
   }
+  const cards = b.cards.filter((c) => hit("c", c.k) || c.parts.some((x) => hit("p", x.k))).map((c) => ({ key: c.k, card: c.label, state: state(c.now), since: sinceT(c.since), ...(c.tests ? { our_tests: c.tests } : {}), ...rows(`c:${c.k}`, c.past), ...(c.parts.length > 1 ? { parts: c.parts.filter((x) => hit("c", c.k) || hit("p", x.k)).map(part) } : { what: c.parts[0].what }) })), off = b.off.filter((x) => hit("p", x.k)).map(part);
+  if (want && !cards.length && !off.length) throw new Error(`no card or part ${want.join(", ")} on ${PK[p]}: ${[...b.cards.map((c) => c.k), ...b.cards.flatMap((c) => c.parts.map((x) => x.k)), ...b.off.map((x) => x.k)].filter((v, i, l) => l.indexOf(v) === i).join(", ")}`);
+  return { page, product: PK[p], basis: "today and since 26 October 2026: team zones, at the lots of the account card (Ladder). 2007 to 25 October 2026: computer zones, page lots, not the account. Never add the two.", cards, switched_off: off };
+}
+
+export async function replayTool(name: string, a: A, pub: Db) {
+  if (name === "product_switches") return switchBoardTool(a);
 
   const part = typeof a.part === "string" ? a.part.trim().toLowerCase() : "days";
   const sw = swOf(a.switches), changed = Object.keys(sw).length ? sw : undefined;

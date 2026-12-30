@@ -273,50 +273,50 @@ const MD28_MS = Date.parse(MD28_LIVE), MD28_DAY0 = MD28_MS - 86400000;
 export const mdPre28 = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); return t >= MD28_DAY0 && t < MD28_MS; };
 // 23 Dec note 4: the Signals M15 filter went on the Golden Signals page (UTC)
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
-export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "on paper" | "merged"; note: string };
+export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "merged"; note: string };
 export const SWITCH_LOG: SwitchLogRow[] = [
-  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim lot by zone size", to: "on paper", note: "28 Dec setup (3a / 4a): off on the page and the demo accounts; worked out and shown (switch card)" },
-  { at: SETUP28_LIVE, where: "Golden Grid", sw: "3 · Pause after a stalled move", to: "on paper", note: "28 Dec setup (3b): off on the Golden Grid (stays on in Golden Harvest, 4g); worked out and shown" },
-  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Bounce target at tide 4 · the $7 lock", to: "on paper", note: "28 Dec setup (3c / 4b): the $12 target stays on, its $7 lock off; the form with the lock on paper" },
-  { at: MD28_LIVE, where: "Golden Grid + Harvest", sw: "Move-day targets 28 and 12", to: "on", note: "28 Dec (team note, part 1): first target $28 in place of $25, the stop to the entry once $12 in front in place of $9 (Strike, Run and Guard); line 0.2, entries before 18:00 PKT, the same trades, labels and lots; from the open of Mon 28 Dec 04:00 PKT; 25 and 9 on paper" },
-  { at: SETUP28_LIVE, where: "Harvest", sw: "Move-day targets", to: "on", note: "28 Dec (team note 1): with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT) on Harvest's Golden Grid trades, as the switch card works it out; signals, tests, breakouts and every lot as they are; the demo account the same exits; Harvest without it on paper, by day on its page" },
-  { at: SETUP28_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on", note: "28 Dec setup (3e): from paper to on with its settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT); without them on paper" },
+  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim lot by zone size", to: "off", note: "28 Dec setup (3a / 4a): off on the page and the demo accounts; worked out and shown (switch card)" },
+  { at: SETUP28_LIVE, where: "Golden Grid", sw: "3 · Pause after a stalled move", to: "off", note: "28 Dec setup (3b): off on the Golden Grid (stays on in Golden Harvest, 4g); worked out and shown" },
+  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Bounce target at tide 4 · the $7 lock", to: "off", note: "28 Dec setup (3c / 4b): the $12 target stays on, its $7 lock off" },
+  { at: MD28_LIVE, where: "Golden Grid + Harvest", sw: "Move-day targets 28 and 12", to: "on", note: "28 Dec (team note, part 1): first target $28 in place of $25, the stop to the entry once $12 in front in place of $9 (Strike, Run and Guard); line 0.2, entries before 18:00 PKT, the same trades, labels and lots; from the open of Mon 28 Dec 04:00 PKT" },
+  { at: SETUP28_LIVE, where: "Harvest", sw: "Move-day targets", to: "on", note: "28 Dec (team note 1): with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT) on Harvest's Golden Grid trades, as the switch card works it out; signals, tests, breakouts and every lot as they are; the demo account the same exits" },
+  { at: SETUP28_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on", note: "28 Dec setup (3e): on with its settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT)" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Wait for the retracement", to: "on", note: "30 Dec (team, 1): no new trade with the trend just after a fresh low (sell) or high (buy) while M30 has turned, 05:00-12:59 PKT; checked after every other rule and before the Side stop; new trades from that minute, on the pages and the demo accounts" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Market turn", to: "on", note: "30 Dec (team, 1b): in place of Double turn pause and Bull to Bear Asia only: tide 0-3 skipped with either sign, tide 4 only with both" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Double turn pause · Bull to Bear Asia only", to: "off", note: "30 Dec (team, 1b): their two signs are read by Market turn" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Q1c · Q1d · Q1e", to: "off", note: "30 Dec (team, 1c): also on Golden Signals; Q1a and Q1b stay on" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Two breakouts open", to: "on", note: "28 Dec setup (2A / 3d / 4c): lot x1.25 when two or more taken Golden Breakouts on the trade's side are open at its entry minute; Golden Harvest: its Golden Grid trades only" },
-  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Afternoon lots", to: "on", note: "28 Dec setup (2B / 3f / 4c): from 13:00 PKT x1.5 when the day's five readings all point to the trade's side, else x0.75; the 7% side limit reads the lot without it; the account without it on paper" },
-  { at: SETUP28_LIVE, where: "Harvest", sw: "Top 0.33 from H1 ADX 20 · Core 05:00-08:59 PKT · Wide outside", to: "on", note: "28 Dec setup (4d-4f): a signal left out is not taken at all (also not as a Golden Grid trade); a Top left out still steers the lots for 120 minutes; paper: Top 0.25 for every Top, the Reclaim M5-M6 line at 0.45, breakouts at $500" },
-  { at: SETUP28_LIVE, where: "Golden Signals", sw: "Account: Top 0.66 from H1 ADX 20 · Core 05:00-08:59 PKT · Wide outside", to: "on", note: "28 Dec setup (5): the account only - the lists keep every signal and what is sent to the community does not change; paper: Top 0.5 for every Top, Top 0.5 from ADX 20" },
+  { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Afternoon lots", to: "on", note: "28 Dec setup (2B / 3f / 4c): from 13:00 PKT x1.5 when the day's five readings all point to the trade's side, else x0.75; the 7% side limit reads the lot without it" },
+  { at: SETUP28_LIVE, where: "Harvest", sw: "Top 0.33 from H1 ADX 20 · Core 05:00-08:59 PKT · Wide outside", to: "on", note: "28 Dec setup (4d-4f): a signal left out is not taken at all (also not as a Golden Grid trade); a Top left out still steers the lots for 120 minutes" },
+  { at: SETUP28_LIVE, where: "Golden Signals", sw: "Account: Top 0.66 from H1 ADX 20 · Core 05:00-08:59 PKT · Wide outside", to: "on", note: "28 Dec setup (5): the account only - the lists keep every signal and what is sent to the community does not change" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Booked exit without a script result", to: "on", note: "28 Dec setup (10a): a trade the script did not close leaves the open trades, lots, profit, risk and minute line at its booked exit (the five early-close buys of 24 Dec at 18:30 UTC)" },
   { at: QTSC_LIVE, where: "Golden Grid + Harvest", sw: "Early close", to: "on", note: "24 Dec (team, message 3): on a day in the early-close list (26 Nov 14:30, 27 Nov 14:45, 24 Dec 13:45 New York) every open trade of Golden Grid, Golden Signals and Golden Harvest leaves 15 minutes before the end of trading at the open of that minute; no new trade after that minute; other days keep 16:45" },
-  { at: QTSC_LIVE, where: "Golden Grid", sw: "Quiet Tide", to: "on paper", note: "24 Dec (team, message 1): H1 ADX under 20, tide 0 or 1, a taken trade of the other side open = not taken; checked just before the Side stop; worked out and shown, nothing booked" },
-  { at: QTSC_LIVE, where: "Golden Grid", sw: "Second chance", to: "on paper", note: "24 Dec (team, message 1): a losing taken trade (H1 ADX under 20, left before its first target) is entered again at its old entry price the same trading day before 16:30 New York; full lot, Side stop ignored; the half lot and the Side stop obeyed on paper too; nothing booked" },
+  { at: QTSC_LIVE, where: "Golden Grid", sw: "Quiet Tide", to: "off", note: "24 Dec (team, message 1): H1 ADX under 20, tide 0 or 1, a taken trade of the other side open = not taken; checked just before the Side stop; worked out and shown, nothing booked" },
+  { at: QTSC_LIVE, where: "Golden Grid", sw: "Second chance", to: "off", note: "24 Dec (team, message 1): a losing taken trade (H1 ADX under 20, left before its first target) is entered again at its old entry price the same trading day before 16:30 New York; full lot, Side stop ignored; nothing booked" },
   { at: HLSS_LIVE, where: "Golden Grid + Harvest", sw: "Hour lots", to: "on", note: "24 Dec (team, Part 3 A): entry 01:00-10:59 New York lot x1.25, else x0.75, Golden Break unchanged; Golden Grid: the final lot x the factor, nearest 0.01, at least 0.01; Harvest: one more factor before the rounding down (Top unchanged); Golden Signals unchanged" },
   { at: HLSS_LIVE, where: "Golden Grid", sw: "Side stop", to: "on", note: "24 Dec (team, Part 3 B): a side's closed trades of the trading day (lot used, after cost, from their final exit minute) at -$3,000 or below at the base lot 0.1 = no more trades on that side that day; checked last; Harvest and Golden Signals unchanged" },
-  ...([["No Reclaim at tide 0", "6a + 6c: a Reclaim at tide 0 is skipped only when the day has run 2.0 H1 ATR or more against it; paper: tide 0 without the 2 ATR condition"],
-    ["Q1a quiet day", "Q1a + Q1a at tide 4: every tide but 0, not when strong; paper: Q1a without tide 4"],
-    ["Second close", "second close + the $15 line, with the 22 Dec evening scope; paper: without the $15 line"],
-    ["Bounce target at tide 4", "the $12 target + the $7 lock; paper: without the $7 lock"],
-    ["Fed", "5a + 5b: no new entry from 08:00 New York on the Fed decision day to 08:00 New York the next day; paper: the Fed day alone, the day after alone"]] as const)
+  ...([["No Reclaim at tide 0", "6a + 6c: a Reclaim at tide 0 is skipped only when the day has run 2.0 H1 ATR or more against it"],
+    ["Q1a quiet day", "Q1a + Q1a at tide 4: every tide but 0, not when strong"],
+    ["Second close", "second close + the $15 line, with the 22 Dec evening scope"],
+    ["Bounce target at tide 4", "the $12 target + the $7 lock"],
+    ["Fed", "5a + 5b: no new entry from 08:00 New York on the Fed decision day to 08:00 New York the next day"]] as const)
     .map(([sw, note]): SwitchLogRow => ({ at: CLEANUP_LIVE, where: "Golden Grid + Harvest", sw, to: "merged", note: `23 Dec note 7 (clean-up, no trade changes): ${note}; off on Golden Signals where its parts are off` })),
-  { at: MDG_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on paper", note: "23 Dec note 3: move day at 09:00 PKT (score above 0.2); Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, 09:00-17:59 PKT: $25 target, stop to the entry at $9; worked out and shown, not traded" },
-  { at: MDG_LIVE, where: "Golden Grid", sw: "Good-morning Bounces", to: "on paper", note: "23 Dec note 5: good morning = M5 close out of the 06:00-06:59 PKT box with the daily trend by 09:00 PKT; Bounces M1-M6 at tide 4 with the trend from 09:00 PKT: $25 / $9 in place of $12 / $7; worked out and shown, not traded" },
+  { at: MDG_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "off", note: "23 Dec note 3: move day at 09:00 PKT (score above 0.2); Bounces / Reclaims M1-M6 with the daily trend, tide 2-4, 09:00-17:59 PKT: $25 target, stop to the entry at $9; worked out and shown, not traded" },
+  { at: MDG_LIVE, where: "Golden Grid", sw: "Good-morning Bounces", to: "off", note: "23 Dec note 5: good morning = M5 close out of the 06:00-06:59 PKT box with the daily trend by 09:00 PKT; Bounces M1-M6 at tide 4 with the trend from 09:00 PKT: $25 / $9 in place of $12 / $7; worked out and shown, not traded" },
   { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Wide signals", to: "on", note: "23 Dec note 4: a Wide-tier signal is not sent when the last closed M15 candle closed against its side of the M15 EMA 50; Top, Core, Reclaim M5-M6, Golden Grid and Golden Harvest unchanged" },
-  { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Reclaim New York and Break M5 tests", to: "on paper", note: "23 Dec note 4: the same rule, worked out and shown, not applied" },
+  { at: SIG_M15_LIVE, where: "Golden Signals", sw: "Signals M15 filter · Reclaim New York and Break M5 tests", to: "off", note: "23 Dec note 4: the same rule, worked out and shown, not applied" },
   { at: RTC_LIVE, where: "Golden Grid", sw: "Rebound two-close stop", to: "on", note: "22 Dec note 1: Rebounds with the 3-zone target and on M10 and up: 2 M5 closes beyond the zone stop, emergency 1.5 x; Golden Signals and Harvest unchanged" },
-  { at: NYL_LIVE, where: "Golden Grid + Harvest", sw: "New York lock", to: "on", note: "22 Dec (decided): day line 60,000 (6,000 at the base lot 0.1 from 23 Dec), 1.5 x H1 ATR; 1.25 and 1.0 worked out on paper; Golden Signals unchanged" },
+  { at: NYL_LIVE, where: "Golden Grid + Harvest", sw: "New York lock", to: "on", note: "22 Dec (decided): day line 60,000 (6,000 at the base lot 0.1 from 23 Dec), 1.5 x H1 ATR; Golden Signals unchanged" },
   ...["Double turn pause", "Bull→Bear Asia only", "NY first hour release", "Rebound 3-zone target"].map((sw): SwitchLogRow => ({ at: NEW_LIVE, where: "Golden Grid", sw, to: "on", note: "18 Dec v2, on trial" })),
   { at: NEW_LIVE, where: "Golden Grid", sw: "Bounce with the 24-hour move", to: "on", note: "18 Dec v4, on trial" },
   ...["Q1a quiet-day line", "Q1a at tide 4", "Q1b quiet-day line", "Q1c quiet-day line", "Q1d quiet-day line", "Q1e quiet-day line", "Second close", "Bounce target at tide 4"].map((sw): SwitchLogRow => ({ at: NEW22_LIVE, where: "Golden Grid + Harvest", sw, to: "on", note: "22 Dec, worked out from 26 Oct" })),
-  ...["W against the daily trend", "NA 11", "Second close, further against"].map((sw): SwitchLogRow => ({ at: NEW22_LIVE, where: "Golden Grid + Harvest", sw, to: "on paper", note: "22 Dec, off, followed on paper" })),
-  { at: NEW22E_LIVE, where: "Golden Grid + Harvest", sw: "Second close · wider scope (item 1)", to: "on", note: "22 Dec evening, item 1: Bounces M1-M6 tide 3-4, Reclaims M1-M6 every tide, Breaks every chart; the other two scopes on paper" },
-  { at: NEW22E_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim target at tide 4", to: "on", note: "22 Dec evening, item 2: $20 target, stop to the entry at $9; $16 / $9 and $20 / $7 on paper" },
+  ...["W against the daily trend", "NA 11", "Second close, further against"].map((sw): SwitchLogRow => ({ at: NEW22_LIVE, where: "Golden Grid + Harvest", sw, to: "off", note: "22 Dec, off" })),
+  { at: NEW22E_LIVE, where: "Golden Grid + Harvest", sw: "Second close · wider scope (item 1)", to: "on", note: "22 Dec evening, item 1: Bounces M1-M6 tide 3-4, Reclaims M1-M6 every tide, Breaks every chart" },
+  { at: NEW22E_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim target at tide 4", to: "on", note: "22 Dec evening, item 2: $20 target, stop to the entry at $9" },
   { at: NEW22E_LIVE, where: "Golden Grid + Harvest", sw: "W against the daily trend", to: "on", note: "22 Dec evening, item 4: on as a trial; also not taken on the signals" },
   ...["Tide 4 release", "5a Fed day New York", "5b Day after Fed", "3 Pause after a stalled move", "4 No Rebound 06:00 PKT", "6a No Reclaim at tide 0", "1 No Reclaim H1-H4"].map((sw): SwitchLogRow => ({ at: NEW22_LIVE, where: "Harvest", sw, to: "on", note: "22 Dec item 14" })),
 ];
-export const PRE_LIVE_NOTE = "paper (fired before the switch went live, 18 Dec 07:15 UTC = 12:15 PKT)";
+export const PRE_LIVE_NOTE = "not applied (fired before the switch went live, 18 Dec 07:15 UTC = 12:15 PKT)";
 // the Golden Grid page's switch defaults (the Golden Dashboard uses the same, so its totals add up to the Golden Grid page)
 // 28 Dec setup (team, point 3): Reclaim lot by zone size (zl), 3 Pause after a stalled move (s3) and the $7 lock of the Bounce
 // target at tide 4 (btL) off, on paper (the switch cards); Move-day targets (md) from paper to on
@@ -330,6 +330,8 @@ export const GRID_SW = { hl: true, ss: true, v1: true, sw: true, zl: false, c1: 
   rtc: true, rtcN: 2, rtcE: 1.5,
   // 23 Dec notes 3 / 5: Move-day targets and Good-morning Bounces on PAPER (worked out and shown, not traded)
   md: true, mdP: true, mdLn: 0.2, mdU: 28, mdS: 12, mdE: 780, gm: false, gmP: true, gmU: 25, gmS: 9,
+  // 23 Dec lines T2 / RM / TG: off
+  t2: false, rm: false, tg: false,
   // 24 Dec (team, message 1): Quiet Tide (gate) and Second chance (event) on PAPER; Second chance with the full lot, Side stop ignored
   qt: false, qtP: true, sch: false, schP: true, schH: false, schO: false,
   // 28 Dec setup (team, demo accounts from Mon 28 Dec): Two breakouts open and Afternoon lots on
@@ -352,7 +354,7 @@ export const FOUR_ON = "page and connector: every row, own toggle each (on by de
 export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, what, on from
   "Rule 1": ["Golden Bounce", "skips", "11 Dec 2026 14:00 UTC (it acts only Sunday 19:00-22:00 New York: first 13 Dec)"],
   "Golden Flow": ["Golden Reclaim", "skips", SWITCH_ON],
-  "Golden Flow V1 released": ["Golden Reclaim", "takes back a Reclaim that Golden Flow alone stopped when it goes WITH the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)", "page: every row, switch Golden Flow V1 (on by default); script: Golden_Reclaim v1.43 from its update (older rows: their paper result)"],
+  "Golden Flow V1 released": ["Golden Reclaim", "takes back a Reclaim that Golden Flow alone stopped when it goes WITH the daily trend (EMA 20 vs EMA 50 of the daily closes, last completed day)", "page: every row, switch Golden Flow V1 (on by default); script: Golden_Reclaim v1.43 from its update (older rows: their result if taken)"],
   "Golden Pulse": ["Golden Reclaim", "skips", SWITCH_ON],
   "Golden Sweep": ["Golden Break", "skips", SWITCH_ON],
   "News rule": ["Break / Rebound / Reclaim", "skips", "60 min before / 30 min after, FOMC to 16:45 New York: in the scripts since the 10 Dec update (older rows: mark only)"],
@@ -386,14 +388,14 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "7% side limit": ["every play", "24 Dec (compounding option, Lots = Fixed / Ladder / Weekly only): the account line does not place a trade when the stops of the open trades of its side (after the first target they no longer count) and its own stop, after the $17 cost, come above 7% of the balance at the start of the trading day; a trade without a stop is not placed either. As on the account card.", "page and connector: Lots = Fixed / Ladder / Weekly only (24 Dec); off with Lots = Page"],
   "Account stop": ["every play", "24 Dec (compounding option, Lots = Fixed / Ladder / Weekly only): once the equity (worst price inside the minute) reaches the account stop (the higher of the floor and the highest closed balance less its stop %), the account line places no more trades in the period. As on the account card.", "page and connector: Lots = Fixed / Ladder / Weekly only (24 Dec); off with Lots = Page"],
   "Early close": ["every play", "24 Dec (team, message 3): on a day in the early-close list (app/early-close.ts: the date and the New York time trading ends) every open trade leaves 15 minutes before the end, at the open of that minute, in place of 16:45 New York (a part banked at the first target stays); a trade entered from that minute to the end of the day is not taken", "Golden Grid, Golden Signals and Golden Harvest pages and the connector; a day not in the list keeps 16:45"],
-  "Quiet Tide": ["every play", "24 Dec (team, message 1, Golden Grid): a new trade is not taken when, at its entry minute, the H1 ADX of its row (the dot's) is under 20, its tide is 0 or 1 and at least one taken trade of the other side is open (entered in an earlier minute, Golden Map exit later than this entry minute; trades of the same minute do not count, a trade it did not take is not open). Checked after every other gate and switch, just before the Side stop. Nothing is closed", "page and connector: on paper (24 Dec): worked out and shown every day, nothing booked; Golden Harvest and Golden Signals unchanged"],
+  "Quiet Tide": ["every play", "24 Dec (team, message 1, Golden Grid): a new trade is not taken when, at its entry minute, the H1 ADX of its row (the dot's) is under 20, its tide is 0 or 1 and at least one taken trade of the other side is open (entered in an earlier minute, Golden Map exit later than this entry minute; trades of the same minute do not count, a trade it did not take is not open). Checked after every other gate and switch, just before the Side stop. Nothing is closed", "page and connector: off (24 Dec): worked out and shown every day, nothing booked; Golden Harvest and Golden Signals unchanged"],
   "Side stop": ["every play", "24 Dec (Golden Grid only): for each trading day (17:00 to 17:00 New York) and each side, the closed results of the taken trades of that side entered that trading day (Golden Map after the $17 cost at the lot used, with the hour lots when on; a trade counts with its whole result from its Golden Map exit minute); a new trade on that side when the sum is -$3,000 or lower (x base lot / 0.1) is not taken, nor any later one on that side that trading day; the other side trades on, open trades keep their exits. Checked last, after every gate, release and switch", "page and connector: on by default (24 Dec); Golden Harvest and Golden Signals: not used"],
   "W against the daily trend": ["Golden Reclaim M1-M6", "22 Dec: a taken Reclaim M1-M6 against the daily trend (the daily-trend part of its tide: EMA 20 vs EMA 50 of the daily closes, last completed day, not on its side), entered from 00:45:00 up to and with 01:14:59 UTC (05:45-06:14:59 PKT), is skipped - on Golden Grid, Golden Harvest and the signals", "page and connector: on (22 Dec evening, item 4, a trial)"],
-  "NA 11": ["every play", "22 Dec: at tide 4, no new trade while the open trades of the same side (entered in an earlier minute, still open) stand on average, weighted by lot, $11 or more against at the new trade's entry price; a trade it would skip does not count as an open trade", "page and connector: off by default (followed on paper)"],
-  "New York lock": ["every play", "22 Dec (decided): 08:00-17:00 New York, no new trade on a side (also one a release would let in) when at the last closed minute before the entry the trading day's closed Golden Map (lot used, after cost) is $6,000 or more at the base lot 0.1 (read before rounding the lots; was $60,000), the entry stands 1.5 x H1 ATR 14 or more from the low (sell) / high (buy) since 07:00 New York, and the side's open trades (at that minute's close, after cost, with what they banked) add up below 0; opens again by itself; never closes a trade", "page and connector: on (day line 6,000 / 5,000 / 8,000 at the base lot 0.1; ATR 1.5 / 1.25 / 1.0; the other ATR settings on paper)"],
-  "T2 against the daily trend at tide 2": ["Golden Reclaim", "23 Dec (paper): a taken Reclaim against the daily label at tide 2, buys and sells alike; the daily label = EMA 20 against EMA 50 of the trading-day closes up to the evening before (the trading day ends 17:00 New York): up when over, down when under", "paper only: worked out every day, no trade changes"],
-  "RM rising market": ["Golden Bounce, Golden Reclaim", "23 Dec (paper): while the daily label is up, a taken Bounce or Reclaim sell at tide 0, 1 or 2; nothing while the label is down", "paper only: worked out every day, no trade changes"],
-  "TG turn guard": ["every play", "23 Dec (paper): no new trade on a trading day whose Turn guard light is on at its start: the daily label down, the H4 EMA 20 over the H4 EMA 50 (closed H4 candles from 00:00 UTC every 4 hours) and under 60% of the taken trades of the last 3 trading days reached the first target (the Strike result over 0); open trades not touched", "paper only: worked out every day, no trade changes"],
+  "NA 11": ["every play", "22 Dec: at tide 4, no new trade while the open trades of the same side (entered in an earlier minute, still open) stand on average, weighted by lot, $11 or more against at the new trade's entry price; a trade it would skip does not count as an open trade", "page and connector: off by default (followed beside it)"],
+  "New York lock": ["every play", "22 Dec (decided): 08:00-17:00 New York, no new trade on a side (also one a release would let in) when at the last closed minute before the entry the trading day's closed Golden Map (lot used, after cost) is $6,000 or more at the base lot 0.1 (read before rounding the lots; was $60,000), the entry stands 1.5 x H1 ATR 14 or more from the low (sell) / high (buy) since 07:00 New York, and the side's open trades (at that minute's close, after cost, with what they banked) add up below 0; opens again by itself; never closes a trade", "page and connector: on (day line 6,000 / 5,000 / 8,000 at the base lot 0.1; ATR 1.5 / 1.25 / 1.0; the other ATR settings worked out beside it)"],
+  "T2 against the daily trend at tide 2": ["Golden Reclaim", "23 Dec (off): a taken Reclaim against the daily label at tide 2, buys and sells alike; the daily label = EMA 20 against EMA 50 of the trading-day closes up to the evening before (the trading day ends 17:00 New York): up when over, down when under", "off: worked out every day, no trade changes"],
+  "RM rising market": ["Golden Bounce, Golden Reclaim", "23 Dec (off): while the daily label is up, a taken Bounce or Reclaim sell at tide 0, 1 or 2; nothing while the label is down", "off: worked out every day, no trade changes"],
+  "TG turn guard": ["every play", "23 Dec (off): no new trade on a trading day whose Turn guard light is on at its start: the daily label down, the H4 EMA 20 over the H4 EMA 50 (closed H4 candles from 00:00 UTC every 4 hours) and under 60% of the taken trades of the last 3 trading days reached the first target (the Strike result over 0); open trades not touched", "off: worked out every day, no trade changes"],
   "Day after Fed": ["All four plays", "switch 5b (Fed rule): on the day after an FOMC decision no new entry from the start of the trading day (17:00 New York on the Fed day) to 08:00 New York", "page and connector: on by default (17 Dec); demo bots: from 21 Dec only if the test confirms"],
 };
 // 30 Dec: Golden Grid's switches as its trades are booked (every change made since counts from its minute on); ov = a what-if on top
@@ -421,7 +423,7 @@ export const reasonOf = (r: Row): string | null => {
   const h = r.f4?.hit?.[0]; if (h) return h;
   const mk = r.rl?.marks ?? [], rel = mk.includes("Golden Flow V1 released"), relE = mk.includes("Release E");
   const m = mk.find((x) => SKIP_RULES.has(x) && !(rel && x === "Golden Flow") && !(relE && x === "Golden Pulse")); if (m) return m;
-  const t = String(r.exit ?? "").split(" (paper")[0].split(" / ")[0].replace(/\bADX\s*[\d.]+/g, "").replace(/\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/g, "").replace(/\s+/g, " ").trim();
+  const t = String(r.exit ?? "").split(/ \((?:paper|if taken)/)[0].split(" / ")[0].replace(/\bADX\s*[\d.]+/g, "").replace(/\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/g, "").replace(/\s+/g, " ").trim();
   // an open bracket cut by the " / " split: "SESSION PAUSE (02:45-04:15 PKT" -> "SESSION PAUSE"
   const u = (t.match(/\(/g)?.length ?? 0) > (t.match(/\)/g)?.length ?? 0) ? t.slice(0, t.lastIndexOf("(")).trim() : t;
   if (u) return u;
@@ -1064,9 +1066,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const b = bounceRow(z);
     // every other zone the gate skipped (user 15 Dec: all skips on the page): not traded, its paper result, no rule, outside every total
     if (!md.take && !r1 && !pz) return [{ ...b, ms: MISS_RE.test(z.reason), res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
-      exit: `${z.reason || "GATE SKIP"} (paper ${m01(z.run)}, 0.1 lot)`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
+      exit: `${z.reason || "GATE SKIP"} (if taken ${m01(z.run)}, 0.1 lot)`, rl: rlMake([], false, false, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0)) }];
     return [{ ...b, res: "notraded", usd: null, strike: null, split: null, guard: null, tLabel: "Touch",
-      exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (paper ${m01(z.run)}, 0.1 lot)` : `${z.reason} (paper ${m01(z.run)}, 0.1 lot)`,
+      exit: md.take ? `MOVING DAY TAKES IT: E1 ${md.dist?.toFixed(2)} x H1 ATR beyond the day's open (if taken ${m01(z.run)}, 0.1 lot)` : `${z.reason} (if taken ${m01(z.run)}, 0.1 lot)`,
       rl: rlMake([r1 && "Rule 1", md.take && "Moving day", (md.take || pz) && nyFirst(z.touch) && "New York first hour", (md.take || pz) && lateHours(z.touch) && "Late hours", (md.take || pz) && !!kOf(z.key, z.side, 0)?.k3 && "Clear 15-minute trend"], false, md.take, z.run, z.touch, [z.strike, z.split, z.guard ?? null], kOf(z.key, z.side, 0), pz && z.reason.startsWith("PAUSE: LATE")) }];
   };
   // 17 Dec (data fixes item 3): the Break's first target = its TP1 (reached when the Strike result is TP1); the script does
@@ -1077,9 +1079,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const hit = x.strike == null ? null : nearU(x.strike, (t1 - e) * dir * 100), fx = EXITS.tp1.brk?.[x.key];
     return { px: t1, t: hit && x.t1x ? isoUtc(x.t1x) : hit && fx != null ? new Date(fx * 1000).toISOString() : "", hit };
   };
-  const breakRow = (x: BrRow): Row => ({ ...BLANK, ...(x.alone ? { alone: true } : {}), xp: { ...(x.exit ? { run: { t: isoUtc(x.exit), px: num(x.exitPx) } } : {}), ...(brkT1(x) ? { t1: brkT1(x) } : {}) }, ms: !x.trig && !x.paperTrig, tk: x.key, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (paper ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; paper ${x.res ?? "—"})` : x.why,
+  const breakRow = (x: BrRow): Row => ({ ...BLANK, ...(x.alone ? { alone: true } : {}), xp: { ...(x.exit ? { run: { t: isoUtc(x.exit), px: num(x.exitPx) } } : {}), ...(brkT1(x) ? { t1: brkT1(x) } : {}) }, ms: !x.trig && !x.paperTrig, tk: x.key, key: x.key, play: 1, tf: x.tf, side: x.side, t: x.t, res: x.trig ? resOf(x.res) : "notraded", usd: x.trig ? x.res : null, entry: x.entry, stop: x.m5stop ? `${stop100(x.entry, x.side)} (100p M5 close)` : x.stp, exit: x.r2 === "2" ? `NOT PLACED: WRONG SIDE OF DAY'S OPEN ${x.dop} (if taken ${x.res ?? "—"})` : x.sw === "2" ? `SKIP: GOLDEN SWEEP (high swept ${x.hs ? "yes" : "no"}, low swept ${x.ls ? "yes" : "no"}; if taken ${x.res ?? "—"})` : x.why,
     strike: x.trig ? x.strike : null, split: x.trig ? x.split : null, other: [...(x.m5stop ? [["Runner with the zone stop E4", x.runE4] as [string, number | null]] : []), ["Version 1 (TP / E4 / 4 h)", x.v1], ["100p stop M5 close", x.v100c], ["100p stop touch", x.v100t]], move: mv(x.mfe, x.mae), tps: x.tp ? [`TP1 (half) ${x.tp}`, "rest: runner"] : [],
-    tLabel: x.trig ? "Opened" : x.paperTrig ? "Filled (paper)" : "Touch", times: [[x.trig ? "Closed" : "Closed (paper)", isoUtc(x.exit)], ["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)]],
+    tLabel: x.trig ? "Opened" : x.paperTrig ? "Filled (not traded)" : "Touch", times: [[x.trig ? "Closed" : "Closed (not traded)", isoUtc(x.exit)], ["First touch", isoUtc(x.touch)], ["Zone", isoOfUnix(x.zid)]],
     trend: trendOf(x.side, Number(x.trend)), market: x.adx ? `H1 ADX ${x.adx}` : "", pot: "", gate: "Gate SKIP zone (Break)",
     levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], ["Stop entry", x.entry, x.trig], ...(x.m5stop ? [["Stop 100p (M5 close)", stop100(x.entry, x.side), false] as [string, string, boolean]] : []), ["SL (E4)", x.stp, false]],
     exitSub: [...(x.exitPx ? [`Exit ${x.exitPx}`] : []), ...(x.size ? [`Size ${x.size}`] : []), ...(x.speed ? [`Speed15 ${x.speed}`] : [])],
@@ -1101,9 +1103,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const nores = !x.traded && /^(GATE TRADE|DEPTH FLOOR|BLOCKED TIME|NEWS)/.test(x.why);
     const paper = !x.traded && ((x.gate === "SKIP" && i === 2) || nores) ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null;
     const rel = on1("v1", v1, x.trig) && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
-    return { ...BLANK, ...(x.alone ? { alone: true } : {}), xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${m01((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 0.1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
+    return { ...BLANK, ...(x.alone ? { alone: true } : {}), xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (if taken ${m01((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 0.1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
-      tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
+      tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (not traded)", isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
       trend: trendOf(x.side, g.trend), market: g.adx ? `H1 ADX ${g.adx}` : "", pot: g.pot, gate: `Gate ${x.gate || "—"}${g.rule && g.rule !== "NONE" ? ` · rule ${g.rule}` : ""}`,
       levels: [["Zone E1", x.e1, false], ["Zone SL", x.sl0, false], ["d", x.d == null ? "" : `$${x.d}`, false], [i === 2 ? "Limit (125%)" : "Stop entry (75%)", x.lvl, x.traded], ["Stop", x.stp, false]],
       exitSub: [x.m5 ? "Stop: 100p on M5 close (M1-M6)" : "Stop: zone stop"], moveFor: x.mfe == null ? "" : `+$${x.mfe}`, moveAgainst: x.mae == null ? "" : `-$${Math.abs(x.mae)}`,
@@ -1134,7 +1136,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // stays empty). Before, an open trade had no choice: it stayed open past its Strike target until the script's runner closed
   const mapHowOf = (r: Row): string => {
     const x = r.rl!, tf = Number(r.tf), q = quiet[tradingDayOf(Date.parse(x.t0))]?.q;
-    if (x.marks.includes("Moving day")) return "Run (moving day, paper value)";
+    if (x.marks.includes("Moving day")) return "Run (moving day, result if taken)";
     if (r.play === 0 && tf <= 6) return q ? "Strike (quiet day)" : `Guard${q == null ? " (quiet day not known)" : ""}`;
     if (r.play === 3 && tf >= 10 && tf <= 15) return "Strike";
     if (r.play === 3 && tf <= 6) {
@@ -1984,7 +1986,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       let row: Row = r;
       const dS = scAny && !scNrAny && vSc0 ? { i1: inS.i1 ? dd(keep(vSc0), vOld) : 0, ball: inS.ball ? dd(keep(vSc0), vOld) : 0, t4: inS.t4 ? dd(keep(vSc0), vOld) : 0 } : undefined;
       if (scRow && vSc) row = { ...row, sc: { on: sc, v0: vOld.v, d: dd(vSc, vOld), dF: vF ? dd(vF, vOld) : null, t: vSc.t, why: vSc.why + nw, dS } };
-      else if (!scRow && dS) row = { ...row, sc: { on: false, v0: vOld.v, d: 0, dF: null, t: "", why: "outside the chosen scope (paper)", dS } };
+      else if (!scRow && dS) row = { ...row, sc: { on: false, v0: vOld.v, d: 0, dF: null, t: "", why: "outside the chosen scope (off)", dS } };
       else if (scRow && scNr) row = { ...row, sc: { on: sc, v0: vOld.v, d: 0, dF: null, t: "", why: nrWhy, nr: true } };
       if (btAll) row = { ...row, bt: { on: bt && btRow && !!vBt, v0: vPre.v, d: btRow ? dd(vBt, vPre) : 0, d12: v12 ? dd(v12, vPre) : null, d10: v10 ? dd(v10, vPre) : null, t: vBt?.t ?? "", why: vBt ? vBt.why + nw : "" } };
       if (rtRow) row = { ...row, rt: vRt ? { on: rt && !!vRt, v0: vPre.v, d: dd(vRt, vPre), d169: p169 ? dd(p169, vPre) : null, d207: p207 ? dd(p207, vPre) : null, t: vRt.t, why: vRt.why + nw } : rtNr! };
@@ -2394,7 +2396,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         const k = rows.filter((r) => r.rl && !r.rl.inR && !r.ms), v = (r: Row) => ONE * (r.map! - COST);
         const m = k.filter((r) => r.map != null), won = m.filter((r) => v(r) > 0), lost = m.filter((r) => v(r) <= 0), none = k.filter((r) => r.map == null);
         const open = none.filter((r) => tradingDayOf(Date.parse(r.rl!.t0 || r.t)) >= tdNow), why = new Map<string, number>();
-        for (const r of none) if (!open.includes(r)) { const w = String(r.exit || "no reason").replace(/ \(paper.*$/, "").replace(/ ADX.*$/, "").replace(/[0-9]{1,2}-[0-9]{2} [0-9:]{5}/, "").trim() || "no reason"; why.set(w, (why.get(w) ?? 0) + 1); }
+        for (const r of none) if (!open.includes(r)) { const w = String(r.exit || "no reason").replace(/ \((?:paper|if taken).*$/, "").replace(/ ADX.*$/, "").replace(/[0-9]{1,2}-[0-9]{2} [0-9:]{5}/, "").trim() || "no reason"; why.set(w, (why.get(w) ?? 0) + 1); }
         return { skMapN: m.length, skWonN: won.length, skWon: sum(won.map(v)), skLostN: lost.length, skLost: sum(lost.map(v)), skOpenN: open.length, skNoRes: [...why.entries()].sort((a, b) => b[1] - a[1]) };
       })(),
       rawN: raw.length, rawUsd: ONE * sum(raw.map(pl)), rawCost: ONE * (sum(raw.map(pl)) - COST * raw.length),
@@ -2713,25 +2715,25 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     "Bull→Bear Asia only", "NY first hour release", "Rebound 3-zone target", "Bounce 24-hour move",
     // 22 Dec part 1 (19-31)
     "Q1a quiet day: Reclaim Run to Strike", "Q1a at tide 4", "Q1b quiet day: Break Run to Strike", "Q1c quiet day: Reclaim M20 / M30 Run to Strike",
-    "Q1d tide 4: Reclaim Strike to Run", "Q1e weak H1 ADX, day against: Run to Strike", "Second close", "Second close, further against (paper)",
-    "Bounce target at tide 4", "Bounce $12 at all tides (paper)", "Bounce $10 at all tides (paper)", "W against the daily trend", "NA 11",
+    "Q1d tide 4: Reclaim Strike to Run", "Q1e weak H1 ADX, day against: Run to Strike", "Second close", "Second close, further against",
+    "Bounce target at tide 4", "Bounce $12 at all tides", "Bounce $10 at all tides", "W against the daily trend", "NA 11",
     // 22 Dec evening, item 1 (32-34): the second close under each scope, against no second close (paper; the chosen one = line 25)
-    "Second close · Item 1 scope (paper)", "Second close · Bounces at every tide too (paper)", "Second close · M1-M6 at tide 4, old (paper)",
+    "Second close · Item 1 scope", "Second close · Bounces at every tide too", "Second close · M1-M6 at tide 4, old",
     // 22 Dec evening, item 2 (35-37)
-    "Reclaim target at tide 4", "Reclaim $16 with $9 (paper)", "Reclaim $20 with $7 (paper)",
+    "Reclaim target at tide 4", "Reclaim $16 with $9", "Reclaim $20 with $7",
     // 22 Dec (decided) New York lock (38) and its ATR settings on paper (39-41, each from the same trades at the chosen day line)
-    "New York lock", "New York lock 1.5 ATR (paper)", "New York lock 1.25 ATR (paper)", "New York lock 1.0 ATR (paper)",
+    "New York lock", "New York lock 1.5 ATR", "New York lock 1.25 ATR", "New York lock 1.0 ATR",
     // 22 Dec note 1 (42): the Rebound two-close stop, the new exit minus the old at the lot (paper when off)
     "Rebound two-close stop",
     // 23 Dec notes 3 / 5 (43-44): the $25 / $9 exit against the one booked, at the lot (paper when off)
     "Move-day targets", "Good-morning Bounces",
     // 23 Dec paper lines (45-48): the trades each would leave out (paper; a trade under more than one is counted in each, once in 48)
-    "T2 · Reclaim against the daily trend at tide 2 (paper)", "RM · Rising market (paper)", "TG · Turn guard (paper)", "T2 + RM + TG together (paper)",
+    "T2 · Reclaim against the daily trend at tide 2", "RM · Rising market", "TG · Turn guard", "T2 + RM + TG together",
     // 24 Dec (team, Part 3, 49-50): Hour lots = the lot change x the Golden Map result (won = x1.25, lost = x0.75); Side stop = the
     // trades it skips (paper when off)
     "Hour lots", "Side stop",
     // 24 Dec (team, message 1, 51-52): Quiet Tide = the trades it skips (paper when off); Second chance = the second entries (paper)
-    "Quiet Tide", "Second chance (paper)",
+    "Quiet Tide", "Second chance",
     // 28 Dec setup (53-54): Two breakouts open / Afternoon lots = the lot change x the Golden Map result (paper when off)
     "Two breakouts open", "Afternoon lots",
     // 30 Dec (55-56): the trades they leave out

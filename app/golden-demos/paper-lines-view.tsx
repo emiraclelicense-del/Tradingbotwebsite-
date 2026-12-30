@@ -20,14 +20,14 @@ export function DayStateBar({ days, day = tradingDayOf(Date.now()), className = 
   const h4 = s.e20 == null || s.e50 == null ? "H4 not known" : `H4 EMA 20 ${s.e20.toFixed(2)} ${s.h4 && s.h4 > 0 ? "over" : s.h4 && s.h4 < 0 ? "under" : "on"} EMA 50 ${s.e50.toFixed(2)}`;
   return <p className={className} title="read once at the start of the trading day (17:00 New York); it changes no trade">
     <b>State of the day</b> · {dayName(day)}: <b>{s.state ?? "not known"}</b>{s.state ? ` (${STATE_WHAT[s.state]})` : ""} · daily label {labTxt(s.lab)} · {h4}
-    {" · "}<b className={s.tg.on ? "negative" : ""}>TG light {s.tg.on ? "ON" : "off"}</b> ({pct(s.tg.pct)} of {s.tg.n} taken trades of the last 3 trading days reached the first target){" · "}<i>paper only</i></p>;
+    {" · "}<b className={s.tg.on ? "negative" : ""}>TG light {s.tg.on ? "ON" : "off"}</b> ({pct(s.tg.pct)} of {s.tg.n} taken trades of the last 3 trading days reached the first target){" · "}<i>shown only</i></p>;
 }
 
 // one paper line: its figures for the period, by state and by day (the TG line also with the three readings of each day)
 export function PaperLineTables({ P, k, on = false }: { P: PpFigures; k: PpKey; on?: boolean }) {
   const L = P.lines[k], T = L.total, withT = P.total.usd, without = withT - T.usd;
   const stRows = [...STATES, "not known"].map((st) => ({ st, d: P.days.filter((x) => (x.state ?? "not known") === st).length, a: L.states.get(st), all: P.stateTotal.get(st) })).filter((x) => x.d || x.a);
-  return <details className="gm-nyl"><summary>{PP_NAME[k]}: every day with and without, and by state · {T.n.toLocaleString("en-US")} {T.n === 1 ? "trade" : "trades"} marked{on ? " (on: a what-if)" : " (paper)"}</summary>
+  return <details className="gm-nyl"><summary>{PP_NAME[k]}: every day with and without, and by state · {T.n.toLocaleString("en-US")} {T.n === 1 ? "trade" : "trades"} marked{on ? " (on: a what-if)" : " (off)"}</summary>
     <p className="gm-swline">{PP_WHAT[k]} · Golden Map at the lot used, after the $17 cost · marked {T.n} ({T.won} won / {T.lost} lost), their total <b className={cls(T.usd)}>{sg0(T.usd)}</b> · the period with them {usd0(withT)}, without them <b>{usd0(without)}</b> (change {sg0(-T.usd)})</p>
     <div className="table-wrap"><table className="gm-nyl-table"><thead><tr><th>State</th><th>Days</th><th>Trades marked</th><th>Won / lost</th><th>Their total</th><th>Total with</th><th>Without</th></tr></thead>
       <tbody>{stRows.map((x) => { const a = x.a ?? { n: 0, won: 0, lost: 0, usd: 0 }, w = x.all?.usd ?? 0; return <tr key={x.st}><td>{x.st}</td><td>{x.d}</td><td>{a.n}</td><td>{a.won} / {a.lost}</td><td className={cls(a.usd)}>{sg0(a.usd)}</td><td className={cls(w)}>{usd0(w)}</td><td className={cls(w - a.usd)}>{usd0(w - a.usd)}</td></tr>; })}</tbody></table></div>

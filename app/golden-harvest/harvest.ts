@@ -46,6 +46,8 @@ export const HV_SW = {
   md: true, mdP: true,
   // 30 Dec (team note): Wait for the retracement and Market turn on its Golden Grid trades
   rw: true, mt: true,
+  // the switches of the Golden Grid that are off here, each with its own place in the list "Switched off" (sc15 = the $15 line, on)
+  sc15: true, scF: false, rtc: false, gm: false,
 };
 // 22 Dec item 18: Harvest before the 22 Dec changes (items 14-16), for the with / without figures
 export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false, hl: false, bo2: false, af: false, htop: false, hcw: false, md: false };
@@ -58,11 +60,11 @@ export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["a) Dot switches", "the market condition", [["rw", "Wait for the retracement (30 Dec)"], ["mt", "Market turn (30 Dec)"], ["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],
   ["b) Event switches", "the calendar and the sessions", [["s5a", "5a · Fed day New York"], ["s5b", "5b · Day after Fed"], ["s4", "4 · No Rebound 06:00 PKT"], ["v1s", "V1 Shanghai volume"], ["n1", "Old N1 lock (10k)"], ["gbl", "Give-back lock"]]],
   ["c) Lot switches", "the Golden Grid trades' base lot 0.05", [["s2", "2 · Lot x1.3 aligned"], ["s6b", "6b · Tide 4 lot x1.13"], ["zl", "Reclaim lot by zone size"], ["b24", "Bounce with the 24-hour move"], ["hl", "Hour lots (24 Dec)"], ["bo2", "Two breakouts open (28 Dec)"], ["af", "Afternoon lots (28 Dec)"]]],
-  ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 on paper, New York lock on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"], ["nyl", "New York lock"]]],
+  ["Gate (22 Dec)", "W on (22 Dec evening), NA 11 off, New York lock on", [["wsw", "W · No Reclaim against the daily trend 05:45-06:14 PKT"], ["na11", "NA 11 · No new trade at tide 4 while the side is $11 against"], ["nyl", "New York lock"]]],
   ["Quiet-day lines", "the Golden Map label", [["qa", "Q1a · Reclaim Run to Strike"], ["qa4", "Q1a at tide 4"], ["qb", "Q1b · Break Run to Strike"], ["qc", "Q1c · Reclaim M20 / M30 Run to Strike"], ["qd", "Q1d · Reclaim Strike to Run at tide 4"], ["qe", "Q1e · Weak H1 ADX, day against"]]],
   ["Exit", "Golden Map, with its exit switch", [["a1s", "Rebound 3-zone target"], ["sc", "Second close"], ["bt", "Bounce target at tide 4"], ["btL", "Bounce target: the $7 lock"], ["rt", "Reclaim target at tide 4"], ["md", "Move-day targets (28 Dec)"]]],
-  ["Harvest lot plan (24 Dec)", "Golden Harvest's own lots", [["hp1", "1 · Top signals at 0.25"], ["hp2", "2 · Reclaim M5-M6 line at 0.3"], ["hp3", "3 · Reclaim New York: no extra lot"], ["hp4", "4 · A signal steers the lots for 120 minutes"], ["htop", "Top 0.33 from H1 ADX 20 (28 Dec)"], ["hcw", "Core 05:00-08:59 PKT, Wide outside (28 Dec)"], ["hrm45", "Reclaim M5-M6 line at 0.45 (paper)"]]],
-  ["Golden Breakout (24 Dec)", "the breakouts of the Golden Breakout product", [["hbo", "Golden Breakouts at $300 at the first stop"], ["hbo5", "Golden Breakouts at $500 (paper)"]]],
+  ["Harvest lot plan (24 Dec)", "Golden Harvest's own lots", [["hp1", "1 · Top signals at 0.25"], ["hp2", "2 · Reclaim M5-M6 line at 0.3"], ["hp3", "3 · Reclaim New York: no extra lot"], ["hp4", "4 · A signal steers the lots for 120 minutes"], ["htop", "Top 0.33 from H1 ADX 20 (28 Dec)"], ["hcw", "Core 05:00-08:59 PKT, Wide outside (28 Dec)"], ["hrm45", "Reclaim M5-M6 line at 0.45"]]],
+  ["Golden Breakout (24 Dec)", "the breakouts of the Golden Breakout product", [["hbo", "Golden Breakouts at $300 at the first stop"], ["hbo5", "Golden Breakouts at $500"]]],
 ];
 export const HV_ACCT = 50000, HV_X = 1.25, HV_FLOOR = 45000, HV_FROM = "2026-10-26";   // 17 Dec part 2
 export const HV_PART = ["Golden Grid", "Top signal", "Core signal", "Wide signal", "Test", "Golden Breakout"] as const;
@@ -205,10 +207,10 @@ export const HV_CHANGES: { k: string; label: string; sw?: Partial<HvSw>; old?: {
   { k: "hcw", label: "Core 05:00-08:59 PKT, Wide outside it (28 Dec; without = both at every hour)", sw: { hcw: false } },
   { k: "bo2", label: "Two breakouts open (28 Dec; without = no factor)", sw: { bo2: false } },
   { k: "af", label: "Afternoon lots (28 Dec; without = the account without the Afternoon lots)", sw: { af: false } },
-  { k: "hrm45", label: "Reclaim M5-M6 line at 0.45 (paper; the board has 0.3)", sw: { hrm45: true } },
-  { k: "hbo5", label: "Golden Breakouts at $500 (paper; the board has $300)", sw: { hbo5: true } },
-  { k: "zl", label: "Reclaim lot by zone size (paper; off on the board from 28 Dec)", sw: { zl: true } },
-  { k: "btL", label: "Bounce target with the $7 lock (paper; off on the board from 28 Dec)", sw: { btL: true } },
+  { k: "hrm45", label: "Reclaim M5-M6 line at 0.45 (the board has 0.3)", sw: { hrm45: true } },
+  { k: "hbo5", label: "Golden Breakouts at $500 (the board has $300)", sw: { hbo5: true } },
+  { k: "zl", label: "Reclaim lot by zone size (off on the board from 28 Dec)", sw: { zl: true } },
+  { k: "btL", label: "Bounce target with the $7 lock (off on the board from 28 Dec)", sw: { btL: true } },
   { k: "md", label: "Move-day targets (28 Dec; without = the booked exit)", sw: { md: false } },
 ];
 // 28 Dec (team notes): Harvest's paper forms of the Move-day targets beside the board, by trading day - "p1" = 25 and 9 (Harvest

@@ -4,7 +4,9 @@
 // (switch-store.ts) and added to it. An engine run gets the history of its switches as "tl" (bookedTl); without it the switches count as
 // they are for every trade (the figures "if on" / "if off").
 export type SwProduct = "grid" | "harvest" | "signals";
-export type SwChange = { at: string; p: SwProduct; k: string; on: boolean; note?: string };
+// k = "quarter" stands here for the log only: Hold a quarter has its own store (quarter-switch.ts) and counts from the next trading day.
+// c = the card of the short board whose button made the change (none = the part's own button); note = what the log says about it
+export type SwChange = { at: string; p: SwProduct; k: string; on: boolean; c?: string; note?: string };
 // key -> [from (unix ms), on or off], the oldest first; the first entry (0) = how it was before the first change
 export type SwTl = Record<string, [number, boolean][]>;
 
@@ -30,7 +32,7 @@ export function nowSw<T extends object>(p: SwProduct, own: SwChange[] | undefine
  *  for a what-if counts for every trade) */
 export function bookedTl(p: SwProduct, own: SwChange[] | undefined, f: object, board: object): SwTl | null {
   const out: SwTl = {}, now = nowSw(p, own, board) as Record<string, unknown>;
-  for (const c of allChanges(own)) { if (c.p !== p) continue; const l = (out[c.k] ??= [[0, !c.on]]), t = Date.parse(c.at); if (l[l.length - 1][1] !== c.on) l.push([t, c.on]); }
+  for (const c of allChanges(own)) { if (c.p !== p || c.k === "quarter") continue; const l = (out[c.k] ??= [[0, !c.on]]), t = Date.parse(c.at); if (l[l.length - 1][1] !== c.on) l.push([t, c.on]); }
   for (const k of Object.keys(out)) if ((f as Record<string, unknown>)[k] !== now[k] || out[k].length < 2) delete out[k];
   return Object.keys(out).length ? out : null;
 }

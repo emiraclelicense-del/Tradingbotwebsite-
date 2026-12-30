@@ -22,7 +22,9 @@ export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], s
   // 22 Dec evening, item 4: a trade W skips is not taken anywhere (Golden Grid, Golden Harvest and the signals)
   wsw: true,
   // 30 Dec (team note): the quiet-day lines Q1c, Q1d and Q1e off (new signals from SW30_LIVE, switch-log.ts)
-  qc: false, qd: false, qe: false };
+  qc: false, qd: false, qe: false,
+  // the rest as the engine reads them when they are not named (written out: the switch cards need every position)
+  v1: true, sw: true, c1: false, s6c: true, qa: true, qa4: true, qb: true, sc: true, sc15: true, scF: false, bt: true, btL: true, rtc: false, na11: false, nyl: false, md: false, gm: false };
 // 30 Dec: the same as the signals are booked (each change of a switch from its minute on)
 const sigSw = (d: GoldenData, ov: object = {}) => booked("signals", d.swl, ALL_FILTERS, ov) as unknown as GoldenFilters;
 // 31 Dec: what does not act here (NOT_ON_SIGNALS) counts for every trade, also when Golden Grid's own switch is turned to the same position
@@ -60,14 +62,16 @@ type ListPart = { signals: Signal[]; fig: ReturnType<typeof figures>; mapFig: Re
 // plan (24 Dec, compounding option): an account line's lots (Fixed / Ladder / Weekly of the Golden Signals account card) - every
 // signal and test at its lot on that line in place of its tier / test lot; the ones the line does not place are left out (the
 // one-lot figures stay one lot)
-export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT, m15: M15Set = M15_DEFAULT, plan: { lot: Map<string, number> } | null = null) {
+export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lots = TIER_LOTS_DEFAULT, m15In: M15Set | null = null, plan: { lot: Map<string, number> } | null = null) {
+  // null = the filter as it stood at each signal's minute (its switch on the board); given = that setting for every signal
+  const m15: M15Set = m15In ?? { ...M15_DEFAULT, wide: m15On(data, Infinity) };
   const rows = goldenRows(data);
   const br = rows.filter((r) => r.play === 0 || r.play === 2);
   const onPlan = <T extends { key: string; net: number | null; mapNet: number | null }>(xs: T[], set: (x: T, L: number) => T) => (plan ? xs.flatMap((x) => { const L = plan.lot.get(x.key); return L == null ? [] : [set(x, L)]; }) : xs);
   const sigL = (x: Signal, L: number): Signal => ({ ...x, tierLot: L, tierNet: x.net == null ? null : x.net * L, mapTierNet: x.mapNet == null ? null : x.mapNet * L });
   const signals = onPlan(buildSignals(br, lots).signals, sigL);
   const inP = (s: { min: number }) => s.min * 60000 >= fromMs && s.min * 60000 < toMs;
-  const keepW = (s: Signal) => !(m15.wide && m15Held(s));
+  const keepW = (s: Signal) => !((m15In ? m15.wide : m15On(data, s.min)) && m15Held(s));
   const shownAll = signals.filter(inP), shown = shownAll.filter(keepW);
   // the trading days counted from the first row (an "all time" period starts at 0: counting from 1970 took about 20 s and gave
   // thousands of empty weekdays)
@@ -203,8 +207,12 @@ export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
   let s = SRC_CACHE.get(data); if (!s) { s = planSourcesOf(data, lots); SRC_CACHE.set(data, s); }
   return s;
 }
-function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
-  const rows = goldenRows(data), rowsNew = goldenRows(data, sigSw(data, NEW_SW));
+/** the sources with a switch of the signals another way for every trade (the switch cards' figures; m15 = the Signals M15 filter) */
+export const planSourcesWith = (data: GoldenData, ov: Record<string, boolean>) => { const { m15, ...sw } = ov; return planSourcesOf(data, TIER_LOTS_DEFAULT, sw, m15); };
+/** the Signals M15 filter at the minute of a signal: its position, with the changes made on the page */
+export const m15On = (data: Pick<GoldenData, "swl">, min: number) => { const L = (data.swl ?? []).filter((c) => c.p === "signals" && c.k === "m15" && Date.parse(c.at) <= min * 60000); return L.length ? L[L.length - 1].on : M15_DEFAULT.wide; };
+function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Record<string, boolean> = {}, m15?: boolean) {
+  const rows = goldenRows(data, sigSw(data, ov)), rowsNew = goldenRows(data, sigSw(data, { ...NEW_SW, ...ov }));
   const at = new Map<string, Row>();
   for (const r of rows) if (r.rl) { const k = `${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`; if (!at.has(k) || r.rl.inR) at.set(k, r); }
   const rowOf = (s: { key: string; min: number }) => at.get(`${s.key}|${s.min}`) ?? null;
@@ -213,7 +221,7 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT) {
   // 23 Dec: the Golden Signals lists (planner, dashboard) leave out what the M15 filter holds back (on by default for the
   // Wide-tier signals); Golden Harvest (wide below) keeps every signal, unchanged
   const pick = (xs: Signal[], name: "Top" | "Core" | "Wide") => listOf(xs, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
-  const sigF = signals.filter((s) => !(M15_DEFAULT.wide && m15Held(s)));
+  const sigF = signals.filter((s) => !((m15 ?? m15On(data, s.min)) && m15Held(s)));
   const list = (name: "Top" | "Core" | "Wide") => pick(sigF, name);
   // test = the test's name (Golden Dashboard section I: each test's own stat block)
   const tests = TESTS.filter((T) => !T.paper).flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);

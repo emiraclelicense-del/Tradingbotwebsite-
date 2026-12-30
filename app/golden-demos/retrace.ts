@@ -74,3 +74,9 @@ export function retraceAt(r: RetraceData | null | undefined, ms: number, dir: nu
   const i = Math.floor(ms / 60000) - r.base, n = r.s.length, c = r.s[i >= n && i < n + 5 ? n - 1 : i];
   return c === "e" ? "old" : c === (dir < 0 ? "s" : "b");
 }
+/** while the last EURUSD candle is more than an hour older than the last gold candle the switch leaves nothing out: the text for its card, else null */
+export function eurOldOf(data: { four?: unknown }): string | null {
+  const r = (data.four as { rw?: RetraceData } | null | undefined)?.rw; if (!r?.s?.length || !r.eurT) return null;
+  const last = (r.base + r.s.length - 1) * 60; if (last - r.eurT <= RW.eurOld * 60) return null;
+  return `the last EURUSD candle is from ${new Date(r.eurT * 1000 + 5 * 3600000).toISOString().slice(11, 16)} PKT, more than an hour old. No trade is left out until EURUSD candles come again.`;
+}

@@ -2,7 +2,8 @@
 // account read the same position). Four positions (off, 6 hours, day's end, running day) and two small switches: g = only while the
 // day is in plus, h = Day guard. A change counts from the next trading day, never in the middle of one: each entry says from which
 // trading day on it counts, the last one at or before a day is that day's position.
-//  - the page: the position of the trading day now, on the whole record since 26 October (as every other switch of the page);
+//  - the page: each trading day at its own position (30 Dec note: what was booked stays booked); the days from 26 October to the first
+//    entry as that first entry (28 Dec note: the whole record);
 //  - the demo account, and the Side stop of a day: the position that was ON that day (nothing before the first day it was on).
 // Golden Harvest: on paper only for now (team, 28 Dec), so it has no entry.
 import { addDay, tradingDayOf } from "../trading-day";
@@ -44,11 +45,15 @@ export function changed(l: QSet[], n: Omit<QSet, "from" | "at">, now = Date.now(
 // what an engine run needs (computeGolden's filter "qz"): id = part of the key its rows are kept under
 export type QZ = { id: string; form: (day: string) => QForm | null; live: (day: string) => boolean; tops?: Record<string, number> };
 const REC = "2026-10-26";
-// how = "page": the position of the trading day now on the whole record; "demo": each day's own position; "ahead": as "page", or while
-// the switch is off the position it changes to (the server works out the day tops with it, so they are there when it starts)
-export function qzOf(d: { qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean }, how: "page" | "demo" | "ahead" = "page", now = Date.now()): QZ | null {
-  const l = d.qsw?.grid; if (!l?.length) return null;
-  const today = tradingDayOf(now), cur = formOf(setOf(l, today)) ?? (how === "ahead" ? formOf(nextSet(l, today)) : null), live = (day: string) => !!formOf(setOf(l, day));
-  if (how === "demo" ? !l.some((s) => s.from <= today && s.pos !== "off") : !cur) return null;
-  return { id: `q${how[0]}${today}${l.map((s) => `${s.from}${s.pos}${+s.g}${+s.h}`).join("")}`, form: how === "demo" ? (day) => formOf(setOf(l, day)) : (day) => (day >= REC ? cur : null), live, ...(d.qtOn && d.qt ? { tops: d.qt } : {}) };
+// how = "page": each day's own position (30 Dec: what was booked stays booked), the days before the first entry as the first one (the
+// whole record since 26 October, as asked on 28 Dec); "demo": each day's own position, nothing before the first day it was on; "ahead":
+// as "page", a day that is off as the position still to come (the server works out the day tops with it, so they are there when it
+// starts); "const": the position of the trading day now, or the last one that was on, for every day (the figures if on)
+export function qzOf(d: { qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean }, how: "page" | "demo" | "ahead" | "const" = "page", now = Date.now()): QZ | null {
+  const l = d.qsw?.grid; if (!l?.length || !l.some((s) => s.pos !== "off" && (how !== "demo" || s.from <= tradingDayOf(now)))) return null;
+  const today = tradingDayOf(now), next = how === "ahead" ? formOf(nextSet(l, today)) : null, one = how === "const" ? formOf(setOf(l, today)) ?? formOf([...l].reverse().find((s) => s.pos !== "off")!) : null, live = (day: string) => !!formOf(setOf(l, day));
+  const form = how === "demo" ? (day: string) => formOf(setOf(l, day)) : (day: string) => (day < REC ? null : one ?? formOf(setOf(l, day) ?? l[0]) ?? next);
+  return { id: `q${how[0]}${today}${l.map((s) => `${s.from}${s.pos}${+s.g}${+s.h}`).join("")}`, form, live, ...(d.qtOn && d.qt ? { tops: d.qt } : {}) };
 }
+/** is Hold a quarter on for the trading day now */
+export const qOnNow = (d: { qsw?: QSw }, now = Date.now()) => !!formOf(setOf(d.qsw?.grid ?? [], tradingDayOf(now)));

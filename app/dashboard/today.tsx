@@ -129,7 +129,7 @@ function TodayCard({ R, f, hm }: { R: TodayResults; f: Filters; hm: (t: number) 
     <div className="gd-play4">{R.plays.map((x) => <div key={x.k} className={x.n ? "" : "gd-mute"}><span>{SHORT[x.k]}</span><b className={x.closed ? tone(Math.round(x.usd)) : ""}>{x.n} · {x.closed ? money(x.usd) : "—"}</b></div>)}</div>
     <div className="gd-sec-t">Skipped today <small className="gd-sub">at {oneName(f.product)}, {f.cost ? "after cost" : "before cost"}</small></div>
     <div className="gd-fig9 gd-fig3">
-      <F l="Skipped" v={S.n} n={`${S.running} still running on paper`} />
+      <F l="Skipped" v={S.n} n={`${S.running} still running`} />
       <F l="Would have won" v={money(S.wonUsd)} cls={S.wonUsd ? "gd-pos" : ""} n={`${S.wonN} trades`} />
       <F l="Would have lost" v={money(S.lostUsd)} cls={S.lostUsd ? "gd-neg" : ""} n={`${S.lostN} trades`} />
     </div>

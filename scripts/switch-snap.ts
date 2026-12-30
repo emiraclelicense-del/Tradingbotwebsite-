@@ -1,31 +1,66 @@
-// 24 Dec (open list A1): the switch cards of one product worked out on the server, outside the website's own process (the VPS
-// task GoldenSwitchSnap bundles this file from the running site's folder and runs the three products side by side every few
-// minutes). Reads the Golden data from the site (/api/golden-data), works out the board as it is and each switch the other way,
-// and writes <out>/<product>.json.gz; /api/switch-snap serves it and the page's worker shows the cards at once.
+// 30 Dec (team note, point 3): the figures of every card, part and switched-off switch of one product, worked out on the server outside the
+// website's own process (the VPS task GoldenSwitchSnap bundles this file from the running site's folder and runs the three products one after
+// the other every few minutes). Reads the Golden data from the site and works out the product as it is and with each switch the other way;
+// writes <out>/stat_<product>.json.gz (the rows) and <out>/stat_<product>/<card or part>.json.gz (its days and trades), which
+// /api/switch-stats serves.
+// The past days of a run are kept (<out>/runs_<product>/) and only the last days are worked out again; a kept run counts only while the
+// product as it is still has the same trades up to that day, and it is worked out whole again once a day, the oldest first.
 // usage: node switch-snap.mjs <grid|harvest|signals> <out dir> [data url]
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { addKm, dropRowCache, type GoldenData } from "../app/golden-demos/engine";
-import { runOf, type Run } from "../app/switch-cards/compute";
-import { cardKeys, flipOf, swOf, type CardProduct } from "../app/switch-cards/list";
-import { encodeSnap } from "../app/switch-cards/snap-format";
+import type { PTrade } from "../app/golden-demos/planner";
+import { boardOf, compare, itemsOf, lineOf, planTrades, recentTrades, STAT_FROM, todayOf, type Line } from "../app/switch-cards/stats";
+import { PRODUCTS3 } from "../app/switch-cards/short";
+import { detailName, type StatDetail, type StatFile } from "../app/switch-cards/stat-file";
+import type { SwProduct } from "../app/golden-demos/switch-log";
+import { tradingDayStart } from "../app/trading-day";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
-const [p, out, url = "http://127.0.0.1:3000/api/golden-data"] = process.argv.slice(2) as [CardProduct, string, string?];
-if (!["grid", "harvest", "signals"].includes(p) || !out) { console.error("usage: switch-snap <grid|harvest|signals> <out dir> [data url]"); process.exit(2); }
+const [p, out, url = "http://127.0.0.1:3000/api/golden-data"] = process.argv.slice(2) as [SwProduct, string, string?];
+if (!PRODUCTS3.includes(p) || !out) { console.error("usage: switch-snap <grid|harvest|signals> <out dir> [data url]"); process.exit(2); }
+// seconds from the start in which another whole run may still begin (the task stops a product after 400 s)
+const WHOLE_UNTIL = Number(process.env.WHOLE_UNTIL || 200);
 
-const t0 = Date.now();
+const t0 = Date.now(), secs = () => (Date.now() - t0) / 1000;
 const res = await fetch(url, { headers: { "accept-encoding": "gzip" } });
 if (!res.ok) { console.error(`golden-data ${res.status}`); process.exit(1); }
-const readAt = res.headers.get("x-read-at") ?? "";
-const data = (await res.json()) as GoldenData;
+const at = res.headers.get("x-read-at") || new Date().toISOString(), data = (await res.json()) as GoldenData;
 if (!Array.isArray(data.script) || !data.script.length) { console.error("golden-data: no rows"); process.exit(1); }
 addKm(data.km, data.seen); data.live = [];
-const f = swOf(p, {}, data.swl), keys = cardKeys(p, f), base = runOf(p, data, f), flips = new Map<string, Run>();
-for (const k of keys) { flips.set(k, runOf(p, data, flipOf(f, k))); dropRowCache(data); }
-const snap = encodeSnap(base.p, JSON.stringify(f), keys, base, flips, readAt);
-mkdirSync(out, { recursive: true });
-const file = `${out}/${p}.json.gz`, tmp = `${file}.tmp`;
-writeFileSync(tmp, gzipSync(Buffer.from(JSON.stringify(snap))));
-renameSync(tmp, file);
-console.log(`${new Date().toISOString()} ${p}: ${keys.length} switches, ${snap.items.length} items, data ${readAt}, ${Math.round((Date.now() - t0) / 1000)} s`);
+
+const RUNS = `${out}/runs_${p}`, DET = `${out}/stat_${p}`; for (const d of [RUNS, DET]) mkdirSync(d, { recursive: true });
+const put = (f: string, x: unknown) => { writeFileSync(`${f}.tmp`, gzipSync(Buffer.from(JSON.stringify(x)), { level: 4 })); renameSync(`${f}.tmp`, f); };
+const get = <T,>(f: string): T | null => { try { return existsSync(f) ? (JSON.parse(gunzipSync(readFileSync(f)).toString()) as T) : null; } catch { return null; } };
+const day = todayOf(), dayMs = tradingDayStart(day), FROM = tradingDayStart(STAT_FROM);
+type Kept = { id: string; day: string; base: string; P: PTrade[] };
+
+const base = planTrades(p, data, {}); dropRowCache(data);
+const before = (P: PTrade[], d: string) => { const m = tradingDayStart(d); return P.filter((t) => t.s0 * 60000 < m); };
+const hashes = new Map<string, string>(), baseHash = (d: string) => { let h = hashes.get(d); if (!h) hashes.set(d, (h = createHash("sha1").update(JSON.stringify(before(base, d))).digest("hex"))); return h; };
+const items = itemsOf(boardOf(p, data)), kept = new Map<string, Kept>(), whole = new Set<string>();
+const name = (id: string) => createHash("sha1").update(id).digest("hex").slice(0, 16);
+// one run for every different set (a card of one part and the part are the same set)
+const sets = new Map(items.map((x) => [x.id, x.set]));
+for (const id of sets.keys()) { const k = get<Kept>(`${RUNS}/${name(id)}.json.gz`); if (k && k.id === id && k.day <= day && dayMs - tradingDayStart(k.day) <= 4 * 86400000 && k.base === baseHash(k.day)) kept.set(id, k); }
+const now = new Map<string, PTrade[]>();
+for (const id of [...sets.keys()].filter((x) => kept.get(x)?.day !== day).sort((a, b) => (kept.get(a)?.day ?? "").localeCompare(kept.get(b)?.day ?? ""))) {
+  if (secs() > WHOLE_UNTIL) break;
+  const P = planTrades(p, data, sets.get(id)!); dropRowCache(data); now.set(id, P); whole.add(id);
+  const k: Kept = { id, day, base: baseHash(day), P: before(P, day) }; put(`${RUNS}/${name(id)}.json.gz`, k);
+}
+for (const [id, k] of kept) if (!now.has(id)) { now.set(id, [...k.P, ...recentTrades(p, data, sets.get(id)!, k.day)]); dropRowCache(data); k.P = []; }
+
+const LB = lineOf(p, base, data, FROM, Infinity), TB = lineOf(p, base, data, dayMs, Infinity), lines = new Map<string, [Line, Line]>();
+const old = get<StatFile>(`${out}/stat_${p}.json.gz`), file: StatFile = { p, at, day, from: STAT_FROM, items: {} };
+for (const x of items) {
+  const P = now.get(x.id); if (!P) { const o = old?.items[x.k]; if (o) file.items[x.k] = o; continue; }
+  let L = lines.get(x.id); if (!L) lines.set(x.id, (L = [lineOf(p, P, data, FROM, Infinity), lineOf(p, P, data, dayMs, Infinity)]));
+  const since = x.now ? compare(LB, L[0]) : compare(L[0], LB), today = x.now ? compare(TB, L[1]) : compare(L[1], TB);
+  file.items[x.k] = { today: today.row, since: since.row, at }; put(`${DET}/${detailName(x.k)}.json.gz`, { k: x.k, at, today: today.days, since: since.days } satisfies StatDetail);
+}
+put(`${out}/stat_${p}.json.gz`, file);
+// runs of sets that are on no card any more
+const names = new Set([...sets.keys()].map((id) => `${name(id)}.json.gz`)); for (const f of readdirSync(RUNS)) if (!names.has(f)) unlinkSync(`${RUNS}/${f}`);
+console.log(`${new Date().toISOString()} ${p}: ${items.length} cards and switches, ${Object.keys(file.items).length} with figures, ${whole.size} whole runs, ${now.size - whole.size} from kept days, data ${at}, ${Math.round(secs())} s, ${Math.round(process.memoryUsage().rss / 1e6)} MB`);

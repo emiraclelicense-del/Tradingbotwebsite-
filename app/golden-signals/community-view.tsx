@@ -68,14 +68,14 @@ export default function CommunityView({ rep }: { rep: Rep }) {
       </details>
     </section>
 
-    <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW · ON PAPER</p><h2>On paper beside it (worked out, not applied)</h2>
+    <section className="table-card"><div className="table-title"><div><p className="eyebrow">COMMUNITY VIEW · BESIDE IT</p><h2>Beside it (worked out, not applied)</h2>
       <p className="entry-sub">Each line = the view with that one change · Golden Map, after $17 a lot · &quot;Against the daily label&quot; = the daily-trend part of the tide not on the trade&apos;s side · the change is against the view</p></div></div>
-      <div className="table-wrap"><table className="gs-table"><thead><tr><th>On paper</th><th>Signals</th><th>Wins</th><th>One lot</th><th>Change</th><th>Tier lots</th><th>Change</th><th>Losing days</th><th>Losing weeks</th><th>Worst day</th></tr></thead>
+      <div className="table-wrap"><table className="gs-table"><thead><tr><th>Beside it</th><th>Signals</th><th>Wins</th><th>One lot</th><th>Change</th><th>Tier lots</th><th>Change</th><th>Losing days</th><th>Losing weeks</th><th>Worst day</th></tr></thead>
         <tbody>{[{ key: "view", label: "The view (as it is)", one: V.both.one, tier: V.both.tier }, ...V.paper].map((p) => { const c1 = p.one.total - V.both.one.total, c2 = p.tier.total - V.both.tier.total, isV = p.key === "view";
           return <tr key={p.key}><td><b>{p.label}</b></td><td>{p.one.n}</td><td className="positive">{p.one.wins}</td><td className={cls(p.one.total)}><b>{usd(p.one.total)}</b></td><td className={isV ? "muted" : cls(c1)}>{isV ? "—" : usd(c1)}</td>
             <td className={cls(p.tier.total)}>{usd(p.tier.total)}</td><td className={isV ? "muted" : cls(c2)}>{isV ? "—" : usd(c2)}</td><td>{p.one.days.losing} of {p.one.days.withSignal}<span className="entry-sub">tier lots {p.tier.days.losing}</span></td>
             <td>{p.one.weeks.losing} of {p.one.weeks.n}</td><td className={cls(p.one.days.worst?.[1])}>{p.one.days.worst ? <>{usd(p.one.days.worst[1])}<span className="entry-sub">{shortDay(p.one.days.worst[0])}</span></> : "—"}</td></tr>; })}</tbody></table></div>
-      <details><summary><b>Each day</b> · the view and each paper line at one lot · click to open</summary>
+      <details><summary><b>Each day</b> · the view and each line beside it at one lot · click to open</summary>
         <div className="table-wrap"><table className="gs-table"><thead><tr><th>Day</th><th>The view</th>{V.paper.map((p) => <th key={p.key}>{p.label}</th>)}</tr></thead>
           <tbody>{pAll.map((d) => <tr key={d}><td><b>{shortDay(d)}</b></td>{cell(bothD.get(d))}{pDays.map((m, i) => <Fragment key={i}>{cell(m.get(d))}</Fragment>)}</tr>)}</tbody></table></div>
       </details>

@@ -3,6 +3,7 @@
 import "../data-series/data-series.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STORED_TFS, tfMinutes, tfOfGap, TFS, viewCandles, type Tf, type ViewCandle } from "./candles";
+import RebuiltRows from "./rebuilt-rows";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 
@@ -520,5 +521,7 @@ export default function M1DataPage() {
       </div>
       {delMsg && <p className="ds-info">{delMsg}</p>}
     </section>
+
+    <RebuiltRows />
   </main>;
 }

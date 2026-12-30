@@ -9,7 +9,7 @@ import { qzOf } from "../golden-demos/quarter-switch";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
 import { HV_ACCT, HV_BO_RISK, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
-import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
+import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
 export type Product = "grid" | "signals" | "harvest" | "breakout";
@@ -46,6 +46,12 @@ export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, bo
 export const BO_SPEC: AcctSpec = { name: "Golden Breakout", acct: 50000, x: 1, floor: 45000, stopPct: 0.1, cap3: false };
 export const BO_RISK = 500, BO_HV_RISK = 300;
 const ACC_SPEC = { grid: GRID_SPEC, signals: SG_SPEC, harvest: HV_SPEC, breakout: BO_SPEC };
+// 30 Dec (user): a one-day view (Today, Yesterday, the day chart) from 28 December on starts the Ladder line with the balance the product's demo
+// account line had at the start of that day (data.starts), so the page takes the trades the demo account takes; longer periods start at the account
+export function startOf(data: Pick<GoldenData, "starts">, product: Product, from: number, to: number) {
+  const day = from > 0 ? tradingDayOf(from + 3600000) : "", one = !!day && from === tradingDayStart(day) && (to === Infinity ? day === tradingDayOf(Date.now()) : to <= tradingDayEnd(day));
+  return one ? data.starts?.[product]?.[day] : undefined;
+}
 let planN = 0;
 function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
   // Golden Signals / Golden Harvest: the product is its list of trades - the line's placed trades, each with the card's Golden Map
@@ -59,13 +65,13 @@ function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
 }
 export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean, qHow: "page" | "demo" = "page"): Partial<Record<Product, Prod>> {
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
-  const out: Partial<Record<Product, Prod>> = {};
-  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc).filter(inP), ACC_SPEC.grid, mode, data.four, id());
+  const out: Partial<Record<Product, Prod>> = {}, sp = (k: Product) => ({ ...ACC_SPEC[k], start: startOf(data, k, from, to) });
+  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc).filter(inP), sp("grid"), mode, data.four, id());
     out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp, qHow), loading), plan: lp }; }
   // 24 Dec (demo accounts): the open trades too (acctOpen, at their plan lot, open to the minute now), as Golden Grid's
-  if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), ACC_SPEC.signals, mode, data.four, id()));
-  if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan([...P.harvest.acct, ...(P.harvest.acctOpen ?? [])].filter(inP), ACC_SPEC.harvest, mode, data.four, id()));
-  if (P.breakout?.acct) out.breakout = withPlan(P.breakout, lotPlan(P.breakout.acct.filter(inP), ACC_SPEC.breakout, mode, data.four, id()));
+  if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), sp("signals"), mode, data.four, id()));
+  if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan([...P.harvest.acct, ...(P.harvest.acctOpen ?? [])].filter(inP), sp("harvest"), mode, data.four, id()));
+  if (P.breakout?.acct) out.breakout = withPlan(P.breakout, lotPlan(P.breakout.acct.filter(inP), sp("breakout"), mode, data.four, id()));
   return out;
 }
 // one product at an account line's lots for ONE trading day (28 Dec, the day chart): the line of its account card with the trades
@@ -73,7 +79,7 @@ export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, m
 // its lot, so the line only sets the lots and leaves out the trades it does not place (the same figures as planProds)
 export function planDay(product: Product, p: Prod, data: GoldenData, mode: AcctMode, from: number, to: number): Prod {
   const P = product === "grid" ? gridPlanTrades(p.g.shown, p.g.lotOf, p.g.lotLc) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
-  return withPlan(p, lotPlan(P.filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), ACC_SPEC[product], mode, data.four, `${mode}|${from}|${to}|${++planN}`));
+  return withPlan(p, lotPlan(P.filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), { ...ACC_SPEC[product], start: startOf(data, product, from, to) }, mode, data.four, `${mode}|${from}|${to}|${++planN}`));
 }
 export type G = ReturnType<typeof gridOf>;
 

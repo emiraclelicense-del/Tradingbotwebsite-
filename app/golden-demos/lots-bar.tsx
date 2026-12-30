@@ -14,10 +14,10 @@ export const LotsCtx = createContext<{ lots: LotsMode; acct: number }>({ lots: "
 // a dollar figure and its part of the account (with an account line)
 export const pctOf = (v: number, acct: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / acct) * 100).toFixed(2)}%`;
 
-export default function LotsBar({ value, onChange, acct, name, skipped, className = "", dash = false }: { value: LotsMode; onChange: (v: LotsMode) => void; acct: number; name: string; skipped?: number; className?: string; dash?: boolean }) {
+export default function LotsBar({ value, onChange, acct, name, skipped, start, className = "", dash = false }: { start?: number; value: LotsMode; onChange: (v: LotsMode) => void; acct: number; name: string; skipped?: number; className?: string; dash?: boolean }) {
   const what = value === "page"
     ? <>Page = the lots as this page shows them. Fixed, Ladder and Weekly = every figure at that line of the {name} account card (${acct.toLocaleString("en-US")} account).</>
-    : <>Every figure at the <b>{LOTS_MODES.find(([m]) => m === value)![1]}</b> line of the {name} ${acct.toLocaleString("en-US")} account (from the start of the period), in dollars and in % of the account{skipped ? <> · {skipped} trade{skipped === 1 ? "" : "s"} not placed (7% side limit / account stop), shown as skipped</> : null}.</>;
+    : <>Every figure at the <b>{LOTS_MODES.find(([m]) => m === value)![1]}</b> line of the {name} ${acct.toLocaleString("en-US")} account ({start != null ? <>the balance of its demo account line at the start of the day, ${Math.round(start).toLocaleString("en-US")}</> : "from the start of the period"}), in dollars and in % of the account{skipped ? <> · {skipped} trade{skipped === 1 ? "" : "s"} not placed (7% side limit / account stop), shown as skipped</> : null}.</>;
   // the Golden Dashboard: in its own button style, under the product choice
   if (dash) return <div className={`gd-lots ${className}`} role="group" aria-label="Lots"><span className="gd-lots-l">Lots</span>
     <div className="gd-products gd-lots-b">{LOTS_MODES.map(([m, l]) => <button key={m} type="button" className={value === m ? "on" : ""} aria-pressed={value === m} onClick={() => onChange(m)}>{l}</button>)}</div>

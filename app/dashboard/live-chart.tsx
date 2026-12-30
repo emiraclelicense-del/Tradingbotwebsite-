@@ -514,6 +514,10 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   // ---- the panel ----
   // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
   const live = tick && offset ? tick : null, pxNow = live?.px ?? bk.px, dPx = live && bk.px != null ? live.px - bk.px : 0;
+  // 30 Dec: the demo account's results without the price of every second (the server just started, a pause of the feed): at the last 1-minute close,
+  // moved to the broker's price by the last distance and spread known, in place of no figure
+  const broker = useRef({ d: 0, s: 0.12 }); if (tick && offset) broker.current = { d: offset.d, s: Math.max(0, tick.ask - tick.bid) };
+  const px1 = pxNow ?? candles[candles.length - 1]?.c ?? null, tickD = tick ?? (px1 != null ? { bid: px1 - broker.current.d - broker.current.s / 2, ask: px1 - broker.current.d + broker.current.s / 2 } : null);
   const plNow = (r: LiveRow) => (r.pl == null ? null : r.pl + dPx * r.dir * r.openLot * 100);
   // 29 Dec (user): the page closes a trade in the second its target or its stop on touch is reached, as the account in MT5 does, and not when the
   // minute is over: from that second it (or the part that leaves at the first target) is in Closed today at that price and no longer open. The
@@ -552,19 +556,19 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     // the quarter is a position of its own in MT5; until the page shows it in its own row it belongs to this one, as in the page's lot
     const own = q || rows.some((y) => y.key === `${r.key}|q`), parts = q ? (x.q ? [x.q] : []) : x.q && !own ? [...x.o, x.q] : x.o, lot = parts.reduce((a, p) => a + p[0], 0);
     if (!parts.length) return <span className="gd-dim" title={`the demo account has closed this trade${x.x ? ` at ${hmP(x.x)} PKT` : ""}; the page still holds it`}>closed {q ? "" : cents(x.v)}</span>;
-    const v = tick ? partsNow(parts, x.d, tick.bid, tick.ask) : null;
+    const v = tickD ? partsNow(parts, x.d, tickD.bid, tickD.ask) : null;
     return <><b className={v == null ? "" : tone(Math.round(v * 100))}>{v == null ? "—" : cents(v)}</b><small className="gd-sub"> · {lots(lot)} at {(parts.reduce((a, p) => a + p[0] * p[1], 0) / lot).toFixed(2)}{!q && x.v ? ` (${cents(x.v)} banked)` : ""}</small></>;
   };
   // 30 Dec (user): a trade open in the demo account and not on the page: a row of its own with what MT5 has, and the reason. An order that waited
   // at the level is filled in that second, while the page takes the trade when the minute of its entry is over
   const only = (() => { if (!demo) return []; const on = new Set(rows.map((r) => r.key.replace(/\|q$/, "").replace(/\|/g, " "))), now = sec || Date.now();
     return Object.entries(demo.t).filter(([k, x]) => !on.has(k) && notOn?.get(k) !== "hidden" && (x.o.length || x.q)).map(([k, x]) => { const w = k.split(" "), P = x.q ? [...x.o, x.q] : x.o, lot = P.reduce((a, p) => a + p[0], 0), no = notOn?.get(k), t0 = x.i ?? 0;
-      return { k, x, play: ({ BGXI: 0, GBRK: 1, GRB: 2, GRC: 3, GBO: 4 } as Record<string, number>)[w[0]] ?? 0, tf: w[0] === "GBO" ? "" : w[2] ?? "", t0, lot, e: P.reduce((a, p) => a + p[0] * p[1], 0) / lot, v: tick ? partsNow(P, x.d, tick.bid, tick.ask) : null,
+      return { k, x, play: ({ BGXI: 0, GBRK: 1, GRB: 2, GRC: 3, GBO: 4 } as Record<string, number>)[w[0]] ?? 0, tf: w[0] === "GBO" ? "" : w[2] ?? "", t0, lot, e: P.reduce((a, p) => a + p[0] * p[1], 0) / lot, v: tickD ? partsNow(P, x.d, tickD.bid, tickD.ask) : null,
         why: no === "closed" ? ["closed on the page", "the page has closed this trade; the demo account closes it within seconds"] : no ? [`page: ${no}`, "the page does not take this trade today for this reason; the demo account had taken it"]
           : now - t0 < 180000 ? ["just filled", "the demo account's order was filled at the level; the page takes the trade when the minute of its entry is over"] : ["only in MT5", "this trade is in the demo account and not on the page"] }; }).sort((a, b) => b.t0 - a.t0); })();
   const demoSum = (() => { if (!demo) return null; let n = 0, lot = 0, v = 0, off = 0; const on = new Set(rows.map((r) => r.key.replace(/\|q$/, "").replace(/\|/g, " ")));
-    for (const [k, x] of Object.entries(demo.t)) { const P = x.q ? [...x.o, x.q] : x.o; if (!P.length) continue; n++; if (!on.has(k)) off++; for (const p of P) lot += p[0]; if (tick) v += partsNow(P, x.d, tick.bid, tick.ask); }
-    return { n, lot, v: tick ? v : null, off }; })();
+    for (const [k, x] of Object.entries(demo.t)) { const P = x.q ? [...x.o, x.q] : x.o; if (!P.length) continue; n++; if (!on.has(k)) off++; for (const p of P) lot += p[0]; if (tickD) v += partsNow(P, x.d, tickD.bid, tickD.ask); }
+    return { n, lot, v: tickD ? v : null, off }; })();
   // 23 Dec (user): the time left in the forming candle of the chart's timeframe, under the last price on the price scale, as on
   // TradingView; moves every second while the market is open
   const cdTag = (() => {
@@ -634,7 +638,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         : only.length ? null : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
         {only.map((r) => { const px = pxNow; return <tr key={r.k} className="gd-live-mt5" title={r.why[1]}>
           <td>{r.t0 ? new Date(r.t0 + 18000000).toISOString().slice(11, 16) : "—"}</td><td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{r.tf ? tfName(r.tf) : "—"}</td><td><i className="gd-dot" style={{ background: r.x.d === 1 ? BUY_COL : SELL_COL }} />{r.x.d === 1 ? "buy" : "sell"}</td>
-          <td className="gd-dim">—</td><td className="gd-dim">not on the page</td><td><b className={r.v == null ? "" : tone(Math.round(r.v * 100))}>{r.v == null ? "—" : cents(r.v)}</b><small className="gd-sub"> · {lots(r.lot)} at {r.e.toFixed(2)}{r.x.v ? ` (${cents(r.x.v)} banked)` : ""}</small></td><td>—</td><td>{r.t0 ? Math.max(0, nowMin - Math.floor(r.t0 / 60000)) : "—"}</td>
+          <td className="gd-dim">—</td><td className="gd-dim">not on the page<small className="gd-sub"> · {r.why[0].replace(/^page: /, "")}</small></td><td><b className={r.v == null ? "" : tone(Math.round(r.v * 100))}>{r.v == null ? "—" : cents(r.v)}</b><small className="gd-sub"> · {lots(r.lot)} at {r.e.toFixed(2)}{r.x.v ? ` (${cents(r.x.v)} banked)` : ""}</small></td><td>—</td><td>{r.t0 ? Math.max(0, nowMin - Math.floor(r.t0 / 60000)) : "—"}</td>
           <td>{px == null || r.x.s == null ? "—" : `$${((px - r.x.s) * r.x.d).toFixed(2)}`}</td><td>{r.x.g == null ? "—" : r.x.g.toFixed(2)}</td><td>{px == null || r.x.g == null ? "—" : `$${((r.x.g - px) * r.x.d).toFixed(2)}`}</td><td>—</td><td>{r.why[0]}</td></tr>; })}
         {sorted.length || demoSum?.n ? <tr className="gd-total"><td colSpan={4}>All open</td><td>{lots(now1.buy + now1.sell)}</td><td className={tone(Math.round(openNow))}><b>{bare(openNow)}</b><small className="gd-sub"> · {now1.n} open, {lots(now1.buy + now1.sell)} lots</small></td>
           <td>{demoSum ? <><b className={demoSum.v == null ? "" : tone(Math.round(demoSum.v * 100))}>{demoSum.v == null ? "—" : cents(demoSum.v)}</b><small className="gd-sub"> · {demoSum.n} open, {lots(demoSum.lot)} lots</small></> : "…"}</td><td colSpan={7} /></tr> : null}</tbody></table></div>

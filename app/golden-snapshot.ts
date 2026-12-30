@@ -16,6 +16,7 @@ import { addDay, tradingDayOf, tradingDayStart } from "./trading-day";
 import { qzOf } from "./golden-demos/quarter-switch";
 import { quarterSw, quarterTops, storeTops } from "./quarter-store";
 import { tvMark } from "./tv-mark";
+import { dayStarts } from "./day-starts";
 
 // 24 Dec (team, message 2, point 3): the Golden Grid point and taken / not taken of every Golden Breakout signal, stored at the
 // minute of the signal in one file beside the two site folders (C:\sites\data\bo-points.json on the server), never worked out
@@ -91,7 +92,7 @@ async function build(v: string): Promise<Snap> {
   } catch { gt = undefined; }
   let bk: BoKeep | undefined;
   try { bk = boKeep(d, gt); } catch { bk = undefined; }
-  const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
+  const json = Buffer.from(JSON.stringify({ ...d, gt, bk, starts: await dayStarts(), live: [] }));
   const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(await gz(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli on a worker thread, the gzip copy is served until it is ready (30 Dec: quality 5, half a second; the best quality, 11, kept one
@@ -146,7 +147,7 @@ function startBuild(v: string): Promise<Snap> {
 export type Light = { at: number; key: string; from: string; body: Uint8Array; readAt: string; v: string; ms: string };
 const light: { last: Light | null; building: Promise<Light> | null; bKey: string } =
   ((globalThis as { __goldenLight?: { last: Light | null; building: Promise<Light> | null; bKey: string } }).__goldenLight ??= { last: null, building: null, bKey: "" });
-async function readLight(from: string): Promise<{ t0: number; d: GoldenData; json: Buffer; readAt: string; ms: string }> {
+async function readLight(from: string, starts = false): Promise<{ t0: number; d: GoldenData; json: Buffer; readAt: string; ms: string }> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, pub = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, svc = process.env.SUPABASE_SERVICE_ROLE_KEY ?? pub;
   if (!url || !pub || !svc) throw new Error("no database settings");
   const t0 = Date.now(), o = { auth: { persistSession: false } };
@@ -160,7 +161,7 @@ async function readLight(from: string): Promise<{ t0: number; d: GoldenData; jso
   const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "demo") }).all) : undefined;
   let bk: BoKeep | undefined;
   try { bk = gt && existsSync(BO_KEEP) ? (JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep) : undefined; } catch { bk = undefined; }
-  const t2 = Date.now(), json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
+  const t2 = Date.now(), json = Buffer.from(JSON.stringify({ ...d, gt, bk, ...(starts ? { starts: await dayStarts() } : {}), live: [] }));
   return { t0, d, json, readAt: all.readAt ?? new Date(t0).toISOString(), ms: `read ${t1 - t0} (day ${tDay}) points ${t2 - t1} json ${Date.now() - t2}` };
 }
 async function buildLight(from: string, v: string, key: string): Promise<Light> {
@@ -180,7 +181,7 @@ export async function goldenPage(o: { v?: string; c?: number } = {}): Promise<Pa
   for (let i = 0; i < 4; i++) { if (ok(page.last)) return page.last!; if (!page.building) break; await page.building.catch(() => undefined); }
   if (page.building) return page.building;
   const p: Promise<Page> = (light.building ? light.building.then(() => undefined, () => undefined) : Promise.resolve()).then(async () => {
-    const r = await readLight(day); return (page.last = { at: r.t0, day, v, c: lastCandle(r.d), body: new Uint8Array(await gz(r.json)), readAt: r.readAt });
+    const r = await readLight(day, true); return (page.last = { at: r.t0, day, v, c: lastCandle(r.d), body: new Uint8Array(await gz(r.json)), readAt: r.readAt });
   }).finally(() => { if (page.building === p) page.building = null; });
   page.building = p; p.catch(() => undefined);
   return p;

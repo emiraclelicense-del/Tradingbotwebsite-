@@ -87,7 +87,7 @@ export type EqDD = { usd: number; t: string; from: string; hi: number };
 // stop (optional, 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
 // and (1 - pct) x the highest closed balance; hit = the first minute it is reached (the figures here do not stop there)
 // a trade that keeps a quarter counts as two: the rest and the quarter (quarter.ts)
-export function equityOf(T0: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number }) {
+export function equityOf(T0: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number; hi?: number }) {
   const T = splitQ(T0);
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
   const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX,
@@ -132,7 +132,7 @@ export function equityOf(T0: STrade[], four: FourData | null | undefined, acct =
       const p = (E - cHi) / (acct + cHi), pIn = (Ew - cHi) / (acct + cHi);
       if (p < out.belowPct.pct) out.belowPct = { pct: p, usd: E - cHi, t: iso(m), hi: acct + cHi };
       if (pIn < out.belowInPct.pct) out.belowInPct = { pct: pIn, usd: Ew - cHi, t: iso(m), hi: acct + cHi };
-      if (stop) { const line = Math.max(stop.floor, (1 - stop.pct) * (acct + cHi)), gap = acct + Ew - line;
+      if (stop) { const line = Math.max(stop.floor, (1 - stop.pct) * Math.max(acct + cHi, stop.hi ?? 0)), gap = acct + Ew - line;
         if (gap < out.stopNear.usd) out.stopNear = { usd: gap, t: iso(m), line };
         if (gap <= 0 && !out.stopHit) out.stopHit = iso(m); }
     }

@@ -728,7 +728,9 @@ export type DayRange = { r: number; y: number | null; a: number | null; q: boole
 // point, worked out once on the server (golden-snapshot.ts) so every page and the connector use the same breakouts
 // qsw = the positions of the quarter switch, qt = the highest day result of each closed trading day (Day guard), qtOn = use qt (a
 // copy with only the rows of the last days)
-export type GoldenData = { qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+// 30 Dec (app/day-starts.ts): product -> trading day -> the demo account line's closed balance at its start (b) and the highest before it (h)
+export type DayStarts = Partial<Record<"grid" | "signals" | "harvest" | "breakout", Record<string, { b: number; h: number }>>>;
+export type GoldenData = { starts?: DayStarts; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {

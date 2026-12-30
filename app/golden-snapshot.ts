@@ -51,15 +51,19 @@ const gz = promisify(gzip);   // on a worker thread: the server answers meanwhil
 
 // 30 Dec (speed): the taken Golden Grid trades (gt) and the day tops (qt) of the whole copy took an engine run over every row since
 // October at each read: the server stood still for about five seconds, every minute. The days before yesterday do not change: they are
-// kept from the last run over every row (again after 30 minutes, on a new trading day, another position of the quarter switch or
-// another number of old rows), and only the rows of the last days are worked out (recentRows, as the demo feed).
+// kept from the last run over every row (again after six hours, on a new trading day, another position of the quarter switch or
+// any change in an old row), and only the rows of the last days are worked out (recentRows, as the demo feed).
 type GridPart = { gt: [number, number][]; qt?: Record<string, number> };
 const whole: { key: string; at: number; part: GridPart } = ((globalThis as { __goldenWhole?: { key: string; at: number; part: GridPart } }).__goldenWhole ??= { key: "", at: 0, part: { gt: [] } });
 const gridRun = (d: GoldenData): GridPart => { const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "ahead") }); return { gt: gridTaken(g.all), qt: g.quarter?.tops }; };
 export function gridPart(d: GoldenData, keep = whole, now = Date.now()): GridPart {
-  const day = addDay(tradingDayOf(now), -1), a = tradingDayStart(day), n = (L: { length: number }, f: (i: number) => string) => { let k = 0; for (let i = 0; i < L.length; i++) if (Date.parse(f(i)) < a) k++; return k; };
-  const key = JSON.stringify([day, d.qsw ?? null, n(d.script, (i) => d.script[i].touch), n(d.skipped, (i) => d.skipped[i].touch), n(d.brk, (i) => d.brk[i].t), n(d.rr.rb, (i) => d.rr.rb[i].trig), n(d.rr.rc, (i) => d.rr.rc[i].trig)]);
-  if (key !== keep.key || now - keep.at > 30 * 60000) { const part = gridRun(d); keep.key = key; keep.at = now; keep.part = part; return part; }
+  const day = addDay(tradingDayOf(now), -1), a = tradingDayStart(day);
+  let h = 0, k = 0;   // a sum over every text and number of the old rows: a corrected old row starts the whole run again
+  const add = (r: object) => { k++; for (const v of Object.values(r)) { const x = typeof v === "string" ? v : typeof v === "number" ? String(v) : ""; for (let i = 0; i < x.length; i++) h = (Math.imul(h, 31) + x.charCodeAt(i)) | 0; h = (Math.imul(h, 31) + 7) | 0; } };
+  const sum = <T extends object>(L: T[], t: (x: T) => string) => { for (const x of L) if (Date.parse(t(x)) < a) add(x); };
+  sum(d.script, (x) => x.touch); sum(d.skipped, (x) => x.touch); sum(d.brk, (x) => x.t); sum(d.rr.rb, (x) => x.trig); sum(d.rr.rc, (x) => x.trig);
+  const key = JSON.stringify([day, d.qsw ?? null, k, h]);
+  if (key !== keep.key || now - keep.at > 6 * 3600000) { const part = gridRun(d); keep.key = key; keep.at = now; keep.part = part; return part; }
   const r = gridRun({ ...recentRows(d, day), qt: keep.part.qt }), s = a / 1000, qt: Record<string, number> = {};
   for (const [k, v] of Object.entries(keep.part.qt ?? {})) if (k < day) qt[k] = v;
   for (const [k, v] of Object.entries(r.qt ?? {})) if (k >= day) qt[k] = v;
@@ -70,7 +74,10 @@ async function build(v: string): Promise<Snap> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) throw new Error("no database settings");
   // the publishable key: exactly what a visitor's browser may read (no demo account trades)
-  const d = await loadGolden(createClient(url, key, { auth: { persistSession: false } }), { live: false });
+  // 30 Dec: the candles' readings worked out here with the older candles from memory, as the light copy (the same answer), instead of a request to
+  // /api/day-ranges that read all 130,000 candles again each time
+  const o = { auth: { persistSession: false } }, svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const d = await loadGolden(createClient(url, key, o), { live: false, ...(svc ? { dayApi: () => dayRanges(createClient(url, svc, o), true).catch(() => null) } : {}) });
   if (d.error) throw new Error(d.error);
   // about 15 MB of JSON, about 2 MB gzip / 1.4 MB brotli
   // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
@@ -87,10 +94,11 @@ async function build(v: string): Promise<Snap> {
   const json = Buffer.from(JSON.stringify({ ...d, gt, bk, live: [] }));
   const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(await gz(json)), readAt: new Date().toISOString() };
   store.last = snap;
-  // brotli at its best quality takes some seconds: done on a worker thread, the gzip copy is served until it is ready
+  // brotli on a worker thread, the gzip copy is served until it is ready (30 Dec: quality 5, half a second; the best quality, 11, kept one
+  // processor busy for most of every minute)
   if (!store.brBusy) {
     store.brBusy = true;
-    brotliCompress(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: json.length } }, (err, out) => {
+    brotliCompress(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: json.length } }, (err, out) => {
       store.brBusy = false;
       if (!err) snap.br = new Uint8Array(out);
     });

@@ -18,8 +18,8 @@ let data: GoldenData | null = null, job: Job | null = null, from = 0, to = Infin
 let base: Run | null = null, flips = new Map<string, Run>(), at = "", timer: ReturnType<typeof setTimeout> | null = null;
 // 24 Dec (A1): the server's runs of the product's own board (snap-format.ts); used for that board instead of working it out here
 let snap: { f: string; keys: string; at: string; base: Run; flips: Map<string, Run> } | null = null;
-// (a copy older than 20 minutes is not used: the server task stopped, the page works the board out itself as before)
-const SNAP_MAX_AGE = 20 * 60_000;
+// (a copy older than 30 minutes is not used: the server task stopped, the page works the board out itself as before)
+const SNAP_MAX_AGE = 30 * 60_000;
 const snapFits = () => !!snap && !!job && Date.now() - Date.parse(snap.at) < SNAP_MAX_AGE && snap.f === JSON.stringify(job.f) && snap.keys === JSON.stringify(job.keys);
 const perKey = () => `${from}|${to}|${lots}`;
 const resOf = (k: string): FlipRes | null => {

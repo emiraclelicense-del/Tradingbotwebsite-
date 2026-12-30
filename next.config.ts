@@ -10,7 +10,11 @@ const local = process.env.LOCAL_AUTH === "1"
     ]
   : [];
 
+// 30 Dec: the version of the website, the time it was built, in the pages and in the server's answers (app/renew.ts)
+process.env.NEXT_PUBLIC_BUILD_STAMP ??= String(Date.now());
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD_STAMP: process.env.NEXT_PUBLIC_BUILD_STAMP },
   async rewrites() {
     return sb ? [...local, { source: "/sb/:path*", destination: `${sb}/:path*` }] : local;
   },

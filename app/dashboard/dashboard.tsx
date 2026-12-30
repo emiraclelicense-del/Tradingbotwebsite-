@@ -44,6 +44,7 @@ import Combos from "./combos";
 import DayView from "./day";
 import { loadRowChanges, type RowChange } from "./data-risk";
 import { dayRows, recentRows } from "./demo-feed";
+import { useRenew } from "../renew";
 
 type Sec = { k: string; label: string; ready: boolean };
 // 21 Dec (Today design): no Live tab; Results with the period Today is the Today page (live + today's results, one page)
@@ -220,6 +221,8 @@ export default function GoldenDashboard() {
   // keep the page lots: prods0). 28 Dec (user): Ladder from the start, the line the four demo accounts trade
   const [lotsM, setLotsM] = useState<LotsMode>("ladder");
   const prods = useMemo(() => (lotsM === "page" || loading ? prods0 : { ...prods0, ...planProds(prods0, data, lotsM, per.from, per.to, gsw, loading) }), [prods0, lotsM, loading, data, per, gsw]);
+  // a new version of the website: this page loads itself again with the same choices (not during a what-if of the switches or a presentation)
+  useRenew({ f, lotsM, utc, dFrom, dTo, ver, src, btYear, judgeOn }, (k) => { setF({ ...DEFAULT_FILTERS, ...k.f }); setLotsM(k.lotsM); setUtc(k.utc); setDFrom(k.dFrom); setDTo(k.dTo); setVer(k.ver); setSrc(k.src); setBtYear(k.btYear); setJudgeOn(k.judgeOn); }, nSw > 0 || present);
   setPctAcct(prods[f.product]?.plan?.acct ?? 0);
   // the three signal tests (section I), worked out only when that section is open
   const testsOn = !loading && sec === "signals";

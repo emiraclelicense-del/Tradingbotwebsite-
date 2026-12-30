@@ -33,8 +33,9 @@ export function watchTvSync(readAt: () => string | undefined, reload: () => unkn
     if (busy || !alive) return;
     busy = true;
     try {
-      const m = (await fetch("/api/tv-mark", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { sig?: string; age?: number; c?: number } | null;
+      const m = (await fetch("/api/tv-mark", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { sig?: string; age?: number; c?: number; b?: string } | null;
       if (!alive) return;
+      if (m?.b) window.dispatchEvent(new CustomEvent("site-version", { detail: m.b }));
       const now = Date.now();
       if (!m?.sig) { if (now - lastSync >= everyMs) await sync(); return; }
       const c = m.c ?? 0, exit = c > askedC && loadedMin() > 0 && loadedMin() < c;

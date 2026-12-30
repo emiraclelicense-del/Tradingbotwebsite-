@@ -1,0 +1,24 @@
+/* the Golden Judge: colours of the four words for the dark and the light view, the strip, the small form and the section */
+.gd{--gj-up:#5FC487;--gj-dn:#F08A74;--gj-rg:#E3BE60;--gj-no:#A5B2AA}
+.gd[data-gd="light"]{--gj-up:#1F6B3A;--gj-dn:#A8321F;--gj-rg:#7A5A12;--gj-no:#6B776F}
+.gj-up{--gj:var(--gj-up)}.gj-dn{--gj:var(--gj-dn)}.gj-rg{--gj:var(--gj-rg)}.gj-no{--gj:var(--gj-no)}
+.gj-c{color:var(--gj)}.gd .gj-good{color:var(--gj-up)}.gd .gj-bad{color:var(--gj-dn)}
+.gj{border:2px solid var(--gj);border-radius:16px;overflow:hidden;background:var(--gd-card);color:var(--gd-text)}
+.gj-cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.gj-cells>div{padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0;border-right:1px solid var(--gd-border)}.gj-cells>div:last-child{border-right:0}
+.gj-cells small{font-size:13px;color:var(--gd-muted)}.gj-cells b{font-size:19px;line-height:1.2;font-weight:800;display:flex;align-items:center;gap:7px;min-height:26px;font-variant-numeric:tabular-nums}.gj-cells svg,.gj-mini svg{flex:none}
+.gj-foot{border-top:1px solid var(--gd-border);padding:8px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 16px}.gj-next{margin-left:auto;color:var(--gd-muted)}
+.gj-dots{margin-right:5px;display:inline-flex;gap:3px;vertical-align:middle}.gj-dots i{width:8px;height:8px;border-radius:50%;background:var(--gd-border);display:block}.gj-dots i.on{background:var(--gj)}
+.gj-top{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.gd .gj-hide{align-self:flex-end;background:none;border:0;padding:4px 2px;font-size:12.5px;color:var(--gd-muted);text-decoration:underline;cursor:pointer}
+.gj-idea{margin:0;font-size:12.5px;color:var(--gd-muted)}
+.gd .gj-mini{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;width:100%;min-height:44px;padding:6px 14px;margin:8px 0 0;border-radius:12px;border:1px solid var(--gj);background:var(--gd-card2);color:var(--gd-text);font-size:14px;text-align:left;cursor:pointer}.gj-mini .gj-c{display:inline-flex;align-items:center;gap:6px}.gj-mini>span:first-child{color:var(--gd-muted)}
+.gj-sec{display:flex;flex-direction:column;gap:14px}.gj-card{display:flex;flex-direction:column;gap:12px}.gj-card h3,.gj-card h4,.gj-card p,.gj-card ul{margin:0}.gj-card ul{padding-left:20px}
+.gj-three{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.gd .gj-t{min-width:0}.gd .gj-t th:first-child,.gd .gj-t td:first-child,.gd .gj-t td.gj-l{white-space:normal;min-width:0}
+.gj-t{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}.gj-t th,.gj-t td{padding:8px 6px;border-bottom:1px solid var(--gd-border);text-align:right}.gj-t th{color:var(--gd-muted);font-weight:600}.gj-t th:first-child,.gj-t td:first-child,.gj-t .gj-l{text-align:left}.gj-t .gj-mid{text-align:center}.gj-t small{color:var(--gd-muted)}
+.gj-wide{overflow-x:auto;max-width:100%}.gd .gj-trust td:first-child{min-width:150px}
+.gj-nav{display:flex;gap:8px;align-items:center}.gd .gj-nav button,.gd .gj-nav select{min-height:44px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);color:var(--gd-text);padding:0 14px;font:inherit}.gj-nav select{flex:1;min-width:0;max-width:320px}.gj-nav button:disabled{opacity:.4}
+.gj-seg{display:inline-flex;gap:4px;margin-left:8px}.gd .gj-seg button{border:1px solid var(--gd-border);border-radius:8px;background:var(--gd-card2);color:var(--gd-text);padding:4px 10px;font-size:13px}.gd .gj-seg button[aria-pressed=true]{background:var(--gd-accent);color:#14110a}
+.gd .gj-file{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);cursor:pointer}.gj-file input{position:absolute;width:1px;height:1px;opacity:0}.gj-file:focus-within{outline:2px solid var(--gd-accent)}
+.gj-svg{display:block;max-width:100%}.gj-svg text{font-size:12px;fill:var(--gd-muted)}.gj-svg .gj-px{fill:#fff;font-weight:700}
+.gd-products .gd-prod-judge{grid-column:1/-1}
+@media (max-width:699px){.gj-cells{grid-template-columns:1fr 1fr}.gj-cells>div:nth-child(2){border-right:0}.gj-cells>div:nth-child(-n+2){border-bottom:1px solid var(--gd-border)}.gj-cells b{font-size:17px}.gj-next{margin-left:0}.gj-t{font-size:13px}.gj-t th,.gj-t td{padding:7px 4px}}

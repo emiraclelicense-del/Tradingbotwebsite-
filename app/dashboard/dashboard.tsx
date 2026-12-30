@@ -18,10 +18,11 @@ import Results from "./results";
 import Switches from "./switches";
 import GridSwitches, { SwitchLog } from "./grid-switches";
 import ProductSwitches from "./product-switches";
+import { JudgeMini, JudgeSection, useJudge } from "../judge/judge";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
 const ReplayView = dynamic(() => import("../replay/replay-view"), { ssr: false, loading: () => <p className="gd-empty">Loading the replay…</p> });
 import { HIDDEN_MAX, watchTvSync } from "../golden-demos/tvwatch";
-import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
+import { marketOpen, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 import { hmP, hmU, tfName } from "./ui";
 import { BacktestView, VersionRow, YearRow, useVersionsData, useVersionsFile } from "./versions-view";
 import { vName, type DataSrc, type VersionK } from "./versions";
@@ -147,6 +148,8 @@ export default function GoldenDashboard() {
   const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [utc, setUtc] = useState(false);
   const [sec, setSec] = useState("results");
+  // the Golden Judge (an indicator, its own section): only for a login that may see it, null for everyone else
+  const judge = useJudge(), [judgeOn, setJudgeOn] = useState(false), showJudge = judgeOn && !!judge;
   const [filtersOpen, setFiltersOpen] = useState(false);
   // the Day view (section L): the trading day shown; opened by tapping a day bar or a calendar day on Results
   const [dayPick, setDayPick] = useState("");
@@ -247,9 +250,11 @@ export default function GoldenDashboard() {
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
         {nSw > 0 && isGrid && <span className="gd-tag-sw">{nSw} Golden Grid switch{nSw > 1 ? "es" : ""} changed · what-if, not saved <button type="button" className="gd-tag-btn" onClick={() => setGsw({})}>Reset</button></span>}
       </p>
+      <JudgeMini j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} onOpen={() => setJudgeOn(true)} />
       {!present && <>
         {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}
-        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k} onClick={() => set("product", k)}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}</div>
+        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}{judge && <button type="button" className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}</div>
+        {!showJudge && <>
         {/* 24 Dec (team, compounding option): Lots next to the product choice */}
         <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000, breakout: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} className="gd-lotsbar" dash />
         {isGrid && <VersionRow ver={ver} setVer={setVer} src={src} setSrc={(x) => { setSrc(x); if (x === "bt" && sec !== "results" && sec !== "switches") setSec("results"); }} />}
@@ -270,17 +275,18 @@ export default function GoldenDashboard() {
           {box("Trades", WHICH.find((w) => w[0] === f.which)![1], <>{WHICH.map(([k, l]) => opt(f.which, k, l, (v) => set("which", v)))}</>)}
           {box("Lot · cost", `${f.oneLot ? oneName(f.product) : "Lot used"} · cost ${f.cost ? "on" : "off"}`, <>{opt(f.oneLot, false, "Lot used", (v) => set("oneLot", v))}{opt(f.oneLot, true, oneName(f.product), (v) => set("oneLot", v))}<small className="gd-box-note">Cost ($17 a lot)</small>{opt(f.cost, true, "On", (v) => set("cost", v))}{opt(f.cost, false, "Off", (v) => set("cost", v))}</>)}
         </div>
+        </>}
       </>}
     </section>
-    {!present && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.filter((s) => !HIDDEN_TABS.includes(s.k)).map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
+    {!present && !showJudge && <nav className="gd-tabs" aria-label="Sections">{SECTIONS.filter((s) => !HIDDEN_TABS.includes(s.k)).map((s) => <button key={s.k} type="button" className={sec === s.k ? "on" : ""} aria-current={sec === s.k ? "page" : undefined} onClick={() => pickSec(s.k)}>{s.label}{s.k === "switches" && isGrid ? <small className="gd-tabnew">NEW</small> : s.ready ? "" : <small>soon</small>}</button>)}</nav>}
 
     <div className="gd-body">
-      {(() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
+      {showJudge ? <section className="gd-section" aria-label="Golden Judge"><h2 className="gd-h2">Golden Judge<small> · every full hour while gold trades · times in PKT</small></h2><JudgeSection today={judge!} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} /></section> : (() => { const list = SECTIONS.filter((s) => s.k === sec);   // each tab opens its own section (phone too: the tabs are a grid there)
         return list.map((s) => <section key={s.k} className="gd-section" aria-label={s.label}>
           {s.k === "results" && isToday ? <h2 className="gd-h2 gd-today-h"><i className="gd-live-dot" aria-hidden />Today{pxNow != null && pxMin > 0 && <span className="gd-goldnow">Gold {pxNow.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · {hmP(pxMin)} PKT{utc ? ` · ${hmU(pxMin)} UTC` : ""}</span>}<small>{productName} · live, updated every minute</small></h2> : <h2 className="gd-h2">{s.label}<small> · {productName} · {bt ? `back-test ${btYear === "all" ? "2021–2026" : btYear}` : s.k === "day" ? "one trading day (the period buttons do not act here)" : per.dayLabel}</small></h2>}
           {isGrid && (bt || ver !== "origin") && s.k !== "results" && s.k !== "switches" && <p className="gd-banner">{bt ? "The Back-test has day totals per version only: it is shown on the Results and Switches tabs." : `${vName(ver)} comes to this section in the next steps; it shows Golden Origin (today's page) for now.`}</p>}
           {bt && s.k === "results" ? (vd ? <BacktestView vd={vd} ver={ver} year={btYear} /> : <p className="gd-empty">{vfile === null ? "The back-test files are not on this server yet." : "Reading the back-test…"}</p>)
-            : s.k === "results" && isToday ? <><Today f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
+            : s.k === "results" && isToday ? <><Today judge={judge} f={f} prods={prods} live={live} candles={candles} readAt={readAt} dots={dots} utc={utc} d0={d0} loading={loading || cState === "wait"} onPx={setPxMin}
               /* 23 Dec open list B5: the day minute by minute for a past day in the one-day view too (arrows back from today) */
               dayChart={loading ? null : <DayChartCard f={f} name={PRODUCTS.find((x) => x[0] === f.product)![1]} data={data} live={live} utc={utc} days={cDays} prodOf={dayProd} lotsNote={lotsM === "page" ? "" : `${lotsM[0].toUpperCase()}${lotsM.slice(1)} lots from the start of the day`} />} />
               <AcctCards prods={prods0} four={data.four} from={per.from} to={per.to} label={per.dayLabel} loading={loading} /></>

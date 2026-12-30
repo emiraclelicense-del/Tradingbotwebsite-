@@ -43,3 +43,11 @@ export const tradingDayEnd = (day: string) => tradingDayStart(addDay(day, 1));
 export const tradingWeekOf = (day: string) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 export const tradingToday = () => tradingDayOf(Date.now());
 export const TRADING_DAY_NOTE = "A day is the trading day: from the restart (05:00 PKT Monday, 04:15 PKT Tuesday to Friday) to the daily flat 02:45 PKT, i.e. the New York day ending 17:00 New York (22:00 UTC in winter, 21:00 UTC in summer), named by the date it ends on; a week runs from Sunday 17:00 New York, named by its Monday.";
+
+// the gold market is shut on Friday 17:00 to Sunday 18:00 New York and every day 17:00-18:00 New York
+export function marketOpen(ms: number) {
+  const m = nyMinuteOfDay(ms), d = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(new Date(ms));
+  if (m >= 17 * 60 && m < 18 * 60) return false;
+  if (d === "Sat") return false; if (d === "Fri" && m >= 17 * 60) return false; if (d === "Sun" && m < 18 * 60) return false;
+  return true;
+}

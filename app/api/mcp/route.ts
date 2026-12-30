@@ -1,3 +1,4 @@
+import { numbers, readings, record, results, status, waiting } from "../../judge/store";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TICK_COLS } from "../../tick-data/cols";
 import { timingSafeEqual } from "node:crypto";
@@ -331,6 +332,20 @@ const TOOLS = [
         to: { type: "string", description: "Last as_of date (YYYY-MM-DD), included" },
         seen_at: { type: "string", description: "Only rows with available_from_utc at or before this time (UTC, ISO)" },
         limit: { type: "number", description: "Max rows, default 2000, max 20000" },
+      },
+    },
+  },
+  {
+    name: "golden_judge",
+    description: "The Golden Judge (30 Dec): an indicator with one reading at every full hour while gold trades (it opens, closes and skips no trade). Each reading as it was written, never changed later: t / hour_utc / hour_pkt, price, usual_day, word (BEARISH, RANGING, BULLISH, NO JUDGMENT), strength 0-3, right_4h, the zones low/mid/high of the next 1h, 2h, 4h and of the day end, market_now, strong_call, release, missing, the reasons, version, made (when it was written) and kind (live = in time, late = more than 5 minutes after the hour, after = calculated afterwards). result = what came of it, added when the time is over: close_1h/2h/4h/end, in_* (closed inside the zone), side_* (the side was right), box (failed / way), call (targets, lost, right at the day end). record = the running record per version and for the readings calculated afterwards, [how many, how many right].",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "From this hour (UTC, ISO or YYYY-MM-DD), included; without from and to: the last 24 readings" },
+        to: { type: "string", description: "Up to (not including) this hour (UTC)" },
+        version: { type: "string", description: "Only the readings of this version (exact name)" },
+        record: { type: "boolean", description: "true = also the running record" },
+        limit: { type: "number", description: "Max readings, default 500, max 3000" },
       },
     },
   },
@@ -939,6 +954,13 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     const { rows, more } = await paged(build, lim(a.limit, 2000, 20000));
     const out = (rows as Record<string, unknown>[]).map((r) => ({ ...r, value: Number(r.value), available_from_utc: new Date(String(r.available_from_utc)).toISOString().replace(/:00\.000Z$/, "Z") }));
     return { count: out.length, ...note(more), ...(seen ? { seen_at: seen } : {}), rows: out };
+  }
+  if (name === "golden_judge") {
+    const all = readings(); if (!all.length) throw new Error("no reading yet: the Golden Judge does not run on this server");
+    const f = iso(a.from), to = iso(a.to), v = typeof a.version === "string" ? a.version.trim() : "", max = lim(a.limit, 500, 3000), R = results()?.results ?? {}, st = status();
+    let L = all.filter((x) => (!f || x.t * 1000 >= Date.parse(f)) && (!to || x.t * 1000 < Date.parse(to)) && (!v || x.version === v)); if (!f && !to) L = L.slice(-Math.min(max, 24));
+    const more = L.length > max; L = L.slice(0, max);
+    return { versions: [...new Set(all.map((x) => x.version))], in_use: numbers()?.version ?? null, waiting: waiting(), status: st, first: all[0].t, last: all[all.length - 1].t, count: L.length, ...note(more), readings: L.map((x) => ({ ...x, result: R[String(x.t)] ?? {} })), ...(a.record === true ? { record: record() } : {}) };
   }
   if (name === "tick_summary") {
     const sym = typeof a.symbol === "string" ? a.symbol.trim().toUpperCase() : "";

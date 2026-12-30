@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import { waitText } from "../../demo-accounts/wait-text";
 
 // 24 Dec (demo accounts, Golden Breakout note part D): what a demo account EA copies. The site decides every trade (the same rows,
 // lots and exits as the Golden Dashboard); the EA (GoldenFollow_EA) asks every few seconds and holds exactly the product's open
@@ -21,17 +22,17 @@ import { readFile, stat } from "node:fs/promises";
 //   S|key|b/s|entry ms|reason   (not placed by the line: 7% side limit, no stop, Account stop)
 //   E|end
 // 28 Dec (waiting orders, GoldenFollow v1.15; only with &wait=1 and only for a product named in <folder>/wait_on.txt, no file = off): the
-// orders that can wait at the broker now, before the E line (golden-demos/waiting.ts), from a list at most WAIT_OLD seconds old:
+// orders that can wait at the broker now, before the E line (golden-demos/waiting.ts), from a list at most WAIT_OLD seconds old (demo-accounts/wait-text.ts):
 //   WH|seconds since the list was worked out|last price
 //   W|key|b/s|lot|level|l/s limit or stop order|stop|target|part at target|quarter lot|quarter kept 1/0|play|chart
-//   D|key|until ms   (the page's candles have reached the level, its row is expected until then)
+//   D|key|until ms   (the page's candles have reached the level, its row is expected until then; 31 Dec: also every level of a list too old
+//                    for orders, and a row the trades text does not know yet: a filled trade is held, no order waits)
 //   N|key            (the row is there: the O, C and S lines say what the page did with it, none of them = the rules skip it)
 // The age line: A|seconds since it was worked out (the EA opens nothing new on an old answer).
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DIR = process.env.DEMO_FEED_DIR || "C:\\sites\\data\\demofeed";
-const WAIT_OLD = 120;
 const PRODS = ["grid", "signals", "harvest", "breakout"];
 
 function tokenOk(given: string | null, expected: string) {
@@ -41,16 +42,20 @@ function tokenOk(given: string | null, expected: string) {
 }
 const plain = (t: string, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
-/** the waiting-order lines of a product, "" = off, too old or not whole.
+/** the waiting-order lines of a product, "" = off or never whole.
  *  29 Dec: "the row is there" (N) only counts beside a trades text worked out after the list and from data as new: at 10:29:08 UTC the list knew the
- *  row of Reclaim M30, the trades text of some seconds before did not, and the Grid account closed a trade the page has */
+ *  row of Reclaim M30, the trades text of some seconds before did not, and the Grid account closed a trade the page has.
+ *  31 Dec (user): a late list must never close a trade. At 19:25:10 UTC on 30 Dec the site had been slow for half a minute, the newest list was 120
+ *  seconds old and nothing was sent; the Harvest account took that as "no trade of the page" and closed Reclaim M2 8 seconds before its row came.
+ *  Now: a list too old for orders sends its levels as D (hold what is filled, no order waits), and an N that does not count yet is a D too */
+const lastList = new Map<string, string[]>();
 async function waitLines(product: string, from: string, body: string): Promise<string> {
   try {
     const on = (await readFile(`${DIR}/wait_on.txt`, "utf8")).split(/[\s,]+/); if (!on.includes(product)) return "";
-    const L = (await readFile(`${DIR}/wait_${product}.txt`, "utf8")).trimEnd().split("\n"), h = L[0].split("|"), age = Math.round((Date.now() - Number(h[1])) / 1000);
-    if (h[0] !== "WH" || h[3] !== from || L.at(-1) !== "WE|end" || !(age <= WAIT_OLD)) return "";
-    const b = body.split("\n", 1)[0].split("|"), after = Number(b[2]) >= Number(h[1]) && !(Date.parse(b[3]) < Date.parse(h[4] ?? ""));
-    return `WH|${age}|${h[2]}\n${L.slice(1, -1).filter((l) => after || !l.startsWith("N|")).map((l) => `${l}\n`).join("")}`;
+    const F = (await readFile(`${DIR}/wait_${product}.txt`, "utf8").catch(() => "")).trimEnd().split("\n"), whole = F[0].startsWith("WH|") && F.at(-1) === "WE|end";
+    if (whole) lastList.set(product, F);
+    const L = whole ? F : lastList.get(product); if (!L) return "";   // (not readable for a moment: the last whole one)
+    return waitText(L, from, body.split("\n", 1)[0], Date.now());
   } catch { return ""; }
 }
 

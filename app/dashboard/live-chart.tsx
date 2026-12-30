@@ -591,9 +591,14 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       : <span className="gd-dim" title="this trade is on the page but not in the demo account">not taken</span>;
     // the quarter is a position of its own in MT5; until the page shows it in its own row it belongs to this one, as in the page's lot
     const own = q || rows.some((y) => y.key === `${r.key}|q`), parts = q ? (x.q ? [x.q] : []) : x.q && !own ? [...x.o, x.q] : x.o, lot = parts.reduce((a, p) => a + p[0], 0);
-    if (!parts.length) return <span className="gd-dim" title={`the demo account has closed this trade${x.x ? ` at ${hmP(x.x)} PKT` : ""}; the page still holds it`}>closed {q ? "" : cents(x.v)}</span>;
+    if (!parts.length) return <span className="gd-dim" title="no open position of this trade in the demo account now; its result is under Status">—</span>;
     const v = tickD ? partsNow(parts, x.d, tickD.bid, tickD.ask) : null;
     return <><b className={v == null ? "" : tone(Math.round(v * 100))}>{v == null ? "—" : cents(v)}</b><small className="gd-sub"> · {lots(lot)} at {(parts.reduce((a, p) => a + p[0] * p[1], 0) / lot).toFixed(2)}{!q && x.v ? ` (${cents(x.v)} banked)` : ""}</small></>;
+  };
+  // 31 Dec (user): a trade the account has left while the page still holds it: its result stands under Status, not as "closed" among the open ones
+  const demoDone = (r: LiveRow) => {
+    const x = r.key.endsWith("|q") ? null : demo?.t[r.key.replace(/\|/g, " ")]; if (!x || x.o.length || x.q || !(x.x || x.v)) return null;
+    return <small className="gd-sub" title={`the demo account left this trade${x.x ? ` at ${hmP(x.x)} PKT` : ""} with this result; the page still holds it`}> · MT5 result <b className={tone(Math.round(x.v * 100))}>{cents(x.v)}</b>{x.x ? ` · ${hmP(x.x)}` : ""}</small>;
   };
   // 30 Dec (user): a trade open in the demo account and not on the page: a row of its own with what MT5 has, and the reason. An order that waited
   // at the level is filled in that second, while the page takes the trade when the minute of its entry is over
@@ -670,7 +675,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
           <td>{lots(r.lot)}{gone ? null : r.openLot < r.lot || o ? <small className="gd-sub"> ({lots(o ? o.left : r.openLot)} open)</small> : null}</td>
           <td className={gone ? tone(Math.round(o!.v)) : pl == null ? "" : tone(Math.round(pl))}><b>{gone ? bare(o!.v) : pl == null ? "—" : bare(o ? (pl * o.left) / r.openLot : pl)}</b><small className="gd-sub"> · {lots(gone ? o!.lot : o ? o.left : r.openLot)} at {r.e.toFixed(2)}{gone ? ", closed" : ""}</small>
             {o && !gone ? <small className="gd-sub"> ({bare(r.part + o.v)} banked)</small> : r.part ? <small className="gd-sub" title="the part closed at the first target, already in Closed today"> ({bare(r.part)} banked)</small> : null}</td><td>{demoAt(r)}</td><td>{r.tide ?? "—"}</td><td>{Math.max(0, nowMin - Math.floor(r.t0 / 60000))}</td>
-          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{r.exit}</td><td>{o ? <b title={`the price reached the ${at} (${o.px.toFixed(2)}) at ${hms} PKT; the 1-minute candle confirms it when the minute is over`}>{gone ? `closed ${hms}` : "first target hit"}<small className="gd-sub"> · {gone ? at : hms}</small></b> : status(r)}</td></tr>; })
+          <td>{toS == null ? "—" : `$${toS.toFixed(2)}`}{r.emg != null && px != null ? <small className="gd-sub"> · emg ${((px - r.emg) * r.dir).toFixed(2)}</small> : null}</td><td>{r.t1 == null ? "—" : r.t1.toFixed(2)}{r.hit ? <small className="gd-sub"> hit</small> : null}</td><td>{toT == null ? (r.hit ? "hit" : "—") : at === "target" ? "reached" : `$${toT.toFixed(2)}`}</td><td>{r.exit}</td><td>{o ? <b title={`the price reached the ${at} (${o.px.toFixed(2)}) at ${hms} PKT; the 1-minute candle confirms it when the minute is over`}>{gone ? `closed ${hms}` : "first target hit"}<small className="gd-sub"> · {gone ? at : hms}</small></b> : status(r)}{gone ? null : demoDone(r)}</td></tr>; })
         : only.length ? null : <tr><td colSpan={14} className="gd-empty">No open trade right now.</td></tr>}
         {only.map((r) => { const px = pxNow; return <tr key={r.k} className="gd-live-mt5" title={r.why[1]}>
           <td>{r.t0 ? new Date(r.t0 + 18000000).toISOString().slice(11, 16) : "—"}</td><td><i className="gd-sq" style={{ background: PLAY_COL[r.play] }} />{SHORT[r.play]}</td><td>{r.tf ? tfName(r.tf) : "—"}</td><td><i className="gd-dot" style={{ background: r.x.d === 1 ? BUY_COL : SELL_COL }} />{r.x.d === 1 ? "buy" : "sell"}</td>

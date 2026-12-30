@@ -93,7 +93,8 @@ if (mode === "wait") {
   const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}|${data.readAt ?? ""}`];
   for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
   for (const [k, h] of Object.entries(hold)) txt.push(["D", sp(k), String(h.got ? h.got + 90000 : h.until)].join("|"));
-  for (const k of new Set([...Object.keys(seen), ...Object.keys(hold)])) if (have.has(k) && !young.has(k)) txt.push(`N|${sp(k)}`);
+  // 31 Dec: a row of the last moments: neither waiting nor known to the trades' text yet, so what is filled is held until the next lists
+  for (const k of new Set([...Object.keys(seen), ...Object.keys(hold)])) if (have.has(k)) { if (!young.has(k)) txt.push(`N|${sp(k)}`); else if (!hold[k]) txt.push(`D|${sp(k)}|${now + 90000}`); }
   putFile(`${out}/wait_${p}.txt`, `${txt.join("\n")}\nWE|end\n`);
   if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
   console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
+import { againOf } from "../../demo-accounts/again";
 
 // MT5 EA -> Trade History. The EA posts one JSON per change of an ACTIVE setup (at least one broker fill):
 //   {"ea_key":"...","event":"open"|"close","trade_date":"2026-11-24","bot_name":"OB Touch XAUUSD","session":"london",
@@ -62,8 +63,18 @@ export async function POST(request: Request) {
   const noCol = (e: { message: string } | null) => !!e && /golden_info|demo_info/.test(e.message);
 
   const db = createClient(url, key, { auth: { persistSession: false } });
-  const { data: existing, error: findError } = await db.from("trade_entries").select("id, result, trend").eq("ea_key", eaKey).maybeSingle();
+  const { data: found, error: findError } = await db.from("trade_entries").select("id, result, trend, demo_info").eq("ea_key", eaKey).maybeSingle();
   if (findError) return Response.json({ error: findError.message }, { status: 500 });
+  let existing = found;
+  // 31 Dec (user): the demo account closed a trade of the page and entered it again. The first position keeps its result under a key of its own
+  // (part X = only its result counts for the trade), and the trade goes on with the new position. Before, the new entry was left out here as a
+  // repeated "open", so the page said "closed" for a trade the account held
+  const old = existing ? againOf(existing.result, existing.demo_info, demo) : null;
+  if (existing && old) {
+    const { error } = await db.from("trade_entries").update({ ea_key: `${eaKey}_X${old.out}`, demo_info: old.info }).eq("id", existing.id);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    existing = null;
+  }
 
   if (!existing) {
     let { error } = await db.from("trade_entries").insert({ ...full, trend, comment: text(body.comment, 1000) });

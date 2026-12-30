@@ -2,7 +2,7 @@
 // The Golden Judge (team note, 29 Dec 2026): the strip on the live chart, the small form at the top of the dashboard and the section of
 // its own. An indicator only: it opens, closes and skips no trade. Only a visitor the server lets in (users.txt) gets anything from
 // /api/judge; for every other one none of this is drawn and the page asks no second time.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { beep, notify } from "../dashboard/live-alerts";
 import { supabase } from "../supabase";
 import type { JudgeData, Judged, Reading, Tally, Word } from "./types";
@@ -38,7 +38,7 @@ const range = (a: number | null, b: number | null) => (a == null || b == null ? 
 
 const useClock = () => { const [ms, set] = useState(() => Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), 5000); return () => clearInterval(id); }, []); return ms; };
 
-function Cells({ j, n }: { j: JudgeData; n: Now }) {
+function Cells({ j, n, end }: { j: JudgeData; n: Now; end?: ReactNode }) {
   const { x, w } = n, S = j.shown, side = n.side && w.dir ? n.side : "";
   return <div className={`gj gj-${w.tone}`} aria-live="polite"><div className="gj-cells">
     <div><small>He sees gold going</small><b className="gj-c"><Arrow w={x.word} />{w.name}</b>
@@ -56,7 +56,7 @@ function Cells({ j, n }: { j: JudgeData; n: Now }) {
       {x.word === "RANGING" && n.side && <b>Gold is {n.side} his box for this hour</b>}
       <span>{n.call ? <>Strong call <b className={n.call.dir > 0 ? "gj-good" : "gj-bad"}>{n.call.dir > 0 ? "Up" : "Down"}</b> since {pkt(n.call.from.t)} from {p2(n.call.from.price)}, {n.call.over ? "at the day end" : "now"} {usd(n.call.gone)} its way{n.call.lost ? ", lost" : n.call.hit2 ? ", target 2 reached" : n.call.hit1 ? ", target 1 reached" : ""}</>
         : (new Date().getUTCHours() + 5) % 24 >= 14 || (new Date().getUTCHours() + 5) % 24 < 3 ? "No strong call today" : "No strong call yet"}</span>
-      <span className="gj-next">{x.kind === "late" ? "late reading · " : x.kind === "after" ? "calculated afterwards · " : ""}Next reading {pkt(n.next)}, in {Math.max(1, Math.ceil((n.next * 1000 - Date.now()) / 60000))} min</span>
+      <span className="gj-next">{x.kind === "late" ? "late reading · " : x.kind === "after" ? "calculated afterwards · " : ""}Next reading {pkt(n.next)}, in {Math.max(1, Math.ceil((n.next * 1000 - Date.now()) / 60000))} min</span>{end}
     </div></div>;
 }
 
@@ -64,15 +64,13 @@ function Cells({ j, n }: { j: JudgeData; n: Now }) {
 export function JudgeStrip({ j, m1, px, open }: { j: JudgeData | null; m1: M1[]; px: number | null; open: boolean }) {
   const ms = useClock(), [hide, setHide] = useState(() => kept("gj-hide", false)); if (!j) return null; const n = nowOf(j, m1, px, ms, open); if (!n) return null;
   const flip = () => { keep("gj-hide", !hide); setHide(!hide); };
-  return <div className="gj-top">{!hide && <Cells j={j} n={n} />}<div className="gj-line">{!hide && <p className="gj-idea">An idea, not an order: he opens and closes no trade.</p>}
-    <button type="button" className="gj-hide" onClick={flip} aria-expanded={!hide}>{hide ? "Show the Golden Judge" : "Hide the Golden Judge"}</button></div></div>;
+  const b = <button type="button" className="gj-hide" onClick={flip} aria-expanded={!hide}>{hide ? "Show the Golden Judge" : "Hide the Golden Judge"}</button>;
+  return <div className="gj-top">{hide ? b : <Cells j={j} n={n} end={b} />}</div>;
 }
 
-/** one line at the top of the dashboard: the word and the zone of the next hour. A tap opens the section */
-export function JudgeMini({ j: j0, m1, px, open, onOpen }: { j: JudgeData | null | undefined; m1: M1[]; px: number | null; open: boolean; onOpen: () => void }) {
-  const j = j0 ?? null, ms = useClock(); useNotes(j, m1, px, ms, open); if (j0 === undefined) return <div className="gj-mini gj-wait" aria-hidden="true" />; if (!j) return null; const n = nowOf(j, m1, px, ms, open); if (!n) return null;
-  return <button type="button" className={`gj-mini gj-${n.w.tone}`} onClick={onOpen} title="Open the Golden Judge"><span>Golden Judge</span><b className="gj-c"><Arrow w={n.x.word} />{n.w.name}</b>
-    <span>{n.stale || (n.x.low_1h == null ? `missing: ${n.x.missing}` : <>until {pkt(n.end)}: <b>{range(n.x.low_1h, n.x.high_1h)}</b></>)}{n.side === "failed" ? " · failed" : n.side === "way" ? " · going his way" : ""}</span></button>;
+/** the sounds and browser notices, on every view of the dashboard (30 Dec, user: the line at the top that stood here is gone) */
+export function JudgeNotes({ j, m1, px, open }: { j: JudgeData | null | undefined; m1: M1[]; px: number | null; open: boolean }) {
+  const ms = useClock(); useNotes(j ?? null, m1, px, ms, open); return null;
 }
 
 // ---- sounds and browser notices, each with its own on / off, off at the start

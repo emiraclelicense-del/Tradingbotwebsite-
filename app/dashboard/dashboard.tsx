@@ -18,7 +18,7 @@ import Results from "./results";
 import Switches from "./switches";
 import GridSwitches, { SwitchLog } from "./grid-switches";
 import ProductSwitches from "./product-switches";
-import { JudgeMini, JudgeSection, useJudge } from "../judge/judge";
+import { JudgeNotes, JudgeSection, useJudge } from "../judge/judge";
 // the Golden Replay (Lightweight Charts) loads only when its tab is opened
 const ReplayView = dynamic(() => import("../replay/replay-view"), { ssr: false, loading: () => <p className="gd-empty">Loading the replay…</p> });
 import { HIDDEN_MAX, watchTvSync } from "../golden-demos/tvwatch";
@@ -290,7 +290,7 @@ export default function GoldenDashboard() {
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
         {nSw > 0 && isGrid && <span className="gd-tag-sw">{nSw} Golden Grid switch{nSw > 1 ? "es" : ""} changed · what-if, not saved <button type="button" className="gd-tag-btn" onClick={() => setGsw({})}>Reset</button></span>}
       </p>
-      <JudgeMini j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} onOpen={() => setJudgeOn(true)} />
+      <JudgeNotes j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} />
       {!present && <>
         {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}
         <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}{judge !== null && <button type="button" disabled={!judge} style={judge ? undefined : { visibility: "hidden" }} className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}</div>

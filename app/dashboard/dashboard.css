@@ -561,7 +561,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-aset{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
 .gd-live-aset .gd-dim{opacity:.6}
 .gd-live-log ul{margin:0;padding:0 0 0 16px;max-height:220px;overflow:auto;font-size:12.5px}
-.gd-live-toast{border:1px solid var(--gd-accent);border-radius:10px;padding:6px 10px;background:color-mix(in srgb,var(--gd-accent) 14%,var(--gd-card));font-size:13px}
+.gd-live-toast{position:absolute;top:26px;left:8px;z-index:5;max-width:calc(100% - 90px);pointer-events:none;border:1px solid var(--gd-accent);border-radius:10px;padding:6px 10px;background:color-mix(in srgb,var(--gd-accent) 14%,var(--gd-card));font-size:13px}
 .gd-live-toast p{margin:2px 0}
 .gd-live-panel{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .gd-live-panel div{background:var(--gd-card2);border:1px solid var(--gd-border);border-radius:10px;padding:8px 10px;min-width:0}

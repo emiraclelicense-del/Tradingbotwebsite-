@@ -37,8 +37,9 @@ export function notify(text: string) {
 }
 
 // what the checks need at one 1-minute close
-export type OpenSnap = { key: string; label: string; dir: number; e: number; hit: boolean; stop: number | null; emg: number | null; m5Stop: number | null };
-export type Snap = { now: number; px: number | null; pxMin: number; open: OpenSnap[]; closed: { key: string; label: string; v: number }[];
+export type OpenSnap = { key: string; label: string; dir: number; e: number; hit: boolean; stop: number | null; emg: number | null; m5Stop: number | null; old?: boolean };
+// old (30 Dec) = entered or closed more than 30 minutes ago: learnt, but not told as news (a switch or a filter had brought it on the page)
+export type Snap = { now: number; px: number | null; pxMin: number; open: OpenSnap[]; closed: { key: string; label: string; v: number; old?: boolean }[];
   whole: { t: number; v: number }[]; m5Close: { m: number; c: number } | null; feedGap: { from: number; to: number } | null; demo: { key: string; text: string }[] | null };
 export type Memory = { seeded: boolean; open: Set<string>; hit: Set<string>; closed: Set<string>; near: Map<string, number>; m5: Set<string>; gb: Map<string, number>; feed: Set<string>; demo: Set<string> };
 export const newMemory = (): Memory => ({ seeded: false, open: new Set(), hit: new Set(), closed: new Set(), near: new Map(), m5: new Set(), gb: new Map(), feed: new Set(), demo: new Set() });
@@ -49,7 +50,7 @@ export function check(S: Snap, M: Memory, on: AlertSet): { k: AlertKey; text: st
   const out: { k: AlertKey; text: string; tone: "good" | "bad" | "info" }[] = [], first = !M.seeded;
   const say = (k: AlertKey, text: string, tone: "good" | "bad" | "info") => { if (!first && on[k]) out.push({ k, text, tone }); };
   for (const o of S.open) {
-    if (!M.open.has(o.key)) { M.open.add(o.key); say("open", `Opened: ${o.label} at ${o.e.toFixed(2)}`, "info"); }
+    if (!M.open.has(o.key)) { M.open.add(o.key); if (!o.old) say("open", `Opened: ${o.label} at ${o.e.toFixed(2)}`, "info"); }
     if (o.hit && !M.hit.has(o.key)) { M.hit.add(o.key); say("t1", `First target hit: ${o.label}`, "good"); }
     // within $2 of the stop or the emergency stop (again only after the price went $4 away)
     if (S.px != null) for (const [lvl, name] of [[o.stop, "stop"], [o.emg, "emergency stop"]] as const) {
@@ -61,7 +62,7 @@ export function check(S: Snap, M: Memory, on: AlertSet): { k: AlertKey; text: st
     if (o.m5Stop != null && S.m5Close) { const id = `${o.key}|${S.m5Close.m}`;
       if ((S.m5Close.c - o.m5Stop) * o.dir < 0 && ![...M.m5].some((x) => x.startsWith(`${o.key}|`))) { M.m5.add(id); say("m5", `${o.label}: M5 close ${S.m5Close.c.toFixed(2)} beyond ${o.m5Stop.toFixed(2)} (second close 1 of 2)`, "bad"); } }
   }
-  for (const c of S.closed) if (!M.closed.has(c.key)) { M.closed.add(c.key); say("close", `Closed: ${c.label} ${money(c.v)}`, c.v > 0 ? "good" : c.v < 0 ? "bad" : "info"); }
+  for (const c of S.closed) if (!M.closed.has(c.key)) { M.closed.add(c.key); if (!c.old) say("close", `Closed: ${c.label} ${money(c.v)}`, c.v > 0 ? "good" : c.v < 0 ? "bad" : "info"); }
   // give-back: today's total (closed + open) down $10k / $20k / $30k from its high of the last 30 minutes (once per level and high)
   const W = S.whole, last = W[W.length - 1];
   if (last) { const w30 = W.filter((x) => x.t >= last.t - 30 * 60000); let hi = w30[0];

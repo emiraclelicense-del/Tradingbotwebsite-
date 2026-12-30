@@ -52,7 +52,7 @@ export default function Today({ f, prods, live, candles, readAt, dots, utc, d0, 
 
     {/* 22 Dec, items 10-11: the live chart with live trade monitoring, higher up, full screen with the whole-day line under it */}
     <Card title="Live chart" sub="drag, pinch or wheel to move and zoom (older candles come by themselves, back to 1 September 2026); drag the price or time scale to stretch; double-click the price scale for the automatic fit · PKT times · tap a trade below to see it on the chart" cls="gd-big">
-      <LiveChart judge={judge} product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} keepQ={!!p.g.quarter?.now?.keep} closed={D.closed} marks={marksOf(D, p, d0, f)} notOn={notOnOf(D, p)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
+      <LiveChart view={JSON.stringify(f)} judge={judge} product={f.product} candles={candles} readAt={readAt} bk={bk} adj={D.adj} keepQ={!!p.g.quarter?.now?.keep} closed={D.closed} marks={marksOf(D, p, d0, f)} notOn={notOnOf(D, p)} skipped={skippedOf(p, d0)} dots={dots} whole={pts} tiles={T} high={R.high?.whole ?? null} topAt={topAt} top={top}
         under={<div className="gd-live-under"><h4>Whole day, minute by minute</h4><DayLine pts={pts} utc={utc} /></div>} />
     </Card>
 

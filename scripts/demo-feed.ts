@@ -17,7 +17,7 @@
 // mode. For a test on paper: other positions of the switch in the environment variable QSW (JSON as in quarter-switch.ts), with another
 // out folder; the accounts' text is not touched.
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check|wait]
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
 import { demoFeedText, keepMissing, recentRows, rowKeys, waitList } from "../app/dashboard/demo-feed";
 import type { Product } from "../app/dashboard/model";
@@ -25,6 +25,7 @@ import type { Waits } from "../app/golden-demos/waiting";
 import { tradingDayOf } from "../app/trading-day";
 import { nyMin } from "../app/golden-demos/h1";
 import { readQSw } from "../app/golden-demos/quarter-switch";
+import { putFile } from "./put-file";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
 const [p, out, fromArg = "", url = "http://127.0.0.1:3000/api/golden-data", mode = ""] = process.argv.slice(2) as [Product, string, string?, string?, string?];
@@ -88,23 +89,23 @@ if (mode === "wait") {
   const O = new Map(old.map((x) => [x.key, x])), N = new Set(list.map((x) => x.key)), show = (x: W) => [x.key.replace(/\|/g, " "), x.st, x.side, x.type, x.level, x.stop, x.lot, x.target, x.part].join("|"), ev: string[] = [], T = new Date(now).toISOString();
   for (const x of list) { const y = O.get(x.key); if (!y) ev.push(`${T}|+|${show(x)}|${px}`); else if (show(y) !== show(x)) ev.push(`${T}|~|${show(x)}|${px}`); }
   for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
-  writeFileSync(`${file}.tmp`, JSON.stringify({ at: now, px, list, seen, hold })); renameSync(`${file}.tmp`, file);
+  putFile(file, JSON.stringify({ at: now, px, list, seen, hold }));
   const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}|${data.readAt ?? ""}`];
   for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
   for (const [k, h] of Object.entries(hold)) txt.push(["D", sp(k), String(h.got ? h.got + 90000 : h.until)].join("|"));
   for (const k of new Set([...Object.keys(seen), ...Object.keys(hold)])) if (have.has(k) && !young.has(k)) txt.push(`N|${sp(k)}`);
-  const tf = `${out}/wait_${p}.txt`; writeFileSync(`${tf}.tmp`, `${txt.join("\n")}\nWE|end\n`); renameSync(`${tf}.tmp`, tf);
+  putFile(`${out}/wait_${p}.txt`, `${txt.join("\n")}\nWE|end\n`);
   if (ev.length) appendFileSync(`${out}/waitlog_${p}_${day}.txt`, `${ev.join("\n")}\n`);
   console.log(`${T} ${p}: ${near} levels near ${px}, ${list.filter((x) => x.st === "wait").length} would wait, ${list.filter((x) => x.st !== "wait").length} refused, ${ev.length} changes, ${Math.round((Date.now() - t0) / 100) / 10} s`);
   process.exit(0);
 }
 const { data, res } = await read(isLight && full ? whole(q0()) : u0.toString(), isLight ? whole(q0()) : "");
 for (const from of froms) {
-  const file = `${out}/${p}_${from}.txt`, tmp = `${file}.tmp`;
+  const file = `${out}/${p}_${from}.txt`;
   const last = text0(file), given = new Set(last.split("\n").filter((l) => l.startsWith("O|")).map((l) => l.split("|")[1]));
   const { text, kept } = keepMissing(last, demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder", given), rowKeys(data), Date.now());
   if (kept.length) { const keys = kept.map((l) => l.split("|").slice(0, 2).join(" ")).join(", "), kf = `${out}/kept_${p}.txt`; if (text0(kf).trimEnd().split("\n").at(-1)?.slice(25) !== keys) appendFileSync(kf, `${new Date().toISOString()} ${keys}\n`); }
-  writeFileSync(tmp, text); renameSync(tmp, file);
+  putFile(file, text);
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);
 }
 console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""} mark ${res.headers.get("x-mark") || "-"}${full ? " all rows" : ""}${res.headers.get("x-ms") ? ` (${res.headers.get("x-ms")} ms)` : ""}, ${Math.round((Date.now() - t0) / 100) / 10} s`);

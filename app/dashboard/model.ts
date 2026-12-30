@@ -1,14 +1,14 @@
 // Golden Dashboard (18 Dec design): the shared model of the page. One product at a time (Golden Grid, Golden Signals,
 // Golden Harvest), each at its own lots and its own exit, from the same engine as its own page; the filters of Part 1 act on
 // every product the same way.
-import { BLANK, ONE_LOT, COST, GRID_SW, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
+import { BLANK, ONE_LOT, COST, gridSw, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { qAt } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, HV_BO_RISK, HV_SW, hvGolden, hvPicks, hvRecord } from "../golden-harvest/harvest";
+import { HV_ACCT, HV_BO_RISK, hvBoOn, hvGolden, hvPicks, hvRecord, hvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -37,7 +37,7 @@ export const DEFAULT_FILTERS: Filters = { product: "grid", play: -1, tf: [], sid
 const BASE = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" as const, side: "all" as const, res: "all" as const, strat: -1, demo: false };
 // sw: the switches turned the other way on the dashboard's Switches tab (user 22 Dec; a what-if for this page only, not saved)
 // qHow (28 Dec note, part 2, hold a quarter): the page's position on the whole record, or each day's own position (the demo account)
-export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}, lp: LotPlan | null = null, qHow: "page" | "demo" = "page") => computeGolden(data, { ...BASE, loading, ...GRID_SW, ...sw, lp, qz: qzOf(data, qHow) });
+export const gridOf = (data: GoldenData, loading: boolean, sw: Record<string, boolean> = {}, lp: LotPlan | null = null, qHow: "page" | "demo" = "page") => computeGolden(data, { ...BASE, loading, ...gridSw(data, sw), lp, qz: qzOf(data, qHow) });
 // 24 Dec (team, compounding option): the products at an account line's lots (Fixed / Ladder / Weekly) for the period [from, to):
 // the trades of each product's account card (Golden Grid with its open trades; Golden Signals the Wide list without the tests, as
 // the dashboard's Golden Signals); a trade the line does not place is skipped with its reason
@@ -107,17 +107,17 @@ export function productOf(product: Product, data: GoldenData, grid: G, loading: 
   // Golden Harvest: the Harvest page's own record (18 Dec test, item 3): every Golden Grid trade (Harvest's switches) at 0.05 x
   // its factor, a signal or a test trade in place of the trade of the same key at its own lot, then the $50,000 plan's 3 % cut and
   // the trades it leaves out (not placed) - each trade's lot, Golden Map result and exit exactly as on the Harvest page
-  const hg = hvGolden(data, HV_SW, "all", "", "", loading), rec0 = hvRecord(hg, src, HV_SW), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
+  const hs = hvSw(data), hg = hvGolden(data, hs, "all", "", "", loading), rec0 = hvRecord(hg, src, hs), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
   const by = new Map<string, Row>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const r of hg.all) by.set(keyOf(r), r);
   for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }
   for (const { r } of src.tests) { by.set(keyOf(r), r); tier.set(keyOf(r), "Test"); }
   // 24 Dec: the Golden Breakouts at $300 (Harvest switch hbo)
-  const boT = HV_SW.hbo ? src.bo().filter((b) => b.taken) : [];
+  const boT = src.bo().filter((b) => b.taken && hvBoOn(hs, b));
   for (const b of boT) { by.set(b.key, boRowOf(b)); tier.set(b.key, "Breakout"); }
   // 28 Dec: the row of a trade = the row the plan picked (its lot, result and exit), also for a signal's or test's trade that the
   // plan takes as a Golden Grid trade or on the Reclaim line: the other row of the same key has another exit
-  const picks = hvPicks(hg, src, HV_SW);
+  const picks = hvPicks(hg, src, hs);
   for (const [k, p] of picks) by.set(k, p.r);
   const rows: Row[] = [];
   for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
@@ -261,7 +261,7 @@ export const boRowOf = (b: BoRow): Row => {
     rl: { lh: true, inS: true, inR: true, raw: true, pl: g, marks: [], t0: iso, sk: g, sp: g, gd: g, k: null } } as Row;
 };
 function breakoutProd(data: GoldenData, grid: G): Prod {
-  const all = data.bo?.length ? boRows(data.bo, data.gt ?? gridTakenOf(grid), data.bk ?? null) : [];
+  const all = data.bo?.length ? boRows(data.bo, data.gb ?? data.gt ?? gridTakenOf(grid), data.bk ?? null) : [];
   const rows: Row[] = [], lot = new Map<string, number>(), tier = new Map<string, string>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const b of all) {
     if (!b.taken || b.dist == null) continue;

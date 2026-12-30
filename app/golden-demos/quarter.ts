@@ -72,7 +72,7 @@ function clockOut(P: PX, t: PTrade, end: number): QOut {
 type D1 = Record<string, [number, number, number, number]> | undefined;
 export type BoOpen = { t: number; x: number | null; s: number };
 // the taken Golden Breakouts (the server's list of taken Golden Grid trades gives their point)
-export const boOpens = (data: GoldenData) => (data.bo?.length ? boRows(data.bo, data.gt ?? [], data.bk ?? null) : []).filter((b) => b.taken).map((b) => ({ t: b.t, x: b.x, s: b.s }));
+export const boOpens = (data: GoldenData) => (data.bo?.length ? boRows(data.bo, data.gb ?? data.gt ?? [], data.bk ?? null) : []).filter((b) => b.taken).map((b) => ({ t: b.t, x: b.x, s: b.s }));
 const dayFirst = new WeakMap<PX, Map<string, { o: number; from: number; h: number; l: number }>>();
 function dayStat(P: PX, day: string) {
   let mp = dayFirst.get(P); if (!mp) { mp = new Map(); dayFirst.set(P, mp); }

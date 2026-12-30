@@ -52,6 +52,8 @@ import { actualStatus } from "../../news/status";
 const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not released yet; checking = released less than 30 minutes ago, looked for every minute; pending = released 30 minutes ago or more and still missing (not zero); no_figure = a release without a number (statement, speech, holiday)";
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
+import { bookedTl, nowSw } from "../../golden-demos/switch-log";
+import { switchChanges } from "../../switch-store";
 import { nextSet, posText, qzOf, setOf, type QZ } from "../../golden-demos/quarter-switch";
 import { partsChanged, partsKeys, partsRow } from "../../golden-demos/parts-paper";
 import { boOpens, qAt, Q_FORMS, Q_NO_BO, qInPeriod, quarterJson } from "../../golden-demos/quarter";
@@ -62,7 +64,7 @@ import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day"
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
-import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
+import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, hvSw, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
 import { MT5_TOOL, mt5Read } from "./mt5";
@@ -221,6 +223,8 @@ const TOOLS = [
         switch_v1_shanghai: { type: "string", description: "17 Dec 'V1 Shanghai volume': direction = sign of the sum of sign(close - open) x tick volume of the 1-minute candles 01:00-01:14 UTC; a Bounce M1-M5 entered 01:15-02:14 UTC against it is skipped: on or off (default)" },
         switch_n1_ny_lock: { type: "string", description: "17 Dec 'N1 New York lock': no new entry 08:00-17:00 New York while the trading day's closed Golden Map profit (lot used, after cost, closed by the entry minute) is $100,000 or more: on or off (default)" },
         switch_q1_quiet_strike: { type: "string", description: "17 Dec 'Q1 quiet day holds Strike': once a taken Reclaim M1-M6 got 'Strike (quiet day, H1 ADX ...)', every later Reclaim M1-M6 of that trading day keeps Strike instead of 'Run (H1 ADX ...)': on or off (default)" },
+        switch_wait_retracement: { type: "string", description: "30 Dec 'Wait for the retracement' (Golden Grid and the Golden Grid trades of Golden Harvest): 05:00-12:59 PKT, no new sell just after a fresh low (under 4 hours old, price less than 0.3 of a usual day above it) while M30 has turned up, H1 not, H4 is down (close under EMA 50, EMA 20 under EMA 50) and EURUSD M15 has not closed higher than at the low; a buy the mirror; after every other rule, before the Side stop. on / off; default = the page's position, booked from the minute it was turned on; a value that differs from it counts for every trade" },
+        switch_market_turn: { type: "string", description: "30 Dec 'Market turn' in place of Double turn pause and Bull to Bear Asia only: a trade of tide 0-3 is skipped when either sign is there, a trade of tide 4 only when both are. on / off; default = the page's position, booked from the minute it was turned on" },
         switch_double_turn: { type: "string", description: "18 Dec 'Double turn pause' (dot switch): H1 structure UP / DOWN (close beyond the highest high / lowest low of the previous N closed H1 candles, H1 candles from 1 Oct); a turn within 6 hours of the turn before = no new entry on any play for the pause length (double_turn_length): on (default) or off" },
         double_turn_length: { type: "string", description: "18 Dec v2: how long the Double turn pause lasts: until_clear (default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or 4_hours; a new double turn inside starts it again" },
         switch_bull_bear_asia: { type: "string", description: "18 Dec v2 'Bull→Bear Asia only' (dot switch): while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry on any play 05:00-21:00 UTC: on (default) or off" },
@@ -476,8 +480,9 @@ const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux"
 // the page's filters from the tool arguments (defaults = the page's defaults); also used by the zones tool
 const oo = (v: unknown, d: "on" | "off") => pick(v, ["on", "off"] as const, d) === "on";
 // 23 Dec: the connector opens with the page's switch settings (GRID_SW), for every switch, also every new one
-const dd = (k: keyof typeof GRID_SW): "on" | "off" => (GRID_SW[k] ? "on" : "off");
+// 30 Dec: with the changes made on the page; a switch left as it is now is booked with its history (tl), one asked for another way counts for every trade
 function goldenFilter(a: Record<string, unknown>) {
+  const swl = switchChanges(), nowG = nowSw("grid", swl, GRID_SW), dd = (k: keyof typeof GRID_SW): "on" | "off" => (nowG[k] ? "on" : "off");
   const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
   const demo = pick(a.source, ["script", "demo"] as const, "script") === "demo";
   const dFrom = ymd(a.from), dTo = ymd(a.to);
@@ -493,7 +498,7 @@ function goldenFilter(a: Record<string, unknown>) {
     gbl: oo(a.switch_give_back, dd("gbl")), hl: oo(a.switch_hour_lots, dd("hl")), ss: oo(a.switch_side_stop, dd("ss")), bo2: oo(a.switch_two_breakouts, dd("bo2")), af: oo(a.switch_afternoon_lots, dd("af")),
     dtm: (pick(a.double_turn_length, ["until_clear", "4_hours"] as const, (GRID_SW.dtm as string) === "4h" ? "4_hours" : "until_clear") === "4_hours" ? "4h" : "clear") as "4h" | "clear",
     bba: oo(a.switch_bull_bear_asia, dd("bba")), nyr: oo(a.switch_ny_first_hour_release, dd("nyr")), a1s: oo(a.switch_rebound_3zone, dd("a1s")), b24: oo(a.switch_bounce_24h, dd("b24")),
-    d2: oo(a.switch_d2_rebuilt, dd("d2")),
+    d2: oo(a.switch_d2_rebuilt, dd("d2")), rw: oo(a.switch_wait_retracement, dd("rw")), mt: oo(a.switch_market_turn, dd("mt")),
     qa: oo(a.switch_q1a, dd("qa")), qa4: oo(a.switch_q1a_tide4, dd("qa4")), qb: oo(a.switch_q1b, dd("qb")), qc: oo(a.switch_q1c, dd("qc")), qd: oo(a.switch_q1d, dd("qd")), qe: oo(a.switch_q1e, dd("qe")),
     sc: oo(a.switch_second_close, dd("sc")), scT: ({ item1: "i1", bounces_all_tides: "ball", tide4: "t4" } as const)[pick(a.second_close_scope, ["item1", "bounces_all_tides", "tide4"] as const, ({ i1: "item1", ball: "bounces_all_tides", t4: "tide4" } as const)[GRID_SW.scT])], scN: [2, 3].includes(Number(a.second_close_closes)) ? Number(a.second_close_closes) : GRID_SW.scN,
     sc15: oo(a.switch_second_close_15, dd("sc15")), scF: oo(a.switch_second_close_further, dd("scF")),
@@ -501,15 +506,15 @@ function goldenFilter(a: Record<string, unknown>) {
     wsw: oo(a.switch_w_against_daily, dd("wsw")), na11: oo(a.switch_na11, dd("na11")),
     nyl: oo(a.switch_ny_lock, dd("nyl")), nylD: (() => { const v = Number(a.ny_lock_day_line), w = [5000, 6000, 8000].includes(v) ? v * 10 : v; return [50000, 60000, 80000].includes(w) ? w : GRID_SW.nylD; })(), nylK: [1.5, 1.25, 1].includes(Number(a.ny_lock_atr)) ? Number(a.ny_lock_atr) : GRID_SW.nylK,
     // 23 Dec notes 3 / 5: off / paper / on, the page's opening setting by default (GRID_SW)
-    ...(() => { const m3 = (v: unknown, on: boolean, p: boolean) => pick(v, ["off", "paper", "on"] as const, on ? "on" : p ? "paper" : "off"), md3 = m3(a.switch_move_day, GRID_SW.md, GRID_SW.mdP), gm3 = m3(a.switch_good_morning, GRID_SW.gm, GRID_SW.gmP);
+    ...(() => { const m3 = (v: unknown, on: boolean, p: boolean) => pick(v, ["off", "paper", "on"] as const, on ? "on" : p ? "paper" : "off"), md3 = m3(a.switch_move_day, nowG.md, GRID_SW.mdP), gm3 = m3(a.switch_good_morning, nowG.gm, GRID_SW.gmP);
       const n3 = (v: unknown, ok: number[], d: number) => (ok.includes(Number(v)) ? Number(v) : d);
       return { md: md3 === "on", mdP: md3 !== "off", mdLn: n3(a.move_day_line, [0.1, 0.2, 0.3], GRID_SW.mdLn), mdU: n3(a.move_day_target, [20, 25, 28, 30], GRID_SW.mdU), mdS: n3(a.move_day_step, [7, 9, 11, 12], GRID_SW.mdS),
         mdE: n3(Number(a.move_day_entries_before_pkt) * 60 - 300, [660, 780, 900], GRID_SW.mdE), gm: gm3 === "on", gmP: gm3 !== "off", gmU: n3(a.good_morning_target, [20, 25, 30], GRID_SW.gmU), gmS: n3(a.good_morning_step, [7, 9, 11], GRID_SW.gmS) }; })(),
     // 24 Dec (team, message 1): Quiet Tide off / paper / on; Second chance paper / off with its lot and Side stop settings
-    ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, GRID_SW.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.sch ? "on" : GRID_SW.schP ? "paper" : "off");
+    ...(() => { const q3 = pick(a.switch_quiet_tide, ["off", "paper", "on"] as const, nowG.qt ? "on" : GRID_SW.qtP ? "paper" : "off"), s2 = pick(a.switch_second_chance, ["off", "paper", "on"] as const, GRID_SW.sch ? "on" : GRID_SW.schP ? "paper" : "off");
       return { qt: q3 === "on", qtP: q3 !== "off", sch: s2 === "on", schP: s2 !== "off", schH: pick(a.second_chance_lot, ["full", "half"] as const, GRID_SW.schH ? "half" : "full") === "half", schO: pick(a.second_chance_side_stop, ["ignored", "obeyed"] as const, GRID_SW.schO ? "obeyed" : "ignored") === "obeyed" }; })(),
     rtc: oo(a.switch_rebound_two_close, dd("rtc")), rtcN: [1, 2, 3].includes(Number(a.rebound_two_close_closes)) ? Number(a.rebound_two_close_closes) : GRID_SW.rtcN, rtcE: [1.5, 2].includes(Number(a.rebound_two_close_emergency)) ? Number(a.rebound_two_close_emergency) : GRID_SW.rtcE };
-  return { f, strat, demo };
+  return { f: { ...f, tl: bookedTl("grid", swl, f, GRID_SW) }, strat, demo };
 }
 
 // a yes / no argument: true, also when a client sends it as text
@@ -1051,8 +1056,9 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
   if (name === "golden_harvest") {
     const data = await goldenForTools(pub);
     if (data.error) throw new Error(data.error);
-    const sw: HvSw = { ...HV_SW };
-    if (typeof a.switches === "string") for (const kv of a.switches.split(",")) { const [k, v] = kv.split("=").map((x) => x.trim().toLowerCase()); if (k in sw && (v === "on" || v === "off")) sw[k as HvKey] = v === "on"; }
+    const want: Partial<Record<HvKey, boolean>> = {}, board = nowSw("harvest", data.swl, HV_SW);
+    if (typeof a.switches === "string") for (const kv of a.switches.split(",")) { const [k, v] = kv.split("=").map((x) => x.trim().toLowerCase()); if (k in HV_SW && (v === "on" || v === "off")) want[k as HvKey] = v === "on"; }
+    const sw: HvSw = hvSw(data, want);
     const days = pick(a.period, ["all", "today", "yesterday", "week", "lastweek", "month", "lastmonth", "custom"] as const, "all") as GDay;
     const ymd = (v: unknown, d: string) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : d);
     const g = hvGolden(data, sw, days, ymd(a.from, "2026-10-26"), ymd(a.to, new Date().toISOString().slice(0, 10)));
@@ -1079,7 +1085,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
             by_day: M.days.filter((d) => d.n > 0 || Math.abs(d.with - d.without) >= 0.005).map((d) => ({ day: d.day, trades_changed: d.n, board: m2(d.with), paper: m2(d.without) })) }; }) } : {}) },
       hold_a_quarter: !asked(a.quarter_paper) ? "off, on paper: ask with quarter_paper: true (a few seconds)" : (() => { const P = qInPeriod(rec);
         return quarterJson({ P, T: sizeTrades(P, 1, HV_ACCT, "none", true).T, line: (p) => acctLine(p, HV_SPEC, "ladder", data.four), elig: (x) => (tier.get(x.key) ?? 0) === 0 }, data.four, data.d1, boOpens(data), [Q_FORMS[0], Q_NO_BO, ...Q_FORMS.slice(1)], qDay(a.quarter_entry)); })(),
-      switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== HV_SW[k]),
+      switches_changed_from_default: (Object.keys(HV_SW) as HvKey[]).filter((k) => sw[k] !== board[k]),
       at_lot_plan: hv ? { ...sum(hv.st), won: hv.won, lost: hv.st.n - hv.won, win_rate_pct: hv.st.n ? Math.round((hv.won / hv.st.n) * 1000) / 10 : null } : null,
       parts: hv ? Object.fromEntries(HV_PART.map((p, k) => [p, { trades: hv.parts[k].n, lots: m2(hv.parts[k].lots), profit_after_cost: m2(hv.parts[k].usd), won: hv.parts[k].won }])) : null,
       by_week: hv ? [...hv.weeks.map((w) => ({ week_of: w.k, trades: w.n, lots: m2(w.lots), profit_after_cost: m2(w.usd), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })),

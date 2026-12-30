@@ -3,7 +3,7 @@
 // at its base lot, a signal once at its signal lot (Top / Core / Wide), the test trades; Golden Map exit, after the $17 cost.
 // The switches here act on Harvest's Golden Grid trades only (the Golden Grid page and Golden Signals keep their own); the signal
 // and test trades follow the Golden Signals lists. 17 Dec part 2: the $50,000 account at 1.25 x with its account stop.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import { supabase } from "../supabase";
 import { watchTvSync } from "../golden-demos/tvwatch";
@@ -20,7 +20,8 @@ import SwitchCards from "../switch-cards/cards";
 import { isOn } from "../dashboard/switch-fams";
 import { DayStateBar, PaperLineTables } from "../golden-demos/paper-lines-view";
 import { PP_KEYS, ppFigures } from "../golden-demos/paper-lines";
-import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey } from "./harvest";
+import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, hvWithout, type HvKey as SwKey, type HvSw } from "./harvest";
+import { bookedTl, nowSw } from "../golden-demos/switch-log";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -44,7 +45,13 @@ export default function GoldenHarvestPage() {
     load(false).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
     return () => { alive = false; stop(); };
   }, []);
-  const [sw, setSw] = useState<Record<SwKey, boolean>>(SW);
+  const [swSet, setSw] = useState<Record<SwKey, boolean>>(SW);
+  // 30 Dec: Harvest's board now (with the changes made on the page); its trades are booked with the switches of their entry minute, a switch
+  // set another way here counts for every trade
+  const board = useMemo(() => nowSw("harvest", data.swl, SW), [data.swl]);
+  const boardWas = useRef<Record<SwKey, boolean>>(SW);
+  useEffect(() => { const was = boardWas.current; boardWas.current = board; if (was !== board) setSw((o) => { const n = { ...o }; for (const k of Object.keys(board) as SwKey[]) if (board[k] !== was[k]) n[k] = board[k]; return n; }); }, [board]);
+  const sw = useMemo((): HvSw => ({ ...swSet, tl: bookedTl("harvest", data.swl, swSet, SW) }), [swSet, data.swl]);
   const [days, setDays] = useState<DayMode>("all");
   const [dFrom, setDFrom] = useState("2026-10-26");
   const [dTo, setDTo] = useState(() => new Date().toISOString().slice(0, 10));
@@ -100,9 +107,9 @@ export default function GoldenHarvestPage() {
     (async () => { for (const f of HV_MD_FORMS) { await new Promise((r) => setTimeout(r, 400)); if (stop) return; out[f.k] = hvMdPaper(data, src, sw, per, g.from, g.to, f.k); setMdp({ key: mdKey, v: { ...out } }); } })();
     return () => { stop = true; };
   }, [mdKey, loading, src, data, sw, per, g.from, g.to]);
-  const onN = Object.values(sw).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === SW[k]);
+  const onN = Object.values(swSet).filter(Boolean).length, isDef = (Object.keys(SW) as SwKey[]).every((k) => sw[k] === board[k]);
   // the switches turned the other way from the Harvest board (a what-if on this page)
-  const chg = useMemo(() => Object.fromEntries(Object.entries(sw as Record<string, boolean>).filter(([k, v]) => v !== isOn(SW, k))), [sw]);
+  const chg = useMemo(() => Object.fromEntries(Object.entries(swSet as Record<string, boolean>).filter(([k, v]) => v !== isOn(board, k))), [swSet, board]);
 
   return <LotsCtx.Provider value={{ lots, acct: lots === "page" ? 0 : ACCT }}><main className="dark-theme gm-page gm-hv">
     <SiteNav />
@@ -116,13 +123,13 @@ export default function GoldenHarvestPage() {
       <p className="period-line">{loading ? "Loading…" : `${g.dayLabel} · closed trades from 26 Oct`}</p>
     </fieldset>
     <details className="gm-switches" open={swOpen} onToggle={(e) => setSwOpen((e.target as HTMLDetailsElement).open)}><summary>Harvest switches · {onN} of {Object.keys(SW).length} on{isDef ? " (Harvest default)" : ""} · click to change</summary>
-      <p className="gm-plan-what gm-hv-note">These act on Harvest&apos;s Golden Grid trades only (signals and tests follow the Golden Signals lists, switches off). The lot switches change the Golden Grid trades&apos; base lot 0.05. {!isDef && <button type="button" className="gm-link" onClick={() => setSw(SW)}>Back to the Harvest default</button>}</p>
+      <p className="gm-plan-what gm-hv-note">These act on Harvest&apos;s Golden Grid trades only (signals and tests follow the Golden Signals lists, switches off). The lot switches change the Golden Grid trades&apos; base lot 0.05. {!isDef && <button type="button" className="gm-link" onClick={() => setSw(board)}>Back to the Harvest default</button>}</p>
       {/* 23 Dec note 6: the switches as cards with the Harvest account with each one on and off (the board's own switches) */}
       <SwitchCards p="harvest" data={data} loading={loading} on={swOpen} from={g.from} to={g.to} label={g.dayLabel} chg={chg} title="Golden Harvest switches"
-        onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(SW)} />
+        onSw={(k, v) => setSw((o) => ({ ...o, [k]: v }) as Record<SwKey, boolean>)} onReset={() => setSw(board)} />
     </details>
 
-    <p className="gm-plan-note gm-hv-note">Move-day targets: <b>{sw.md ? "ON" : "OFF"}</b>{sw.md === SW.md ? "" : " (changed here)"} · score line 0.2 at 09:00 PKT · first target ${HV_MD.mdU} · stop to the entry once ${HV_MD.mdS} in front (Strike, Run and Guard) · entries before 18:00 PKT · Bounces and Reclaims M1-M6 of Harvest&apos;s Golden Grid trades (signals, tests, breakouts and every lot as they are) · the demo account takes the same exits · 28 and 12 from the open of Mon 28 Dec 04:00 PKT · 25 and 9 and without the targets on paper below</p>
+    <p className="gm-plan-note gm-hv-note">Move-day targets: <b>{sw.md ? "ON" : "OFF"}</b>{sw.md === board.md ? "" : " (changed here)"} · score line 0.2 at 09:00 PKT · first target ${HV_MD.mdU} · stop to the entry once ${HV_MD.mdS} in front (Strike, Run and Guard) · entries before 18:00 PKT · Bounces and Reclaims M1-M6 of Harvest&apos;s Golden Grid trades (signals, tests, breakouts and every lot as they are) · the demo account takes the same exits · 28 and 12 from the open of Mon 28 Dec 04:00 PKT · 25 and 9 and without the targets on paper below</p>
 
     {!loading && <section className="table-card"><div className="table-title"><h2>Move-day targets · by trading day</h2><span className="tv-title-right">{g.dayLabel} · its lot plan (3 % cut), after cost · the board{sw.md ? ` (${HV_MD.mdU} and ${HV_MD.mdS})` : " (off)"} and two forms on paper</span></div>
       {mdp.key !== mdKey || !mdp.v.p1 ? <p className="gm-plan-note">Working out the paper forms (a few seconds)…</p>

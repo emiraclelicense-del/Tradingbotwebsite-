@@ -5,7 +5,7 @@
 // also its with / without figures of the 22 Dec changes, worked out on request (the same code as the Golden Harvest page).
 import { useMemo, useState } from "react";
 import type { GoldenData } from "../golden-demos/engine";
-import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../golden-harvest/harvest";
+import { HV_CHANGES, hvSw, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../golden-harvest/harvest";
 import { planSources } from "../golden-signals/report";
 import type { Product } from "./model";
 import { BOARD_PRODUCTS, board, boardLines, type BoardFam, type BoardState } from "../switch-cards/board";
@@ -52,11 +52,11 @@ function HarvestWithout({ data, loading }: { data: GoldenData; loading: boolean 
   const src = useMemo(() => (loading ? null : planSources(data)), [data, loading]);
   const run = () => {
     if (!src) return;
-    const tier = hvTier(src), full = hvStats(hvRecord(hvGolden(data, HV_SW, "all"), src, HV_SW), data.four, tier);
+    const hs = hvSw(data), tier = hvTier(src), full = hvStats(hvRecord(hvGolden(data, hs, "all"), src, hs), data.four, tier);
     if (!full) return;
     const base = { profit: full.st.profit, dd: full.st.eq.peak.usd }, out: Record<string, { profit: number; dd: number } | null> = {};
     setWo({ on: true, base, v: {} });
-    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, HV_SW, c), h = R ? hvStats(R, data.four, tier) : null;
+    (async () => { for (const c of HV_CHANGES) { await new Promise((r) => setTimeout(r, 30)); const R = hvWithout(data, src, hs, c), h = R ? hvStats(R, data.four, tier) : null;
       out[c.k] = h ? { profit: h.st.profit, dd: h.st.eq.peak.usd } : null; setWo({ on: true, base, v: { ...out } }); } })();
   };
   const B = wo.base;

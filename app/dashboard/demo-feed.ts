@@ -7,7 +7,7 @@ import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
 import { COST, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import { minutePx } from "../golden-demos/four";
-import { HV_NEW, HV_SW } from "../golden-harvest/harvest";
+import { HV_NEW, HV_SW, hvSw } from "../golden-harvest/harvest";
 import type { AcctMode } from "../golden-demos/acct-lines";
 import { boKey } from "../golden-breakout/breakout";
 
@@ -60,13 +60,13 @@ export function dayRows(data: GoldenData, day: string): GoldenData {
 const MIN = 60000, SETTLE = 4 * MIN;
 const sigChart = (play: number, tf: number) => (play === 0 ? tf >= 5 : play === 2 && tf >= 15);
 /** a Bounce / Rebound that Golden Harvest would leave out if it were a signal, at its entry t or in the two minutes after it */
-export function leftIfSignal(r: { play: number; tf: string; h1s?: { adx?: number | null } | null }, t: number): boolean {
+export function leftIfSignal(r: { play: number; tf: string; h1s?: { adx?: number | null } | null }, t: number, sw: { htop: boolean; hcw: boolean } = HV_SW): boolean {
   const tf = Number(r.tf); if (!sigChart(r.play, tf)) return false;
-  const core = r.play === 0 ? tf >= 10 : true, weak = HV_SW.htop && !((r.h1s?.adx ?? -1) >= HV_NEW.topAdx);
+  const core = r.play === 0 ? tf >= 10 : true, weak = sw.htop && !((r.h1s?.adx ?? -1) >= HV_NEW.topAdx);
   return [t, t + 2 * MIN].some((x) => {
     const d = new Date(x), pkt = (d.getUTCHours() + 5) % 24, early = pkt >= HV_NEW.early[0] && pkt < HV_NEW.early[1];
     if (d.getUTCHours() >= 13) return false;
-    return !core ? HV_SW.hcw && early : tf >= 20 ? weak : weak || (HV_SW.hcw && !early);
+    return !core ? sw.hcw && early : tf >= 20 ? weak : weak || (sw.hcw && !early);
   });
 }
 /** is the signal of the block of a trade entered at t still open: a row of that play and side in the 5 minutes up to it has no minute yet
@@ -106,9 +106,9 @@ function feedOf(data: GoldenData, live: LiveBar[], product: Product, from: strin
   // 30 Dec: a level that only waits gets no order when Harvest would leave it out as a signal; a trade there is given once the minute is
   // over and the block's signal stands (Golden Signals: every signal)
   const blockOpen = product === "signals" || product === "harvest" ? openBlock(data, now) : () => false;
-  const notYet = (r: Row, t: number) => {
+  const hs = hvSw(data), notYet = (r: Row, t: number) => {
     if (product === "signals") return !r.alone && !given.has(key(r)) && blockOpen(r.play, r.side, t);
-    if (product !== "harvest" || !leftIfSignal(r, t)) return false;
+    if (product !== "harvest" || !leftIfSignal(r, t, hs)) return false;
     return r.alone ? true : !given.has(key(r)) && (inMinute(t) || blockOpen(r.play, r.side, t));
   };
   for (const x of bk.rows) {

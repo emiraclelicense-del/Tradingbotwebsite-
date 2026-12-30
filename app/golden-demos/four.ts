@@ -10,8 +10,9 @@
 //    first = the average of the first 14 true ranges) of the closed H1 candles, by candle start (unix s).
 //  - Switch 6 (tide), 17 Dec version 2: h1 / m15 = the last closed H1 / M15 candle against its EMA 50, one character a
 //    minute like m5 (+, -, 0, ?); the day's run uses the same day open, high / low and H1 ATR as switch 3.
-export type FourData = { hb0?: number; hb?: string; pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
+export type FourData = { rw?: RetraceData; hb0?: number; hb?: string; pb?: number; px?: string; base: number; up: string; dn: string; m5: string; h1?: string; m15?: string; atr: Record<string, number>; days: Record<string, { o: number; s: number; hi: [number, number][]; lo: [number, number][] }> };
 import { beforeDayOpen, tradingDayOf } from "../trading-day";
+import type { RetraceData } from "./retrace";
 
 const TFS = [1, 2, 3, 4, 5, 6, 10, 15, 30, 60];
 

@@ -4,12 +4,13 @@
 // switches only, so these switches have no six-year figure.
 import { useMemo, useState } from "react";
 import { SWITCH_LOG, type GoldenData } from "../golden-demos/engine";
-import { HV_SW, hvGolden } from "../golden-harvest/harvest";
+import { HV_SW, hvGolden, hvSw } from "../golden-harvest/harvest";
 import { DayStateBar } from "../golden-demos/paper-lines-view";
 import { ALL_FILTERS as SIG_SW } from "../golden-signals/report";
 import SwitchCards from "../switch-cards/cards";
 import type { G, Product } from "./model";
 import { isOn } from "./switch-fams";
+import { nowSw } from "../golden-demos/switch-log";
 import { Card, tone } from "./ui";
 
 const k1 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(v / 1000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
@@ -33,16 +34,16 @@ export default function GridSwitches({ g, product, data, loading, fromMs, toMs, 
   const line = (k: number, pre = "What it did") => { const a = per[k]; if (a.n && kindOf(k) === "marked") return <>{pre === "What it did" ? "On paper" : pre}: {a.n} marked ({a.lost} won / {a.won} lost), without them <b className={tone(a.usd)}>{k1(a.usd)}</b></>;
     return a.n ? <>{pre}: {a.n} {kindOf(k)}, <b className={tone(a.usd)}>{k1(a.usd)}</b>{kindOf(k) === "skipped" ? (a.usd >= 0 ? " saved" : " given up") : ""}</> : <>{pre}: 0, no trade</>; };
   // 23 Dec: the state of the day and the TG light at the top of the board (Golden Harvest: from its own trades)
-  const hg = useMemo(() => (product === "harvest" && !loading ? hvGolden(data, HV_SW) : null), [product, loading, data]);
+  const hg = useMemo(() => (product === "harvest" && !loading ? hvGolden(data, hvSw(data)) : null), [product, loading, data]);
   const bar = <DayStateBar days={(hg ?? g).ppDays} className="swc-sub" />;
   const set = (f: (u: (o: Record<string, boolean>) => Record<string, boolean>) => void, base: object) => (k: string, v: boolean) => f((o) => { const n = { ...o }; if (v === isOn(base, k)) delete n[k]; else n[k] = v; return n; });
   if (product === "grid") return <SwitchCards p="grid" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={sw} onSw={onSw} onReset={onReset}
     note={<>{bar}<p className="swc-sub">Golden Grid what-if: every Golden Grid figure of this dashboard follows (not saved). &quot;What it did&quot; = the trades the rule itself skipped / took / changed (a loss skipped = saved, +); &quot;Switch on makes&quot; counts the knock-on on the later trades too.{T.nr.any > 0 ? ` ${T.nr.any} trades the replay could not reproduce are kept as they are.` : ""}</p></>}
     did={(l) => (l.lis.length ? <>{l.lis.map((x, i) => <span key={x}>{i ? " · " : ""}{line(x, i ? T.lines[x] : "What it did")}</span>)}</> : null)}
     paper={(k) => (PAPER_OF[k] ?? []).filter((x) => !T.on[x]).map((x) => <small key={x} className="swc-line" style={{ display: "block" }}><i>paper · </i>{line(x, T.lines[x])}</small>)} />;
-  if (product === "harvest") return <SwitchCards p="harvest" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={hsw} onSw={set(setHsw, HV_SW)} onReset={() => setHsw({})}
+  if (product === "harvest") return <SwitchCards p="harvest" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={hsw} onSw={set(setHsw, nowSw("harvest", data.swl, HV_SW))} onReset={() => setHsw({})}
     note={<>{bar}<p className="swc-sub">Starting from the Golden Harvest board; a what-if here changes these cards only (the Golden Harvest page has its own board).</p></>} />;
-  return <SwitchCards p="signals" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={ssw} onSw={set(setSsw, SIG_SW)} onReset={() => setSsw({})} />;
+  return <SwitchCards p="signals" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={ssw} onSw={set(setSsw, nowSw("signals", data.swl, SIG_SW))} onReset={() => setSsw({})} />;
 }
 
 export function SwitchLog() {

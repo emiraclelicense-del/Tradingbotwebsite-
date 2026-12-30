@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dropRowCache, GRID_SW } from "../../golden-demos/engine";
 import { goldenForTools } from "../../golden-snapshot";
 import { quarterSw } from "../../quarter-store";
-import { HV_CHANGES, HV_SW, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../../golden-harvest/harvest";
+import { HV_CHANGES, hvSw, hvGolden, hvRecord, hvStats, hvTier, hvWithout } from "../../golden-harvest/harvest";
 import { planSources } from "../../golden-signals/report";
 import { BOARD_PRODUCTS, board, boardLines } from "../../switch-cards/board";
 import { didOf, figOf, runOf, type Fig, type Run } from "../../switch-cards/compute";
@@ -141,8 +141,8 @@ export async function replayTool(name: string, a: A, pub: Db) {
       await breathe(300);
       const src = planSources(data); await breathe(1000);
       const tier = hvTier(src); await breathe(300);
-      const g = hvGolden(data, HV_SW, "all"); await breathe(1000);
-      const full = hvStats(hvRecord(g, src, HV_SW), data.four, tier); await breathe(300);
+      const hs = hvSw(data), g = hvGolden(data, hs, "all"); await breathe(1000);
+      const full = hvStats(hvRecord(g, src, hs), data.four, tier); await breathe(300);
       if (!full) throw new Error("no Golden Harvest figures");
       const base = { profit: full.st.profit, dd: full.st.eq.peak.usd };
       const changes: Record<string, unknown>[] = [];
@@ -152,7 +152,7 @@ export async function replayTool(name: string, a: A, pub: Db) {
         changes,
       };
       for (const c of HV_CHANGES) {
-          const s0 = Date.now(), R = hvWithout(data, src, HV_SW, c), h = R ? hvStats(R, data.four, tier) : null;
+          const s0 = Date.now(), R = hvWithout(data, src, hs, c), h = R ? hvStats(R, data.four, tier) : null;
           changes.push(h ? { change: c.label, without_profit: m2(h.st.profit), the_change_makes: m2(base.profit - h.st.profit), drawdown_with: m2(base.dd), drawdown_without: m2(h.st.eq.peak.usd) }
             : { change: c.label, without: "off on the board" });
           if (changes.length % 6 === 0) dropRowCache(data);   // the rows of each setting are kept for a few changes only (memory)

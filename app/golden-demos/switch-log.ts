@@ -1,0 +1,52 @@
+// 30 Dec (team note): every change of a switch of Golden Grid, Golden Harvest and Golden Signals, with its minute. A change counts for
+// the trades entered from that minute on; a trade entered before it keeps the rules of its own minute, so nothing in the past is booked
+// again. The list below is the change of 30 Dec; the changes made on the page (/api/switches, with the team's login) are kept on the server
+// (switch-store.ts) and added to it. An engine run gets the history of its switches as "tl" (bookedTl); without it the switches count as
+// they are for every trade (the figures "if on" / "if off").
+export type SwProduct = "grid" | "harvest" | "signals";
+export type SwChange = { at: string; p: SwProduct; k: string; on: boolean };
+// key -> [from (unix ms), on or off], the oldest first; the first entry (0) = how it was before the first change
+export type SwTl = Record<string, [number, boolean][]>;
+
+// the minute the switches of the note of 30 Dec count from (UTC)
+export const SW30_LIVE = "2026-12-30T13:30:00Z";
+const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
+export const SW_START: SwChange[] = [
+  ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
+  ...c30("harvest", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
+  ...c30("signals", [], ["qc", "qd", "qe"]),
+];
+
+const okChange = (x: unknown): x is SwChange => { const c = x as SwChange; return !!c && Number.isFinite(Date.parse(c.at)) && (c.p === "grid" || c.p === "harvest" || c.p === "signals") && typeof c.k === "string" && /^[a-z0-9]{1,8}$/i.test(c.k) && typeof c.on === "boolean"; };
+export const readChanges = (x: unknown): SwChange[] => (Array.isArray(x) ? x.filter(okChange).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : []);
+export const allChanges = (own: SwChange[] | undefined): SwChange[] => [...SW_START, ...(own ?? [])];
+
+/** the switches of a product as they are now: `f` = the board of the code, with the changes made on the page */
+export function nowSw<T extends object>(p: SwProduct, own: SwChange[] | undefined, f: T): T {
+  const L = (own ?? []).filter((c) => c.p === p && c.k in f); if (!L.length) return f;
+  const o = { ...f } as Record<string, unknown>; for (const c of L) o[c.k] = c.on; return o as T;
+}
+/** the history an engine run books its trades with: only the switches that changed and stand in `f` as they are now (one set another way
+ *  for a what-if counts for every trade) */
+export function bookedTl(p: SwProduct, own: SwChange[] | undefined, f: object, board: object): SwTl | null {
+  const out: SwTl = {}, now = nowSw(p, own, board) as Record<string, unknown>;
+  for (const c of allChanges(own)) { if (c.p !== p) continue; const l = (out[c.k] ??= [[0, !c.on]]), t = Date.parse(c.at); if (l[l.length - 1][1] !== c.on) l.push([t, c.on]); }
+  for (const k of Object.keys(out)) if ((f as Record<string, unknown>)[k] !== now[k] || out[k].length < 2) delete out[k];
+  return Object.keys(out).length ? out : null;
+}
+export const tlAt = (l: [number, boolean][], ms: number) => { let r = l[0][1]; for (const [t, on] of l) if (t <= ms) r = on; return r; };
+/** a board's switches at the entry of a trade */
+export function swAt<T extends object>(f: T, tl: SwTl | null | undefined, ms: number): T {
+  if (!tl) return f;
+  const o = { ...f } as Record<string, unknown>; for (const [k, l] of Object.entries(tl)) o[k] = tlAt(l, ms); return o as T;
+}
+/** since when a switch is as it is now (null = not changed since the list began) */
+export const sinceOf = (p: SwProduct, own: SwChange[] | undefined, k: string): string | null => { const L = allChanges(own).filter((c) => c.p === p && c.k === k); return L.length ? L[L.length - 1].at : null; };
+/** a product's switches as its trades are booked: the board now (with `ov` set on top: a what-if, for every trade) and the history of the rest */
+export function booked<T extends object>(p: SwProduct, own: SwChange[] | undefined, board: T, ov: object = {}): T & { tl: SwTl | null } {
+  const f = { ...nowSw(p, own, board), ...ov } as T; return { ...f, tl: bookedTl(p, own, f, board) };
+}
+/** a set of switches with some set another way for every trade: their history is left out */
+export function withSw<T extends { tl?: SwTl | null }>(f: T, ov: object): T {
+  const tl = f.tl ? Object.fromEntries(Object.entries(f.tl).filter(([k]) => !(k in ov))) : null; return { ...f, ...ov, tl: tl && Object.keys(tl).length ? tl : null };
+}

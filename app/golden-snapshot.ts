@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "@supabase/supabase-js";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gunzipSync, gzip } from "zlib";
-import { addKm, computeGolden, GRID_SW, lastCandle, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
+import { addKm, computeGolden, gridForBo, gridSw, lastCandle, loadGolden, loadLive, type GoldenData } from "./golden-demos/engine";
 import { boKeepable, boKey, boRows, gridTaken, type BoKeep } from "./golden-breakout/breakout";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,6 +15,7 @@ import { RECENT_DAYS, recentRows } from "./dashboard/demo-feed";
 import { addDay, tradingDayOf, tradingDayStart } from "./trading-day";
 import { qzOf } from "./golden-demos/quarter-switch";
 import { quarterSw, quarterTops, storeTops } from "./quarter-store";
+import { switchChanges } from "./switch-store";
 import { tvMark } from "./tv-mark";
 import { dayStarts } from "./day-starts";
 
@@ -54,21 +55,23 @@ const gz = promisify(gzip);   // on a worker thread: the server answers meanwhil
 // October at each read: the server stood still for about five seconds, every minute. The days before yesterday do not change: they are
 // kept from the last run over every row (again after six hours, on a new trading day, another position of the quarter switch or
 // any change in an old row), and only the rows of the last days are worked out (recentRows, as the demo feed).
-type GridPart = { gt: [number, number][]; qt?: Record<string, number> };
-const whole: { key: string; at: number; part: GridPart } = ((globalThis as { __goldenWhole?: { key: string; at: number; part: GridPart } }).__goldenWhole ??= { key: "", at: 0, part: { gt: [] } });
-const gridRun = (d: GoldenData): GridPart => { const g = computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "ahead") }); return { gt: gridTaken(g.all), qt: g.quarter?.tops }; };
+type GridPart = { gt: [number, number][]; gb: [number, number][]; qt?: Record<string, number> };
+const whole: { key: string; at: number; part: GridPart } = ((globalThis as { __goldenWhole?: { key: string; at: number; part: GridPart } }).__goldenWhole ??= { key: "", at: 0, part: { gt: [], gb: [] } });
+const gridOne = (d: GoldenData, how: "ahead" | "demo") => computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(d), lp: null, qz: qzOf(d, how) });
+const gbSend = (gt: [number, number][] | undefined, gb: [number, number][] | undefined) => (gt && gb && JSON.stringify(gb) !== JSON.stringify(gt) ? { gb } : {});
+const gridRun = (d: GoldenData): GridPart => { const g = gridOne(d, "ahead"); return { gt: gridTaken(g.all), gb: gridTaken(gridForBo(g.all)), qt: g.quarter?.tops }; };
 export function gridPart(d: GoldenData, keep = whole, now = Date.now()): GridPart {
   const day = addDay(tradingDayOf(now), -1), a = tradingDayStart(day);
   let h = 0, k = 0;   // a sum over every text and number of the old rows: a corrected old row starts the whole run again
   const add = (r: object) => { k++; for (const v of Object.values(r)) { const x = typeof v === "string" ? v : typeof v === "number" ? String(v) : ""; for (let i = 0; i < x.length; i++) h = (Math.imul(h, 31) + x.charCodeAt(i)) | 0; h = (Math.imul(h, 31) + 7) | 0; } };
   const sum = <T extends object>(L: T[], t: (x: T) => string) => { for (const x of L) if (Date.parse(t(x)) < a) add(x); };
   sum(d.script, (x) => x.touch); sum(d.skipped, (x) => x.touch); sum(d.brk, (x) => x.t); sum(d.rr.rb, (x) => x.trig); sum(d.rr.rc, (x) => x.trig);
-  const key = JSON.stringify([day, d.qsw ?? null, k, h]);
+  const key = JSON.stringify([day, d.qsw ?? null, d.swl ?? null, k, h]);
   if (key !== keep.key || now - keep.at > 6 * 3600000) { const part = gridRun(d); keep.key = key; keep.at = now; keep.part = part; return part; }
   const r = gridRun({ ...recentRows(d, day), qt: keep.part.qt }), s = a / 1000, qt: Record<string, number> = {};
   for (const [k, v] of Object.entries(keep.part.qt ?? {})) if (k < day) qt[k] = v;
   for (const [k, v] of Object.entries(r.qt ?? {})) if (k >= day) qt[k] = v;
-  return { gt: [...keep.part.gt.filter((x) => x[0] < s), ...r.gt.filter((x) => x[0] >= s)], qt };
+  return { gt: [...keep.part.gt.filter((x) => x[0] < s), ...r.gt.filter((x) => x[0] >= s)], gb: [...keep.part.gb.filter((x) => x[0] < s), ...r.gb.filter((x) => x[0] >= s)], qt };
 }
 
 async function build(v: string): Promise<Snap> {
@@ -84,15 +87,15 @@ async function build(v: string): Promise<Snap> {
   // without the 1-minute and daily candles (/api/day-ranges failed): served, but not kept for a ?v= mark, so the next read tries again
   // 24 Dec Golden Breakout: the taken Golden Grid trades (Golden Grid as it runs) for the Golden Grid point, once here
   // 28 Dec note, part 2: with the position of the quarter switch (its money counts in the Side stop), and the day tops of that run
-  let gt: [number, number][] | undefined;
-  d.qsw = quarterSw();
+  let gt: [number, number][] | undefined, gb: [number, number][] | undefined;
+  d.qsw = quarterSw(); d.swl = switchChanges();
   try {
     const g = gridPart(d);
-    gt = d.bo?.length ? g.gt : undefined; d.qt = g.qt; storeTops(d.qt);
+    gt = d.bo?.length ? g.gt : undefined; gb = g.gb; d.qt = g.qt; storeTops(d.qt);
   } catch { gt = undefined; }
   let bk: BoKeep | undefined;
-  try { bk = boKeep(d, gt); } catch { bk = undefined; }
-  const json = Buffer.from(JSON.stringify({ ...d, gt, bk, starts: await dayStarts(), live: [] }));
+  try { bk = boKeep(d, gt && (gb ?? gt)); } catch { bk = undefined; }
+  const json = Buffer.from(JSON.stringify({ ...d, gt, ...gbSend(gt, gb), bk, starts: await dayStarts(), live: [] }));
   const snap: Snap = { at: Date.now(), c: lastCandle(d), v: d.four && d.d1 && Object.keys(d.d1).length ? v : "", body: new Uint8Array(await gz(json)), readAt: new Date().toISOString() };
   store.last = snap;
   // brotli on a worker thread, the gzip copy is served until it is ready (30 Dec: quality 5, half a second; the best quality, 11, kept one
@@ -156,12 +159,12 @@ async function readLight(from: string, starts = false): Promise<{ t0: number; d:
   const all = await loadGolden(createClient(url, pub, o), { live: false, since, dayApi: () => dayRanges(createClient(url, svc, o), true).then((x) => { tDay = Date.now() - t0; return x; }) });
   if (all.error) throw new Error(all.error);
   if (!all.four || !all.d1 || !Object.keys(all.d1).length) throw new Error("no candles");
-  all.qsw = quarterSw(); all.qt = quarterTops();
+  all.qsw = quarterSw(); all.swl = switchChanges(); all.qt = quarterTops();
   const t1 = Date.now(), d = recentRows(all, from);
-  const gt = d.bo?.length ? gridTaken(computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, lp: null, qz: qzOf(d, "demo") }).all) : undefined;
+  const G = d.bo?.length ? gridOne(d, "demo").all : undefined, gt = G && gridTaken(G), gb = G && gridTaken(gridForBo(G));
   let bk: BoKeep | undefined;
   try { bk = gt && existsSync(BO_KEEP) ? (JSON.parse(readFileSync(BO_KEEP, "utf8")) as BoKeep) : undefined; } catch { bk = undefined; }
-  const t2 = Date.now(), json = Buffer.from(JSON.stringify({ ...d, gt, bk, ...(starts ? { starts: await dayStarts() } : {}), live: [] }));
+  const t2 = Date.now(), json = Buffer.from(JSON.stringify({ ...d, gt, ...gbSend(gt, gb), bk, ...(starts ? { starts: await dayStarts() } : {}), live: [] }));
   return { t0, d, json, readAt: all.readAt ?? new Date(t0).toISOString(), ms: `read ${t1 - t0} (day ${tDay}) points ${t2 - t1} json ${Date.now() - t2}` };
 }
 async function buildLight(from: string, v: string, key: string): Promise<Light> {

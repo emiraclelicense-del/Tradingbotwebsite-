@@ -17,6 +17,8 @@ import D2_ROWS from "./d2-rows.json";
 import { ppFigures } from "./paper-lines";
 import { mtPart, qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
 import { type QSw, type QZ } from "./quarter-switch";
+import { retraceAt } from "./retrace";
+import { booked, swAt, SW30_LIVE, tlAt, type SwChange, type SwTl } from "./switch-log";
 import { ptOf, type STrade } from "./planner";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
@@ -76,7 +78,7 @@ export const zoneLotOf = (entry: string, stop: string) => {
 // script's own close and has not left yet); the trade counts as open until that exit, its result stays the script's until then
 // q / map0 (28 Dec note, part 2): the quarter held past the first target (quarter.ts); map is then the trade's result with it at the
 // lot used (while it is still held: without it), map0 = the Golden Map result without the quarter
-export type Row = { alone?: boolean; q?: QTag; map0?: number; sch2?: { from: string; lot: number; t1st: string; exit1: string; v1: number; why: string; open: boolean }; ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; er?: boolean; ls?: number; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
+export type Row = { rwt?: "hit" | "would" | "old"; alone?: boolean; q?: QTag; map0?: number; sch2?: { from: string; lot: number; t1st: string; exit1: string; v1: number; why: string; open: boolean }; ec?: "cut" | "skip"; ecWas?: number | null; qtd?: "hit" | "would"; qw?: boolean; mo?: boolean; er?: boolean; ls?: number; pp?: { t2: boolean; rm: boolean; tg: boolean }; ssd?: "hit" | "would"; md?: MdTag; rtc?: RtcTag; nyl?: NylTag; nylP?: number[]; es?: number; qd?: QdTag; sc?: ScTag; bt?: BtTag; rt?: RtTag; w?: "hit" | "would"; na?: { on: boolean; avg: number }; b24?: { p: number; m: number }; h1s?: { st: number; dot: string; adx: number | null; turnT: string; turnDir: number }; nyr?: "rel" | "would"; a1?: { on: boolean; v: number | null; t: string; px: number | null; why: string; was: number | null }; a1b?: { v: number; t: string }; gb?: "hit" | "would"; gdx?: { v: number; t: string } | null; spx?: { v: number; t: string } | null; t4?: "rel" | "would"; n1?: "hit" | "would"; q1?: { on: boolean; d: number }; f4?: Four4; zl?: { dist: number; lot: number; was: number }; xp?: ExitPts; mx?: MapExit; swTag?: string; dtr?: string; v1?: boolean; sel?: number | null; selHow?: string; map?: number | null; mapHow?: string; hadx?: number | null; ms?: boolean; tk?: string; rl?: RowRules; guard?: number | null; key: string; play: number; tf: string; side: string; t: string; res: Res; usd: number | null; entry: string; stop: string; exit: string; other: [string, number | string | null][]; move: string; tps: string[];
   tLabel: string; times: [string, string][]; trend: "with" | "against" | null; market: string; pot: string; gate: string; levels: [string, string, boolean][]; exitSub: string[]; moveFor: string; moveAgainst: string; details: string[]; zid: string; strike: number | null; split: number | null };
 // 22 Dec (decided) "New York lock": on = the lock skipped the row (off = paper, it would have); k = the ATR setting; day = the
 // trading day's closed Golden Map (lot used, after cost) at the last closed minute before the entry; dist = the entry's distance from
@@ -279,6 +281,10 @@ export const SWITCH_LOG: SwitchLogRow[] = [
   { at: MD28_LIVE, where: "Golden Grid + Harvest", sw: "Move-day targets 28 and 12", to: "on", note: "28 Dec (team note, part 1): first target $28 in place of $25, the stop to the entry once $12 in front in place of $9 (Strike, Run and Guard); line 0.2, entries before 18:00 PKT, the same trades, labels and lots; from the open of Mon 28 Dec 04:00 PKT; 25 and 9 on paper" },
   { at: SETUP28_LIVE, where: "Harvest", sw: "Move-day targets", to: "on", note: "28 Dec (team note 1): with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT) on Harvest's Golden Grid trades, as the switch card works it out; signals, tests, breakouts and every lot as they are; the demo account the same exits; Harvest without it on paper, by day on its page" },
   { at: SETUP28_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on", note: "28 Dec setup (3e): from paper to on with its settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT); without them on paper" },
+  { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Wait for the retracement", to: "on", note: "30 Dec (team, 1): no new trade with the trend just after a fresh low (sell) or high (buy) while M30 has turned, 05:00-12:59 PKT; checked after every other rule and before the Side stop; new trades from that minute, on the pages and the demo accounts" },
+  { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Market turn", to: "on", note: "30 Dec (team, 1b): in place of Double turn pause and Bull to Bear Asia only: tide 0-3 skipped with either sign, tide 4 only with both" },
+  { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Double turn pause · Bull to Bear Asia only", to: "off", note: "30 Dec (team, 1b): their two signs are read by Market turn" },
+  { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Q1c · Q1d · Q1e", to: "off", note: "30 Dec (team, 1c): also on Golden Signals; Q1a and Q1b stay on" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Two breakouts open", to: "on", note: "28 Dec setup (2A / 3d / 4c): lot x1.25 when two or more taken Golden Breakouts on the trade's side are open at its entry minute; Golden Harvest: its Golden Grid trades only" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Afternoon lots", to: "on", note: "28 Dec setup (2B / 3f / 4c): from 13:00 PKT x1.5 when the day's five readings all point to the trade's side, else x0.75; the 7% side limit reads the lot without it; the account without it on paper" },
   { at: SETUP28_LIVE, where: "Harvest", sw: "Top 0.33 from H1 ADX 20 · Core 05:00-08:59 PKT · Wide outside", to: "on", note: "28 Dec setup (4d-4f): a signal left out is not taken at all (also not as a Golden Grid trade); a Top left out still steers the lots for 120 minutes; paper: Top 0.25 for every Top, the Reclaim M5-M6 line at 0.45, breakouts at $500" },
@@ -315,9 +321,9 @@ export const PRE_LIVE_NOTE = "paper (fired before the switch went live, 18 Dec 0
 // 28 Dec setup (team, point 3): Reclaim lot by zone size (zl), 3 Pause after a stalled move (s3) and the $7 lock of the Bounce
 // target at tide 4 (btL) off, on paper (the switch cards); Move-day targets (md) from paper to on
 export const GRID_SW = { hl: true, ss: true, v1: true, sw: true, zl: false, c1: false, s1: true, s2: true, s3: false, s4: true, s5a: true, s5b: true, s6a: true, s6b: true, s6c: true, t4r: true,
-  v1s: false, n1: false, q1: false, dtp: true, dtN: 8, gbl: false, dtm: "clear" as const, bba: true, nyr: true, a1s: true, b24: true, d2: false,
+  v1s: false, n1: false, q1: false, dtp: false, dtN: 8, gbl: false, dtm: "clear" as const, bba: false, nyr: true, a1s: true, b24: true, d2: false,
   // 22 Dec part 1: quiet-day lines Q1a-Q1e, second close, Bounce target at tide 4 on; W and NA 11 off (on paper)
-  qa: true, qa4: true, qb: true, qc: true, qd: true, qe: true, sc: true, scT: "i1" as ScScope, scN: 2, sc15: true, scF: false, bt: true, btU: 12, btT: "4" as "4" | "all", btL: false, rt: true, rtU: 20, rtL: 9, wsw: true, na11: false,
+  qa: true, qa4: true, qb: true, qc: false, qd: false, qe: false, sc: true, scT: "i1" as ScScope, scN: 2, sc15: true, scF: false, bt: true, btU: 12, btT: "4" as "4" | "all", btL: false, rt: true, rtU: 20, rtL: 9, wsw: true, na11: false,
   // 22 Dec (decided) New York lock: on, day line $60,000, 1.5 x H1 ATR
   nyl: true, nylD: 60000, nylK: 1.5,
   // 22 Dec note 1: Rebound two-close stop on, 2 closes, emergency 1.5 x the zone distance
@@ -327,14 +333,17 @@ export const GRID_SW = { hl: true, ss: true, v1: true, sw: true, zl: false, c1: 
   // 24 Dec (team, message 1): Quiet Tide (gate) and Second chance (event) on PAPER; Second chance with the full lot, Side stop ignored
   qt: false, qtP: true, sch: false, schP: true, schH: false, schO: false,
   // 28 Dec setup (team, demo accounts from Mon 28 Dec): Two breakouts open and Afternoon lots on
-  bo2: true, af: true };
+  bo2: true, af: true,
+  // 30 Dec (team note): Wait for the retracement and Market turn on (in place of dtp and bba), Q1c, Q1d and Q1e off; for new trades from
+  // SW30_LIVE (switch-log.ts), the trades before keep the switches of their minute
+  rw: true, mt: true };
 // 22 Dec item 6: the names of the Golden Grid switches that changed a taken row (its entry, exit or lot), for the chart marks
 export const swNames = (r: Row): string[] => [
   r.t4 === "rel" ? "Tide 4 release" : "", r.nyr === "rel" ? "NY first hour release" : "", r.a1?.on ? "Rebound 3-zone target" : "", r.q1?.on ? "Q1" : "",
   r.qd?.on ? r.qd.line : "", r.sc?.on && r.sc.d ? "Second close" : "", r.bt?.on && r.bt.d ? "Bounce target" : "", r.rt?.on && r.rt.d ? "Reclaim target" : "", r.b24 && r.b24.m !== 1 ? `24-hour lot x${r.b24.m}` : "",
 ].filter(Boolean);
 export const preLive = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); return t >= NEW_LIVE_DAY0 && t < NEW_LIVE_MS; };
-export const RULES = ["Rule 1", "Golden Flow", "Golden Flow V1 released", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake", "Release B", "Release C", "Skip D", "Release E", "Held by release", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Tide 4 release", "Double turn pause", "Give-back lock", "Side stop", "Quiet Tide", "Early close", "7% side limit", "Account stop", "Bull→Bear Asia only", "NY first hour release", "W against the daily trend", "NA 11", "New York lock", "T2 against the daily trend at tide 2", "RM rising market", "TG turn guard"] as const;
+export const RULES = ["Rule 1", "Golden Flow", "Golden Flow V1 released", "Golden Pulse", "Golden Sweep", "News rule", "Moving day", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Cold brake", "Release B", "Release C", "Skip D", "Release E", "Held by release", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Tide 4 release", "Double turn pause", "Market turn", "Give-back lock", "Wait for the retracement", "Side stop", "Quiet Tide", "Early close", "7% side limit", "Account stop", "Bull→Bear Asia only", "NY first hour release", "W against the daily trend", "NA 11", "New York lock", "T2 against the daily trend at tide 2", "RM rising market", "TG turn guard"] as const;
 export type Rule = (typeof RULES)[number];
 export const SWITCH_ON = "11 Dec 2026 14:00 UTC (19:00 PKT)";
 export const SW_ON = "page: every row, toggle New switches (on by default); demo EAs: from their start";
@@ -369,6 +378,8 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "N1 New York lock": ["every play", "17 Dec: no new entry 08:00-17:00 New York when the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $10,000 or more at the base lot 0.1 (read before rounding the lots; was $100,000 at the base lot 1)", "page and connector: off by default (followed)"],
   "Tide 4 release": ["every play", "17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block was taken by the live rules before its entry or in the same minute (24 Dec; until then: at any time) and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); 24 Dec: decided at the entry, a row still running is taken and open from its entry minute", "page and connector: on by default"],
   "Double turn pause": ["every play", "18 Dec v2: H1 structure UP when an H1 close is above the highest high of the previous N closed H1 candles (N = 8, a setting), DOWN when below their lowest low, else as before (H1 candles from 1 Oct); a turn = a change at that H1 close; a turn within 6 hours of the one before (double turn) = no new entry until clear (the default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or for 4 hours (a setting); a new double turn inside starts it again; open trades run on", "page and connector: on by default, until clear"],
+  "Market turn": ["every play", "30 Dec (team): one switch in place of the Double turn pause and Bull to Bear Asia only. Sign 1 = the Double turn pause, sign 2 = the dot is Bull to Bear, 05:00 to 20:59 UTC. Tide 0 to 3: no new trade with one sign or both; tide 4: only with both", "page, connector and demo accounts: new trades from its go-live"],
+  "Wait for the retracement": ["every play", "30 Dec (team): no new trade with the H4 trend while the last fresh low (sell; a buy is the mirror) is less than 4 hours old, price came back less than 0.3 of a usual day from it, M30 has turned back and H1 not yet, from 05:00 to 12:59 PKT, and the dollar is not the reason (EURUSD M15); checked after every other rule and before the Side stop, a trade it leaves out does not count there", "page, connector and demo accounts: new trades from its go-live"],
   "Bull→Bear Asia only": ["every play", "18 Dec v2: while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry from 05:00 to 21:00 UTC (10:00 to 02:00 PKT); entries before 05:00 UTC stay", "page and connector: on by default"],
   "NY first hour release": ["Golden Reclaim M1-M6", "18 Dec v2: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit), also with other tags such as Golden Flow V1 released; other skip reasons, dots, plays and charts stay skipped", "page and connector: on by default"],
   "Give-back lock": ["every play", "18 Dec: the trading day's closed Golden Map result (lot used, after cost, trades taken that day and closed by the entry minute); its high starts at 0; when the high minus the present result is $3,000 or more at the base lot 0.1 (read before rounding the lots; was $30,000), no new entry until the next trading day", "page and connector: off by default (followed)"],
@@ -385,6 +396,11 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "TG turn guard": ["every play", "23 Dec (paper): no new trade on a trading day whose Turn guard light is on at its start: the daily label down, the H4 EMA 20 over the H4 EMA 50 (closed H4 candles from 00:00 UTC every 4 hours) and under 60% of the taken trades of the last 3 trading days reached the first target (the Strike result over 0); open trades not touched", "paper only: worked out every day, no trade changes"],
   "Day after Fed": ["All four plays", "switch 5b (Fed rule): on the day after an FOMC decision no new entry from the start of the trading day (17:00 New York on the Fed day) to 08:00 New York", "page and connector: on by default (17 Dec); demo bots: from 21 Dec only if the test confirms"],
 };
+// 30 Dec: Golden Grid's switches as its trades are booked (every change made since counts from its minute on); ov = a what-if on top
+export const gridSw = (data: Pick<GoldenData, "swl">, ov: object = {}) => booked("grid", data.swl, GRID_SW, ov);
+// the Golden Breakouts' Golden Grid point is not touched by the note of 30 Dec: it counts a trade the retracement left out as taken, and not a
+// tide 4 trade that only Market turn lets in (one of the two old signs). data.gb, sent when that list differs from the taken trades (data.gt)
+export const gridForBo = (rows: Row[]) => rows.filter((r) => r.rl && (r.rwt === "hit" || (r.rl.inR && !(r.f4?.dw?.length && !preLive(r))))).map((r) => (r.rwt === "hit" ? { side: r.side, rl: { inR: true, t0: r.rl!.t0 } } : r));
 // DEMO V1 (16 Dec) part A: the rules table in three groups; News rule, New York first hour and Late hours = the CLOCK RULE's three windows
 export const RULE_LABEL: Partial<Record<Rule, string>> = { "News rule": "Clock rule: news", "New York first hour": "Clock rule: New York first hour", "Late hours": "Clock rule: late hours" };
 export const RULE_GROUPS: [string, Rule[]][] = [
@@ -396,7 +412,7 @@ export const RULE_GROUPS: [string, Rule[]][] = [
   ["TIDE, SWITCH 6 (17 Dec)", ["Tide 0 Reclaim"]],
 ];
 export const NEW_SWITCHES = new Set<Rule>(["Release B", "Release C", "Skip D", "Release E", "Held by release"]);
-export const SKIP_RULES = new Set<Rule>(["Rule 1", "Skip D", "Held by release", "Golden Flow", "Golden Pulse", "Golden Sweep", "News rule", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Double turn pause", "Give-back lock", "Side stop", "Quiet Tide", "Early close", "7% side limit", "Account stop", "Bull→Bear Asia only", "W against the daily trend", "NA 11", "New York lock", "T2 against the daily trend at tide 2", "RM rising market", "TG turn guard"]);
+export const SKIP_RULES = new Set<Rule>(["Rule 1", "Skip D", "Held by release", "Golden Flow", "Golden Pulse", "Golden Sweep", "News rule", "Old trigger", "New York first hour", "Late hours", "Break switch A", "Break switch B", "Clear 15-minute trend", "Reclaim H1-H4", "Pause: move stalled", "Rebound 06:00 PKT", "Fed day New York", "Day after Fed", "Tide 0 Reclaim", "V1 Shanghai volume", "N1 New York lock", "Double turn pause", "Market turn", "Give-back lock", "Wait for the retracement", "Side stop", "Quiet Tide", "Early close", "7% side limit", "Account stop", "Bull→Bear Asia only", "W against the daily trend", "NA 11", "New York lock", "T2 against the daily trend at tide 2", "RM rising market", "TG turn guard"]);
 // the reason a row is not taken (the connector's skip_reason; Tide 4 release reads it)
 export const reasonOf = (r: Row): string | null => {
   if (r.rl?.inR) return null;
@@ -730,7 +746,7 @@ export type DayRange = { r: number; y: number | null; a: number | null; q: boole
 // copy with only the rows of the last days)
 // 30 Dec (app/day-starts.ts): product -> trading day -> the demo account line's closed balance at its start (b) and the highest before it (h)
 export type DayStarts = Partial<Record<"grid" | "signals" | "harvest" | "breakout", Record<string, { b: number; h: number }>>>;
-export type GoldenData = { starts?: DayStarts; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export type GoldenData = { starts?: DayStarts; swl?: SwChange[]; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; gb?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {
@@ -757,7 +773,7 @@ export type PpDay = { lab: number | null; e20: number | null; e50: number | null
 // lot on that line (key = tk ?? key); skip = a trade the line does not place, with its reason (7% side limit / Account stop).
 // Worked out from the page's own trades (acct-lines.ts lotPlan); the gates keep the page lots (they scale with the line's factor)
 export type LotPlan = { id: string; mode: "fixed" | "ladder" | "weekly"; acct: number; lot: Map<string, number>; skip: Map<string, string> };
-export type GoldenFilters = { qz?: QZ | null; bo2?: boolean; af?: boolean; qt?: boolean; qtP?: boolean; sch?: boolean; schP?: boolean; schH?: boolean; schO?: boolean; lp?: LotPlan | null; hl?: boolean; ss?: boolean; t2?: boolean; rm?: boolean; tg?: boolean; md?: boolean; mdP?: boolean; mdLn?: number; mdU?: number; mdS?: number; mdE?: number; gm?: boolean; gmP?: boolean; gmU?: number; gmS?: number; rtc?: boolean; rtcN?: number; rtcE?: number; nyl?: boolean; nylD?: number; nylK?: number; qa?: boolean; qa4?: boolean; qb?: boolean; qc?: boolean; qd?: boolean; qe?: boolean; sc?: boolean; scT?: ScScope | "4"; scN?: number; sc15?: boolean; scF?: boolean; bt?: boolean; btU?: number; btT?: "4" | "all"; btL?: boolean; rt?: boolean; rtU?: number; rtL?: number; wsw?: boolean; na11?: boolean; d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (15 Dec), on unless false
+export type GoldenFilters = { tl?: SwTl | null; rw?: boolean; mt?: boolean; qz?: QZ | null; bo2?: boolean; af?: boolean; qt?: boolean; qtP?: boolean; sch?: boolean; schP?: boolean; schH?: boolean; schO?: boolean; lp?: LotPlan | null; hl?: boolean; ss?: boolean; t2?: boolean; rm?: boolean; tg?: boolean; md?: boolean; mdP?: boolean; mdLn?: number; mdU?: number; mdS?: number; mdE?: number; gm?: boolean; gmP?: boolean; gmU?: number; gmS?: number; rtc?: boolean; rtcN?: number; rtcE?: number; nyl?: boolean; nylD?: number; nylK?: number; qa?: boolean; qa4?: boolean; qb?: boolean; qc?: boolean; qd?: boolean; qe?: boolean; sc?: boolean; scT?: ScScope | "4"; scN?: number; sc15?: boolean; scF?: boolean; bt?: boolean; btU?: number; btT?: "4" | "all"; btL?: boolean; rt?: boolean; rtU?: number; rtL?: number; wsw?: boolean; na11?: boolean; d2?: boolean; b24?: boolean; dtm?: DtMode; bba?: boolean; nyr?: boolean; a1s?: boolean; dtp?: boolean; dtN?: number; gbl?: boolean; s6c?: boolean; t4r?: boolean; v1s?: boolean; n1?: boolean; q1?: boolean; s1?: boolean; s2?: boolean; s3?: boolean; s4?: boolean; s5a?: boolean; s5b?: boolean; s6a?: boolean; s6b?: boolean; c1?: boolean; zl?: boolean; sw?: boolean; days: DayMode; dFrom: string; dTo: string; tf: string[]; session: "all" | Session; side: "all" | "buy" | "sell"; res: "all" | "skip" | Res; strat: number; demo: boolean; loading: boolean; v1?: boolean };   // v1 = Golden Flow V1 (15 Dec), on unless false
 // the order-block labels depend on the data only (not the filters): worked out once per data set
 const LAB_CACHE = new WeakMap<GoldenData, Map<string, unknown>>();
 // 24 Dec (switch cards): after one switch setting, keep only the readings that no switch changes (H1 bars, ADX, turns, the
@@ -795,27 +811,27 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const rrM = (x: RrRow) => { const f = MINS.rr[x.key] ?? (() => { const s = realMin(x.trig, x.tf, x.lvl); return s ? [s, 0] : undefined; })(); return f ? { ...x, trig: f[0] ? mIso(f[0]) : x.trig, exitT: f[1] ? mSp(f[1]) : x.exitT, minFix: mTag(f) } : x; };
   const rr = { ...data.rr, rb: data.rr.rb.map(rrM), rc: data.rr.rc.map(rrM) };
   const quiet = data.quiet ?? {};
-  const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f, v1 = f.v1 !== false, swOn = f.sw !== false, zlOn = f.zl === true, c1On = f.c1 === true;
+  const { days, dFrom, dTo, tf, session, side, res, strat, demo, loading } = f, v1 = f.v1 !== false, swOn = f.sw !== false, zlOn = f.zl === true, c1On = f.c1 === true, tl = f.tl ?? null, tlK = tl ? `|tl${JSON.stringify(tl)}` : "";
   // 17 Dec four switches, each its own on / off, on unless false: 1 no Reclaim H1-H4, 2 lot x1.3 on aligned Bounce / Reclaim,
   // 3 pause Bounce / Reclaim after a big move has stalled, 4 no Rebound 01:00-01:59 UTC
   // 17 Dec switch 5 (Fed rule): 5a Fed day New York on unless false, 5b Day after Fed off unless true
-  const s1 = f.s1 !== false, s2 = f.s2 !== false, s3 = f.s3 !== false, s4 = f.s4 !== false, s5a = f.s5a !== false, s5b = f.s5b === true;
+  let s1 = f.s1 !== false, s2 = f.s2 !== false, s3 = f.s3 !== false, s4 = f.s4 !== false, s5a = f.s5a !== false, s5b = f.s5b === true;
   // 17 Dec switch 6 (tide, version 2): 6a no Reclaim at tide 0, 6b lot x1.13 at tide 4; both off unless true
-  const s6a = f.s6a === true, s6b = f.s6b === true;
+  let s6a = f.s6a === true, s6b = f.s6b === true;
   const fourKey = `${+s1}${+s2}${+s3}${+s4}${+s5a}${+s5b}${+s6a}${+s6b}`;
   // 17 Dec (switches note): 6c = 6a only when the day ran 2 H1 ATR against the trade (on unless false); t4r = Tide 4 release;
   // v1s = V1 Shanghai volume skip; n1 = N1 New York lock; q1 = Q1 quiet day holds Strike (each off unless true)
-  const s6c = f.s6c !== false, t4r = f.t4r === true, v1s = f.v1s === true, n1 = f.n1 === true, q1 = f.q1 === true;
+  let s6c = f.s6c !== false, t4r = f.t4r === true, v1s = f.v1s === true, n1 = f.n1 === true, q1 = f.q1 === true;
   // 18 Dec: dtp = Double turn pause (on unless false) with dtN H1 candles (8), gbl = Give-back lock (off unless true)
-  const dtp = f.dtp !== false, dtN = Math.max(2, Math.min(48, Math.round(f.dtN ?? 8))), gbl = f.gbl === true;
+  let dtp = f.dtp !== false, gbl = f.gbl === true; const dtN = Math.max(2, Math.min(48, Math.round(f.dtN ?? 8)));
   // 18 Dec v2: dtm = how long the pause lasts ("clear" = until clear, the default; "4h"); bba = Bull→Bear Asia only (on unless
   // false); nyr = NY first hour release (on unless false); a1s = Rebound 3-zone target (on unless false)
-  const dtm: DtMode = f.dtm === "4h" ? "4h" : "clear", bba = f.bba !== false, nyr = f.nyr !== false, a1s = f.a1s !== false;
+  const dtm: DtMode = f.dtm === "4h" ? "4h" : "clear"; let bba = f.bba !== false, nyr = f.nyr !== false, a1s = f.a1s !== false;
   // 18 Dec v4: b24 = Bounce lot with the 24-hour move (on unless false, on trial; Golden Grid only)
   const b24 = f.b24 !== false;
   // 24 Dec (team, Part 3): hl = Hour lots (a trade's lot x1.25 entered 01:00-10:59 New York, else x0.75; Golden Break unchanged),
   // ss = Side stop (Golden Grid only); both off unless true (the Golden Grid page and the dashboard turn them on, GRID_SW)
-  const hl = f.hl === true, ss = f.ss === true;
+  const hl = f.hl === true; let ss = f.ss === true;
   // 28 Dec setup (team, points 2A / 2B), off unless true: bo2 = Two breakouts open (x1.25 when 2 or more taken Golden Breakouts on
   // the trade's side, entered in an earlier minute, exit later than its entry minute); afl = Afternoon lots (from 13:00 PKT to the
   // day's end x1.5 when the day's five readings all point to the trade's side, else x0.75). One more factor each: every factor
@@ -824,31 +840,46 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const bo2 = f.bo2 === true, afl = f.af === true;
   // 24 Dec (team, message 1), off unless true: qt = Quiet Tide (gate), qtP = on paper; sch = Second chance (event; not booked yet,
   // so on = paper), schP = on paper, schH = the half lot (else the full lot), schO = the Side stop obeyed (else ignored)
-  const qt = f.qt === true, qtP = qt || f.qtP === true, schOn = f.sch === true, schP = schOn || f.schP === true, schH = f.schH === true, schO = f.schO === true;
+  let qt = f.qt === true; const qtP = qt || f.qtP === true, schOn = f.sch === true, schP = schOn || f.schP === true, schH = f.schH === true, schO = f.schO === true;
   // 22 Dec part 1 (on unless false): the quiet-day lines Q1a (with its tide-4 line qa4), Q1b-Q1e; sc = second close (scT tides
   // "4" / "34", scN closes 2 / 3, sc15 the 150-pip line, scF "further against", off unless true); bt = Bounce target at tide 4 (btU $12
   // / $10, btT tides "4" / "all", btL the lock at $7). Off unless true: wsw = W (Reclaim against the daily trend 00:45-01:15 UTC skipped),
   // na11 = NA 11 (no new tide 4 trade while the same side's open trades stand $11 against on average)
-  const qa = f.qa !== false, qa4 = f.qa4 !== false, qb = f.qb !== false, qc = f.qc !== false, qdl = f.qd !== false, qe = f.qe !== false;
-  const sc = f.sc !== false, scT: ScScope = f.scT === "ball" ? "ball" : f.scT === "t4" || f.scT === "4" ? "t4" : "i1", scN = f.scN === 3 ? 3 : 2, sc15 = f.sc15 !== false, scF = f.scF === true;
-  const bt = f.bt !== false, btU = f.btU === 10 ? 10 : 12, btT: "4" | "all" = f.btT === "all" ? "all" : "4", btL = f.btL !== false;
-  const rt = f.rt !== false, rtU = f.rtU === 16 ? 16 : 20, rtL = f.rtL === 7 ? 7 : 9;
-  const wsw = f.wsw === true, na11 = f.na11 === true;
+  let qa = f.qa !== false, qa4 = f.qa4 !== false, qb = f.qb !== false, qc = f.qc !== false, qdl = f.qd !== false, qe = f.qe !== false;
+  let sc = f.sc !== false, sc15 = f.sc15 !== false, scF = f.scF === true; const scT: ScScope = f.scT === "ball" ? "ball" : f.scT === "t4" || f.scT === "4" ? "t4" : "i1", scN = f.scN === 3 ? 3 : 2;
+  let bt = f.bt !== false, btL = f.btL !== false; const btU = f.btU === 10 ? 10 : 12, btT: "4" | "all" = f.btT === "all" ? "all" : "4";
+  let rt = f.rt !== false; const rtU = f.rtU === 16 ? 16 : 20, rtL = f.rtL === 7 ? 7 : 9;
+  let wsw = f.wsw === true, na11 = f.na11 === true;
   // 22 Dec note 1 Rebound two-close stop (off unless true): rtcN closes in a row 1 / 2 / 3, rtcE the emergency 1.5 / 2.0 x the zone distance
-  const rtc = f.rtc === true, rtcN = f.rtcN === 1 || f.rtcN === 3 ? f.rtcN : 2, rtcE = f.rtcE === 2 ? 2 : 1.5;
+  let rtc = f.rtc === true; const rtcN = f.rtcN === 1 || f.rtcN === 3 ? f.rtcN : 2, rtcE = f.rtcE === 2 ? 2 : 1.5;
   // 22 Dec (decided) New York lock (off unless true): nylD the day line 60,000 / 50,000 / 80,000 at the full lot (= 6,000 / 5,000 / 8,000 at the base lot 0.1), nylK the ATR 1.5 / 1.25 / 1.0
-  const nyl = f.nyl === true, nylD = f.nylD === 50000 || f.nylD === 80000 ? f.nylD : 60000, nylK = f.nylK === 1.25 || f.nylK === 1 ? f.nylK : 1.5;
+  let nyl = f.nyl === true; const nylD = f.nylD === 50000 || f.nylD === 80000 ? f.nylD : 60000, nylK = f.nylK === 1.25 || f.nylK === 1 ? f.nylK : 1.5;
   // 23 Dec notes 3 / 5 (off unless true): md / gm = traded; mdP / gmP = worked out on paper; mdLn the score line 0.2 (0.1 /
   // 0.3), mdU / gmU the first target $25 ($20 / $30; Move-day also $28, 28 Dec), mdS / gmS the step to the entry $9 ($7 / $11; Move-day also $12), mdE entries before 18:00 PKT (16:00 / 20:00)
-  const md = f.md === true, mdP = md || f.mdP === true, mdLn = f.mdLn === 0.1 || f.mdLn === 0.3 ? f.mdLn : 0.2, mdU = f.mdU === 20 || f.mdU === 28 || f.mdU === 30 ? f.mdU : 25,
+  let md = f.md === true; const mdP = md || f.mdP === true, mdLn = f.mdLn === 0.1 || f.mdLn === 0.3 ? f.mdLn : 0.2, mdU = f.mdU === 20 || f.mdU === 28 || f.mdU === 30 ? f.mdU : 25,
     mdS = f.mdS === 7 || f.mdS === 11 || f.mdS === 12 ? f.mdS : 9, mdE = f.mdE === 660 || f.mdE === 900 ? f.mdE : 780;
-  const gm = f.gm === true, gmP = gm || f.gmP === true, gmU = f.gmU === 20 || f.gmU === 30 ? f.gmU : 25, gmS = f.gmS === 7 || f.gmS === 11 ? f.gmS : 9;
+  let gm = f.gm === true; const gmP = gm || f.gmP === true, gmU = f.gmU === 20 || f.gmU === 30 ? f.gmU : 25, gmS = f.gmS === 7 || f.gmS === 11 ? f.gmS : 9;
   // 23 Dec paper lines (off unless true; on paper on every product): t2 = T2 (a taken Reclaim against the daily label at tide 2),
   // rm = RM (while the label is up, a taken Bounce / Reclaim sell at tide 0-2), tg = TG (no new trade on a day the Turn guard light is on)
-  const t2 = f.t2 === true, rm = f.rm === true, tg = f.tg === true;
+  let t2 = f.t2 === true, rm = f.rm === true, tg = f.tg === true;
   // 28 Dec note, part 2: hold a quarter (null = off); worked out once the rows of every play are built (quarterPass)
   const qz = f.qz ?? null;
-  const newKey = `|${+schOn}${+(schOn && schH)}${+(schOn && schO)}|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}|${+bo2}${+afl}|${qz?.id ?? ""}`;
+  // 30 Dec (team note): rw = Wait for the retracement, mt = Market turn (both off unless true)
+  let rw = f.rw === true, mt = f.mt === true;
+  // 30 Dec: the history of the switches (tl, switch-log.ts): every rule reads its switch as it was at the entry minute of the trade it
+  // looks at. at(ms) sets them for the row in hand (only while the rows are built, back to now at the end); on1 = one switch at a row
+  const NOW = { s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, gbl, bba, nyr, a1s, ss, qt, qa, qa4, qb, qc, qd: qdl, qe, sc, sc15, scF, bt, btL, rt, wsw, na11, rtc, nyl, md, gm, t2, rm, tg, rw, mt };
+  const tlT = tl ? [...new Set(Object.values(tl).flatMap((l) => l.map(([t]) => t)))].sort((a, b) => a - b) : null;
+  let tlSeg = -1;
+  const at = (ms: number) => {
+    if (!tl || !tlT || Number.isNaN(ms)) return;
+    let g = 0; while (g < tlT.length && tlT[g] <= ms) g++;
+    if (g === tlSeg) return; tlSeg = g;
+    ({ s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, gbl, bba, nyr, a1s, ss, qt, qa, qa4, qb, qc, qd: qdl, qe, sc, sc15, scF, bt, btL, rt, wsw, na11, rtc, nyl, md, gm, t2, rm, tg, rw, mt } = swAt(NOW, tl, ms));
+  };
+  const atR = (r: Row) => { if (tl) at(Date.parse(r.rl?.t0 ?? r.t)); };
+  const on1 = (k: string, now: boolean, iso: string | undefined) => (tl?.[k] ? tlAt(tl[k], Date.parse(iso ?? "")) : now);
+  const newKey = `|${+schOn}${+(schOn && schH)}${+(schOn && schO)}|${+t2}${+rm}${+tg}|${+md}${+mdP}${mdLn}${mdU}${mdS}${mdE}|${+gm}${+gmP}${gmU}${gmS}|${+rtc}${rtcN}${rtcE}|${+nyl}${nylD}${nylK}|${+s6c}${+t4r}${+v1s}${+n1}${+q1}${+zlOn}${+dtp}|${dtN}|${+gbl}|${dtm}${+bba}${+nyr}${+a1s}${+b24}${d2On ? "|d2" : ""}|${+qa}${+qa4}${+qb}${+qc}${+qdl}${+qe}|${+sc}${scT}${scN}${+sc15}${+scF}|${+bt}${btU}${btT}${+btL}|${+rt}${rtU}${rtL}|${+wsw}${+na11}|${+hl}${+ss}|${+qt}|${+bo2}${+afl}|${qz?.id ?? ""}|${+rw}${+mt}${tlK}`;
   // filters shared by everything on the page (time, chart, session, side)
   // 15 Dec: the day filters use the trading day (to 17:00 New York, named by the date it ends on)
   const { from, to, today, dayLabel } = periodRange(days, dFrom, dTo);
@@ -1069,7 +1100,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // way, whatever the gate said (it is in the stored data; it was used only when the gate said SKIP)
     const nores = !x.traded && /^(GATE TRADE|DEPTH FLOOR|BLOCKED TIME|NEWS)/.test(x.why);
     const paper = !x.traded && ((x.gate === "SKIP" && i === 2) || nores) ? (x.m5 ? x.v[5] : x.v[0]) ?? null : null;
-    const rel = v1 && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
+    const rel = on1("v1", v1, x.trig) && i === 3 && rlive && !!x.fl && dt?.t != null && dt.t !== 0 && dt.t === (x.side.toLowerCase() === "buy" ? 1 : -1);
     return { ...BLANK, ...(x.alone ? { alone: true } : {}), xp: rrXp(x, i, isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))), dtr, v1: rel, hadx: g.adx !== "" && Number.isFinite(Number(g.adx)) ? Number(g.adx) : null, tk: x.key, key: x.key, play: i, tf: x.tf, side: x.side, t: x.trig, res: x.traded ? resOf(x.own) : "notraded", usd: x.traded ? x.own : null, entry: x.lvl, stop: x.stp, exit: x.why ? `${x.why}${!x.traded && (x.gate === "SKIP" || nores) && (x.m5 ? x.v[5] : x.v[0]) != null ? ` (paper ${m01((x.m5 ? x.v[5] : x.v[0]) ?? null)}, own exit, 0.1 lot)` : ""}` : (x.m5 ? "M5 close 100p stop" : "zone stop"),
       strike: x.traded ? x.strike : null, split: x.traded ? x.split : null, other: RR_V.map((v, k) => [v, x.v[k]] as [string, number | null]), move: mv(x.mfe, x.mae), tps: rrTps(x, i),
       tLabel: x.traded ? "Opened" : "Trigger", times: [[x.traded ? "Closed" : "Closed (paper)", isoUtc(x.exitT || (rxFix ? unixUtc(String(rxFix)) : ""))], ["First touch", isoUtc(x.touch)], ["Zone broke", isoUtc(x.brk)], ["Zone", isoOfUnix(x.zid)]],
@@ -1110,7 +1141,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const a = r.hadx ?? null;
       // 17 Dec C1 TREND DAY (switch c1): that Strike becomes Run when the last closed H1 bar at the entry is a trend-day bar of
       // the trade's side (/api/day-ranges c1: the day's extreme H1 close, 3+ H1 candles closed, 1 x H1 ATR beyond the day's open)
-      if (q && a != null && a >= 15 && a < 25 && c1On && c1At(Date.parse(x.t0), r.side)) return "Run (C1 trend day)";
+      if (q && a != null && a >= 15 && a < 25 && on1("c1", c1On, x.t0) && c1At(Date.parse(x.t0), r.side)) return "Run (C1 trend day)";
       if (q && a != null && a >= 15 && a < 25) return `Strike (quiet day, H1 ADX ${a})`;
       return `Run (${q == null ? "quiet day not known" : !q ? "not a quiet day" : a == null ? "H1 ADX not known" : `H1 ADX ${a}`})`;
     }
@@ -1138,28 +1169,28 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const zlOf = (r: Row): Row => { if (r.play !== 3) return r; const z = zoneLotOf(r.entry, r.stop); return z ? { ...r, zl: { ...z, was: r.rl?.k?.lot ?? 1 } } : r; };
   // the lot: the trade's normal lot (lot used, or the zone-size lot for Reclaims), then x1.3 when switch 2 applies (0.01 steps, down;
   // no cap at 3: an aligned zone-size Reclaim can be 3.9)
-  const lotBase = (r: Row) => (zlOn && r.zl ? r.zl.lot : r.rl?.k?.lot ?? 1);
+  const lotBase = (r: Row) => (on1("zl", zlOn, r.rl?.t0) && r.zl ? r.zl.lot : r.rl?.k?.lot ?? 1);
   // switch 2 x1.3 (rounded down), then switch 6b x1.13 at tide 4 (rounded down, cap 3.9)
   const lot6 = (r: Row) => (r.f4?.x13 ? lotDown(lotBase(r) * 1.3) : lotBase(r));
   const x113 = (l: number) => Math.min(3.9, lotDown(l * 1.13));
   const lot7 = (r: Row) => (r.f4?.x113 ? x113(lot6(r)) : lot6(r));
   // 18 Dec v4: a Bounce's lot x1.15 with the 24-hour move (position 0.5 or more), x0.69 against it, after every other lot
   // rule, rounded down to 0.01
-  const lotFull = (r: Row) => (b24 && r.b24 && !preLive(r) ? lotDown(lot7(r) * r.b24.m) : lot7(r));
+  const lotFull = (r: Row) => (on1("b24", b24, r.rl?.t0) && r.b24 && !preLive(r) ? lotDown(lot7(r) * r.b24.m) : lot7(r));
   // 23 Dec: the lot of a trade on the Golden Grid = the full lot x the base lot 0.1 (rounded down, at least 0.01)
   const lotNoH = (r: Row) => gridLot(lotFull(r));
   // 24 Dec (team, Part 3 A): Hour lots = that lot x the hour factor of the entry minute (New York clock), rounded to the nearest
   // 0.01, at least 0.01; the gates and locks keep reading the lot without it (lotFull)
   const lotH = (r: Row) => { const h = hourF(r); return h === 1 ? lotNoH(r) : Math.max(0.01, Math.round(lotNoH(r) * h * 100 + 1e-6) / 100); };
-  const lotPage = (r: Row) => (r.sch2 ? r.sch2.lot : hl ? lotH(r) : lotNoH(r));
+  const lotPage = (r: Row) => (r.sch2 ? r.sch2.lot : on1("hl", hl, r.rl?.t0) ? lotH(r) : lotNoH(r));
   // 28 Dec setup (2A / 2B): the taken Golden Breakouts [entry minute, exit minute (Infinity = open), side], and the taken Golden
   // Grid rows the Afternoon readings count (set once the rows are built, afBase)
   let boOpenL: [number, number, number][] | null = null, afBase: Row[] | null = null;
-  const boOpen = () => boOpenL ??= (data.bo?.length ? boRows(data.bo, data.gt ?? gridTaken(afBase ?? []), data.bk ?? null) : [])
+  const boOpen = () => boOpenL ??= (data.bo?.length ? boRows(data.bo, data.gb ?? data.gt ?? gridTaken(afBase ?? []), data.bk ?? null) : [])
     .filter((b) => b.taken && b.e != null).map((b): [number, number, number] => [Math.floor(b.t / 60), b.x == null ? Infinity : Math.floor(b.x / 60), b.s]);
   const boRaw = (r: Row) => { if (!r.rl) return 1; const t = Date.parse(r.rl.t0); if (!Number.isFinite(t)) return 1; const m = Math.floor(t / 60000), d = r.side.toLowerCase() === "buy" ? 1 : -1;
     let n = 0; for (const [s0, x, s] of boOpen()) if (s === d && s0 < m && x > m && ++n >= 2) return 1.25; return 1; };
-  const boF = (r: Row) => (bo2 ? boRaw(r) : 1);
+  const boF = (r: Row) => (on1("bo2", bo2, r.rl?.t0) ? boRaw(r) : 1);
   const afMap = new Map<string, AfDay>();
   // reading 5 counts the Golden Grid's taken trades: the server's list (data.gt, the same for every product and switch what-if),
   // else this run's own taken rows
@@ -1168,10 +1199,10 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const afDayOf = (day: string) => { let a = afMap.get(day); if (!a) { a = afReadings(day, data.four, data.d1, afTk ??= afTakenList()); afMap.set(day, a); } return a; };
   const afRaw = (r: Row) => { if (!r.rl || !afBase) return 1; const t = Date.parse(r.rl.t0); if (!Number.isFinite(t)) return 1; const day = tradingDayOf(t);
     if (t < Date.parse(`${day}T13:00:00Z`) - PKT) return 1; const a = afDayOf(day); return a.dir !== 0 && a.dir === (r.side.toLowerCase() === "buy" ? 1 : -1) ? AF_MULT.with : AF_MULT.against; };
-  const afF = (r: Row) => (afl ? afRaw(r) : 1);
+  const afF = (r: Row) => (on1("af", afl, r.rl?.t0) ? afRaw(r) : 1);
   // the lot with the new factors: every factor multiplied first (the trade's full lot x the base lot x the hour factor x 2A x 2B),
   // then rounded to the nearest 0.01; a trade without a new factor keeps its lot of today; a second-chance row keeps its own lot
-  const lotX = (r: Row, x: number) => (r.sch2 || x === 1 ? lotPage(r) : Math.max(0.01, Math.round(lotFull(r) * GRID_BASE_LOT * (hl ? hourF(r) : 1) * x * 100 + 1e-6) / 100));
+  const lotX = (r: Row, x: number) => (r.sch2 || x === 1 ? lotPage(r) : Math.max(0.01, Math.round(lotFull(r) * GRID_BASE_LOT * (on1("hl", hl, r.rl?.t0) ? hourF(r) : 1) * x * 100 + 1e-6) / 100));
   const lotNew = (r: Row) => lotX(r, boF(r) * afF(r));
   // the lot the 7% side limit of the account lines reads (without the Afternoon lots)
   const lotLc = (r: Row) => lotX(r, boF(r));
@@ -1196,7 +1227,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const dReading = (t: number | null | undefined) => (t == null ? "daily not known" : t > 0 ? "daily bullish" : t < 0 ? "daily bearish" : "daily equal");
   const rowExit = (r: Row) => Date.parse(r.times.find(([k]) => k.startsWith("Closed"))?.[1] || "");
   type SwHit = { add: Rule[]; tag: string };
-  const swInfo = (): Map<string, SwHit> => labCached(data, `sw|${v1}${d2On ? "|d2" : ""}`, () => {
+  const swInfo = (): Map<string, SwHit> => labCached(data, `sw|${v1}${tl?.v1 ? tlK : ""}${d2On ? "|d2" : ""}`, () => {
     const out = new Map<string, SwHit>(), zk = new Map(skipped.map((z) => [z.key + z.touch, z]));   // a Bounce row key = zone key + touch
     const zr = new Map(script.filter((z) => relTagOf(z)).map((z) => [z.key + z.touch, z]));          // zones the script released (Golden_Bounce v1.43)
     const base = [0, 1, 2, 3].flatMap((i) => rowsBy0(i, () => true)).filter((r) => r.rl && Number.isFinite(Date.parse(r.rl.t0)));
@@ -1327,6 +1358,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   };
   const fourOf = (r: Row): Row => {
     if (!r.rl) return r;
+    atR(r);
     const x = r.rl, ms = Date.parse(x.t0), tfm = Number(r.tf);
     const al = r.play === 0 || r.play === 3 ? alignedAt(data.four, ms, r.side) : { n: null, m5: null };
     const st = r.play === 0 || r.play === 3 ? stallAt(data.four, ms, r.side) : { move: null, mins: null, stall: false };
@@ -1366,7 +1398,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     return { ...r, f4, h1s: hs, ...(b24v ? { b24: b24v } : {}), rl: { ...x, marks, inR: false, inS: false, lh: false } };
   };
   const swOf = (r: Row): Row => {
-    if (!swOn || !r.rl) return r;
+    if (!r.rl || !on1("sw", swOn, r.rl.t0)) return r;
     const h = swInfo().get(`${r.play}|${r.key}`); if (!h) return r;
     const x = r.rl, add = h.add.filter((m) => !x.marks.includes(m));
     return { ...r, swTag: h.tag, rl: rlMake([...x.marks, ...add], x.raw, true, x.pl, x.t0, [x.sk, x.sp, x.gd], x.k) };
@@ -1573,6 +1605,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const P = [0, 1, 2, 3].map((k) => k === 0 ? [...script.map((z) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(bounceRow(z)) })), ...skipped.flatMap((z) => bounceSkRow(z).map((r) => ({ t: z.touch, tf: z.tf, side: z.side, row: fin(r) })))]
         : k === 1 ? brk.map((x) => ({ t: x.t, tf: x.tf, side: x.side, row: fin(breakRow(x)) })) : (k === 2 ? rr.rb : rr.rc).map((x) => ({ t: x.trig, tf: x.tf, side: x.side, row: fin(rrRow(x, k)) })));
       crossRows(P.flat());
+      at(Infinity);
       P.forEach((b, k) => built.set(k, b));
     }
     return built.get(i)!;
@@ -1607,6 +1640,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     if (s0 + mins - 1 - PX.pb >= PX.c.length) return null;
     return Number.isFinite(last) ? { ...out(last, lastM, "time"), t: new Date((s0 + mins) * 60000).toISOString(), why: `closed at ${mins / 60} hours` } : null;
   };
+  // 30 Dec (team) Market turn: the two signs (dw) in one switch - at tide 0 to 3 one sign is enough, at tide 4 both are needed
+  const mtHit = (r: Row) => { const d = r.f4?.dw; return !!d?.length && (r.f4!.tide?.n !== 4 || d.length >= 2); };
   const dwOn = (m: Rule) => (m === "Double turn pause" ? dtp : m === "Bull→Bear Asia only" ? bba : false);
   // filled with the rows below (kept with them: the same key as the rows cache)
   const ppDays = labCached(data, `pp|${v1}|${swOn}|${c1On}|${fourKey}|${newKey}`, () => ({} as Record<string, PpDay>));
@@ -1617,7 +1652,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // Q1: on a quiet day, once a taken Reclaim M1-M6 got "Strike (quiet day, H1 ADX ...)", every later Reclaim M1-M6 of that trading
     // day keeps Strike when the Map would turn to "Run (H1 ADX ...)"; d = Strike - Run (1 lot)
     const latch = new Set<string>();
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (r.play !== 3 || Number(r.tf) > 6) continue;
       const day = tradingDayOf(T0(r)), h = r.mapHow ?? "";
       if (h.startsWith("Strike (quiet day, H1 ADX")) { if (x.inR) latch.add(day); continue; }
@@ -1634,7 +1669,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // the first entry of a taken row on each chart and order block: a row is held back when one was taken at or before its entry
     const live = new Map<string, number>();
     for (const e of rows) if (e.row.rl!.inR) { const k = `${e.row.tf}|${zidOf(e.row)}`; if (!live.has(k)) live.set(k, T0(e.row)); }
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!;
       if (x.inR || (x.pl != null && r.map == null) || r.ms || r.f4?.tide?.n !== 4) continue;
       const why = reasonOf(r); if (!why || !T4_WHY.test(why)) continue;
@@ -1643,15 +1678,15 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       e.row = t4r ? { ...r, t4: "rel", f4: { ...r.f4, x113: s6b }, rl: { ...x, marks: [...x.marks, "Tide 4 release"], inR: true, inS: true, lh: false } } : { ...r, t4: "would" };
     }
     // 18 Dec v2: the dot switches (Double turn pause, Bull→Bear Asia only) on every trade taken so far (would = paper when off)
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, f = r.f4; if (!x.inR || !f?.dw?.length) continue;
-      const on = preLive(r) && x.raw ? [] : f.dw.filter(dwOn);
-      e.row = { ...r, f4: { ...f, would: [...f.would, ...f.dw], hit: [...f.hit, ...on] }, ...(on.length ? { rl: { ...x, marks: [...x.marks, ...on.filter((m) => !x.marks.includes(m))], inR: false, inS: false, lh: false } } : {}) };
+      const on: Rule[] = preLive(r) && x.raw ? [] : [...f.dw.filter(dwOn), ...(mt && mtHit(r) ? ["Market turn" as const] : [])];
+      e.row = { ...r, f4: { ...f, would: [...f.would, ...f.dw, ...(mtHit(r) ? ["Market turn" as const] : [])], hit: [...f.hit, ...on] }, ...(on.length ? { rl: { ...x, marks: [...x.marks, ...on.filter((m) => !x.marks.includes(m))], inR: false, inS: false, lh: false } } : {}) };
     }
     // 18 Dec v2 NY first hour release: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, tf = Number(r.tf);
-      if (r.play !== 3 || !(tf >= 1 && tf <= 6) || x.inR || x.pl == null || r.map == null || r.ms || r.h1s?.dot !== "Bull→Range" || r.f4?.dw?.some(dwOn)) continue;
+      if (r.play !== 3 || !(tf >= 1 && tf <= 6) || x.inR || x.pl == null || r.map == null || r.ms || r.h1s?.dot !== "Bull→Range" || r.f4?.dw?.some(dwOn) || (mt && mtHit(r))) continue;
       if (!/^New York first hour$/i.test(reasonOf(r) ?? "")) continue;
       e.row = nyr && !preLive(r) ? { ...r, nyr: "rel", rl: { ...x, marks: [...x.marks, "NY first hour release"], inR: true, inS: true, lh: false } } : { ...r, nyr: "would" };
     }
@@ -1666,8 +1701,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // 24 Dec (team, message 2, point 2): an open Rebound (no result from the script yet) gets the 3-zone target too, so the whole lot
     // runs to it while it is open (nothing banked at the first target), as it does when it closes
     const rbOk = (r: Row) => r.play === 2 && r.rl!.inR && (h4Show(T0(r)) ?? 0) >= 20;
-    for (const e of rows) { const r = e.row; if (r.alone || !rbOk(r)) continue; const k = `${r.side.toLowerCase()}|${Math.floor(T0(r) / 300000)}`; best.set(k, Math.max(best.get(k) ?? 0, Number(r.tf))); }
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row); const r = e.row; if (r.alone || !rbOk(r)) continue; const k = `${r.side.toLowerCase()}|${Math.floor(T0(r) / 300000)}`; best.set(k, Math.max(best.get(k) ?? 0, Number(r.tf))); }
+    for (const e of rows) { atR(e.row);
       const r = e.row; if (!rbOk(r)) continue;
       const b = r.rl!.pl != null ? simExit(r, 3.5, true, 120) : null; if (b) e.row = { ...e.row, a1b: { v: b.v, t: b.t } };
       if (Math.max(r.alone ? Number(r.tf) : 0, best.get(`${r.side.toLowerCase()}|${Math.floor(T0(r) / 300000)}`) ?? 0) !== Number(r.tf)) continue;
@@ -1710,7 +1745,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (!Number.isFinite(last)) return null;
       return k3 ? out((last - e) * dir * 100, last, end, "closed at 4 hours") : out(bank + (half >= 0 ? 0.5 : 1) * (last - e) * dir * 100, last, end, "the 16:45 New York close");
     };
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (r.play !== 2 || !x.inR) continue;
       const k3 = !!r.a1?.on, tf = Number(r.tf); if (!k3 && !(tf >= 10)) continue;
       const st0 = num(r.stop), ep = num(r.entry); if (st0 == null || ep == null) continue;
@@ -1733,7 +1768,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const dirOf = (r: Row) => (r.side.toLowerCase() === "buy" ? 1 : -1);
     // W: a taken Reclaim M1-M6 against the daily trend (the daily-trend part of its tide, as the row shows it: not on its side),
     // entered from 00:45:00 up to and with 01:14:59 UTC (05:45-06:14:59 PKT) -> skipped (22 Dec evening, item 4: on)
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (!x.inR || r.play !== 3 || Number(r.tf) > 6) continue;
       const t = T0(r), um = Math.floor(t / 60000) % 1440; if (um < 45 || um >= 75) continue;
       if (r.f4?.tide?.daily !== false) continue;
@@ -1753,9 +1788,9 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // tide and H1 ADX (the dot's) at the entry. Trigger = the trading day's first taken Reclaim M1-M6 labelled "Strike (quiet day ...";
     // strong = tide 4 with the dot's H1 ADX 25 or more; nothing changes on a Fed decision trading day (the whole day)
     const trig = new Map<string, number>();
-    for (const e of rows) { const r = e.row; if (r.play === 3 && Number(r.tf) <= 6 && r.rl!.inR && (r.mapHow ?? "").startsWith("Strike (quiet day")) { const d = tradingDayOf(T0(r)); if (!trig.has(d)) trig.set(d, T0(r)); } }
+    for (const e of rows) { atR(e.row); const r = e.row; if (r.play === 3 && Number(r.tf) <= 6 && r.rl!.inR && (r.mapHow ?? "").startsWith("Strike (quiet day")) { const d = tradingDayOf(T0(r)); if (!trig.has(d)) trig.set(d, T0(r)); } }
     const fedDays = new Set(FOMC_MS.map((f) => tradingDayOf(f)));
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, run = x.pl == null; if (!x.inR || (!run && r.map == null)) continue;
       const t = T0(r), day = tradingDayOf(t); if (fedDays.has(day)) continue;
       const h = r.mapHow ?? "", tf = Number(r.tf), tide = r.f4?.tide?.n ?? null, dotAdx = r.h1s?.adx ?? null, strong = tide === 4 && dotAdx != null && dotAdx >= 25;
@@ -1873,27 +1908,30 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     };
     // the trades the second close (on) holds past their M5-close stop: the risk and the lot cut count the emergency stop, $20 from
     // the entry (Guard $15) - open trades too (es = that distance)
-    if (sc) for (const e of rows) {
+    for (const e of rows) {
+      atR(e.row); if (!sc) continue;
       const r = e.row;
       if (r.rl!.inR && scIn(r, scT)) e.row = { ...r, es: usedOf(r) === "Guard" ? 15 : 20 };
     }
     // the scripts' own first targets, before the rules below set theirs on the open trades
     const ownT1 = new Map(rows.filter((e) => e.row.rl!.inR && e.row.rl!.pl == null).map((e) => [e, e.row.xp?.t1] as const));
     // an open Reclaim M1-M6 at tide 4 the Reclaim target (on) covers: its first target is entry +/- rtU ($20), for the open trades window
-    if (rt) for (const e of rows) {
+    for (const e of rows) {
+      atR(e.row); if (!rt) continue;
       const r = e.row, x = r.rl!, tf = Number(r.tf), en = num(r.entry), um = Math.floor(T0(r) / 60000) % 1440;
       if (r.play !== 3 || !x.inR || x.pl != null || !(tf >= 1 && tf <= 6) || um < 240 || en == null || !r.xp?.t1 || r.f4?.tide?.n !== 4) continue;
       const px = Math.round((en + dirOf(r) * rtU) * 1000) / 1000, m = firstReach(Math.floor(T0(r) / 60000), dirOf(r), px);
       e.row = { ...r, xp: { ...r.xp, t1: { ...r.xp.t1, px, hit: m != null, t: m == null ? "" : new Date(m * 60000).toISOString(), fill: m != null } } };
     }
     // an open Bounce M1-M6 the Bounce target (on) covers: its first target is entry +/- the target ($12), for the open trades window
-    if (bt) for (const e of rows) {
+    for (const e of rows) {
+      atR(e.row); if (!bt) continue;
       const r = e.row, x = r.rl!, tf = Number(r.tf), en = num(r.entry), um = Math.floor(T0(r) / 60000) % 1440;
       if (r.play !== 0 || !x.inR || x.pl != null || !(tf >= 1 && tf <= 6) || um < 240 || en == null || !r.xp?.t1 || (btT !== "all" && r.f4?.tide?.n !== 4)) continue;
       const px = Math.round((en + dirOf(r) * btU) * 1000) / 1000, m = firstReach(Math.floor(T0(r) / 60000), dirOf(r), px);
       e.row = { ...r, xp: { ...r.xp, t1: { ...r.xp.t1, px, hit: m != null, t: m == null ? "" : new Date(m * 60000).toISOString(), fill: m != null } } };
     }
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, tf = Number(r.tf);
       if (!x.inR || x.pl == null || r.map == null || !((tf >= 1 && tf <= 6) || r.play === 1) || !r.mx || !/^(Strike|Run|Guard)$/.test(r.mx.used)) continue;
       const tide = r.f4?.tide?.n ?? -1, um = Math.floor(T0(r) / 60000) % 1440;
@@ -1985,7 +2023,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (rt && r.play === 3 && low && um >= 240 && tide === 4) return { ...pre, tgt: rtU, lk: rtL };
       return pre;
     };
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, wait = x.pl == null; if (!x.inR || (!wait && !r.mo)) continue;
       const tf = Number(r.tf), en = num(r.entry), dir = dirOf(r), used = usedOf(r), t1 = r.xp?.t1; if (en == null) continue;
       let end: { v: number; t: string; px: number } | null = null, nt = t1, ls: number | undefined;
@@ -2019,7 +2057,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // 24 Dec (team, message 3) early close days (app/early-close.ts): every trade still open 15 minutes before the end of trading
     // leaves at the open of that minute (the close of the minute before) in place of 16:45 New York; a part banked at the first target
     // before it stays (Run / Split half, Guard 30 %); a trade entered from that minute to the end of the day is not taken
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, t = T0(r), cut = earlyCutMs(tradingDayOf(t)); if (cut == null) continue;
       if (t >= cut) { if (x.inR) e.row = { ...r, ec: "skip", rl: { ...x, marks: [...x.marks, "Early close"], inR: false, inS: false, lh: false } }; continue; }
       if (r.map == null && x.pl == null && Date.now() < cut) continue;
@@ -2037,7 +2075,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // NA 11: a new trade at tide 4 while the taken trades of its side that are still open (entered in an earlier minute) stand on
     // average, weighted by lot, $11 or more against at its entry price -> not taken; a trade it would skip is not counted as open
     const openN: { side: number; t: number; x: number; e: number; lot: number }[] = [];
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (!x.inR) continue;
       const t = T0(r), ep = num(r.entry), dir = dirOf(r), m0 = Math.floor(t / 60000);
       if (r.f4?.tide?.n === 4 && ep != null) {
@@ -2059,7 +2097,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const nylPass = (K: number) => {
       const out = new Map<Built, NylTag>(), done: { day: string; x: number; v: number }[] = [];
       const open: { dir: number; m: number; xm: number; e: number; lot: number; t1m: number | null; t1px: number; p: number }[] = [];
-      for (const e of rows) {
+      for (const e of rows) { atR(e.row);
         const r = e.row, x = r.rl!; if (!x.inR) continue;
         const t = T0(r), m0 = Math.floor(t / 60000), day = tradingDayOf(t), ny = nyMinuteOfDay(t), dir = dirOf(r), ep = num(r.entry);
         if (PX && F4 && ep != null && ny >= 480 && ny < 1020) {
@@ -2085,7 +2123,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       return out;
     };
     const nylMain = nylPass(nylK), nylPaper = NYL_KS.map((k) => [k, k === nylK ? nylMain : nylPass(k)] as const);
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const ps = nylPaper.filter(([, m]) => m.has(e)).map(([k]) => k), tag = nylMain.get(e);
       if (ps.length) e.row = { ...e.row, nylP: ps };
       if (!tag) continue;
@@ -2096,7 +2134,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // Give-back lock (18 Dec), counted the same way: the day's closed result and its high (from 0) by the entry minute; high
     // minus result $30,000 or more at the full lot (= $3,000 at the base lot 0.1) = no new entry until the next trading day (the lock stays for the rest of the day)
     const closed = new Map<string, { e: number; v: number }[]>(), gbDay = new Set<string>();
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (!x.inR) continue;
       const t = T0(r), day = tradingDayOf(t), ny = nyMinuteOfDay(t), list = closed.get(day) ?? [];
       const done = list.filter((c) => c.e <= t).sort((a, b) => a.e - b.e);
@@ -2123,13 +2161,16 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const before = rows.map((e) => e.row);
     const gates = (Q: Map<Built, QTag> | null) => {
     const qtIn = (r: Row) => { const a = r.h1s?.adx, n = r.f4?.tide?.n; return a != null && a < 20 && (n === 0 || n === 1); };
-    const qsWalk = (qtOn: boolean) => {
-      const qS = new Set<Built>(), sS = new Set<Built>(), ssDone = new Map<string, { e: number; v: number }[]>(), ssOut = new Set<string>();
+    const qsWalk = (qtOn: boolean | null) => {
+      const qS = new Set<Built>(), rS = new Set<Built>(), sS = new Set<Built>(), ssDone = new Map<string, { e: number; v: number }[]>(), ssOut = new Set<string>();
       const open: { dir: number; m: number; xm: number }[] = [];
-      for (const e of rows) {
+      for (const e of rows) { atR(e.row);
         const r = e.row, x = r.rl!; if (!x.inR) continue;
         const t = T0(r), m0 = Math.floor(t / 60000), dir = dirOf(r);
-        if (qtOn && qtIn(r) && open.some((o) => o.dir === -dir && o.m < m0 && o.xm > m0)) { qS.add(e); continue; }
+        if ((qtOn ?? qt) && qtIn(r) && open.some((o) => o.dir === -dir && o.m < m0 && o.xm > m0)) { qS.add(e); continue; }
+        // 30 Dec (team) Wait for the retracement (retrace.ts): after every other rule, before the Side stop; a trade it leaves out
+        // counts neither for the Side stop nor as an open one
+        if (retraceAt(data.four?.rw, t, dir) === true) { rS.add(e); if (rw) continue; }
         const k = `${tradingDayOf(t)}|${dir}`, list = ssDone.get(k) ?? [];
         if (!ssOut.has(k) && sum(list.filter((c) => c.e <= t).map((c) => c.v)) <= -SIDE_STOP_USD) ssOut.add(k);
         if (ssOut.has(k)) { sS.add(e); if (ss) continue; }
@@ -2138,15 +2179,17 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         if (q && qa?.made != null) { const k2 = `${q.day}|${dir}`, l2 = ssDone.get(k2) ?? []; l2.push({ e: q.m * 60000, v: qa.made }); ssDone.set(k2, l2); }
         open.push({ dir, m: m0, xm: r.map != null ? Math.floor(exitMsOf(r) / 60000) : Infinity });
       }
-      return { qS, sS };
+      return { qS, rS, sS };
     };
-    const qsMain = qsWalk(qt), qsQt = qt || !qtP ? qsMain : qsWalk(true);
-    for (const e of rows) {
+    const qsMain = qsWalk(null), qsQt = (qt && !tl?.qt) || !qtP ? qsMain : qsWalk(true);
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (!x.inR) continue;
       // qw = taken in the Quiet Tide world (Quiet Tide on, the Side stop as set), for the paper lines
-      const qw = !qsQt.qS.has(e) && !(ss && qsQt.sS.has(e));
+      const qw = !qsQt.qS.has(e) && !(rw && qsQt.rS.has(e)) && !(ss && qsQt.sS.has(e));
       if (qsMain.qS.has(e)) { e.row = { ...r, qw, qtd: "hit", rl: { ...x, marks: [...x.marks, "Quiet Tide"], inR: false, inS: false, lh: false } }; continue; }
-      const q0 = { ...r, qw, ...(qsQt.qS.has(e) ? { qtd: "would" as const } : {}) };
+      if (qsMain.rS.has(e) && rw) { e.row = { ...r, qw, rwt: "hit", rl: { ...x, marks: [...x.marks, "Wait for the retracement"], inR: false, inS: false, lh: false } }; continue; }
+      const old = retraceAt(data.four?.rw, T0(r), dirOf(r)) === "old";
+      const q0 = { ...r, qw, ...(qsMain.rS.has(e) ? { rwt: "would" as const } : old ? { rwt: "old" as const } : {}), ...(qsQt.qS.has(e) ? { qtd: "would" as const } : {}) };
       if (qsMain.sS.has(e)) e.row = ss ? { ...q0, ssd: "hit", rl: { ...x, marks: [...x.marks, "Side stop"], inR: false, inS: false, lh: false } } : { ...q0, ssd: "would" };
       else e.row = q0;
     }
@@ -2156,7 +2199,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const wkd = (d: string) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w >= 1 && w <= 5; };
     // TG's third reading: of the taken trades of the 3 trading days before, the part that reached the first target (Strike over 0)
     const skDay = new Map<string, { n: number; hit: number }>();
-    for (const e of rows) { const x = e.row.rl!; if (!x.inR || x.sk == null) continue; const d = tradingDayOf(T0(e.row)), o = skDay.get(d) ?? { n: 0, hit: 0 }; o.n++; if (x.sk > 0) o.hit++; skDay.set(d, o); }
+    for (const e of rows) { atR(e.row); const x = e.row.rl!; if (!x.inR || x.sk == null) continue; const d = tradingDayOf(T0(e.row)), o = skDay.get(d) ?? { n: 0, hit: 0 }; o.n++; if (x.sk > 0) o.hit++; skDay.set(d, o); }
     const dl = [...new Set([...rows.map((e) => tradingDayOf(T0(e.row))), tradingDayOf(Date.now())])].filter(wkd).sort();
     for (let d = dl[0]; d && d <= dl[dl.length - 1]; d = addDay(d, 1)) {
       if (!wkd(d)) continue;
@@ -2166,7 +2209,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const state: DayState | null = lab == null || h4 == null || lab === 0 || h4 === 0 ? null : lab > 0 ? (h4 > 0 ? "BULL" : "CORRECTION") : h4 < 0 ? "BEAR" : "REBOUND";
       ppDays[d] = { lab, e20: e ? Math.round(e[0] * 100) / 100 : null, e50: e ? Math.round(e[1] * 100) / 100 : null, h4, state, tg: { on: lab === -1 && h4 === 1 && pct != null && pct < 0.6, pct, n: agg.n, hit: agg.hit, days: prev } };
     }
-    for (const e of rows) {
+    for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!; if (!x.inR) continue;
       const day = tradingDayOf(T0(r)), L = labOf(day), dir = dirOf(r), n = r.f4?.tide?.n;
       const a2 = r.play === 3 && n === 2 && (L === 1 || L === -1) && L === -dir;
@@ -2179,7 +2222,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     }
     };
     gates(null);
-    lastGates = (Q) => { rows.forEach((e, i) => { e.row = before[i]; }); gates(Q); };
+    lastGates = (Q) => { rows.forEach((e, i) => { e.row = before[i]; }); gates(Q); at(Infinity); };
   };
   const rowsBy0 = (i: number, pf: typeof pass): Row[] => i === 0 ? [...script.filter((z) => pf(z.touch, z.tf, z.side)).map(bounceRow), ...skipped.filter((z) => pf(z.touch, z.tf, z.side)).flatMap(bounceSkRow)]
     : i === 1 ? brk.filter((x) => pf(x.t, x.tf, x.side)).map(breakRow) : (i === 2 ? rr.rb : rr.rc).filter((x) => pf(x.trig, x.tf, x.side)).map((x) => rrRow(x, i));
@@ -2207,7 +2250,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       out = quarterRun(T, data.four, data.d1, boOpen().map(([m, x, s]) => ({ t: m * 60, x: x === Infinity ? null : x * 60, s })), form, () => true, { formAt: z.form, tops: z.tops });
       tags = new Map((out?.Q ?? []).flatMap((q: Quarter) => { const e = by.get(`${q.key}|${q.s0}`); return e ? [[e, qTagOf(q)] as const] : []; }));
       const live = new Map([...tags].filter(([, q]) => z.live(tradingDayOf(q.t1 * 60000)))), s = [...live].map(([e, q]) => `${e.row.key}${q.m}${q.px}`).join();
-      if (!ss || !lastGates || s === sig) break;
+      if (!(ss || tl?.ss) || !lastGates || s === sig) break;
       sig = s; lastGates(live);
     }
     for (const [e, q] of tags) e.row = { ...e.row, q };
@@ -2690,12 +2733,14 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     // 24 Dec (team, message 1, 51-52): Quiet Tide = the trades it skips (paper when off); Second chance = the second entries (paper)
     "Quiet Tide", "Second chance (paper)",
     // 28 Dec setup (53-54): Two breakouts open / Afternoon lots = the lot change x the Golden Map result (paper when off)
-    "Two breakouts open", "Afternoon lots"] as const;
+    "Two breakouts open", "Afternoon lots",
+    // 30 Dec (55-56): the trades they leave out
+    "Market turn", "Wait for the retracement"] as const;
   // 23 Dec paper lines: a row one of the three left out (its switch on, a what-if only)
   const PP_RULES = new Set<Rule>(["T2 against the daily trend at tide 2", "RM rising market", "TG turn guard"]);
   const ppHit = (r: Row) => !!r.rl && !r.rl.inR && r.rl.marks.some((m) => PP_RULES.has(m));
   const fourTable = (() => {
-    const on4 = [s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, gbl, bba, nyr, a1s, b24, qa, qa4, qb, qc, qdl, qe, sc, scF, bt, false, false, wsw, na11, false, false, false, rt, false, false, nyl, false, false, false, rtc, md, gm, t2, rm, tg, t2 && rm && tg, hl, ss, qt, false];
+    const on4 = [s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, gbl, bba, nyr, a1s, b24, qa, qa4, qb, qc, qdl, qe, sc, scF, bt, false, false, wsw, na11, false, false, false, rt, false, false, nyl, false, false, false, rtc, md, gm, t2, rm, tg, t2 && rm && tg, hl, ss, qt, false, false, false, mt, rw];
     const z = () => FOUR_LINES.map((): FourAgg => ({ n: 0, usd: 0, won: 0, lost: 0 })), wk = new Map<string, FourAgg[]>(), dy = new Map<string, FourAgg[]>(), total = z();
     // 22 Dec: the trades the second close / Bounce target replay could not reproduce (kept as they are)
     // 23 Dec (163 trades): "show how many there are next to the total" - any = trades counted once (any rule, also the Rebound two-close stop)
@@ -2719,6 +2764,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       if (r.gb) put(14, -mv, -mv);
       if (r.ssd) put(50, -mv, -mv);
       if (r.qtd) put(51, -mv, -mv);
+      if (r.rwt === "hit" || (r.rwt === "would" && x.inR)) put(56, -mv, -mv);
       if (x.inR && hourF(r) !== 1) put(49, (r.map - COST) * (lotH(r) - lotNoH(r)), hourF(r) > 1 ? 1 : -1);
       if (x.inR && !r.sch2) { const bR = boRaw(r), aR = afRaw(r);
         if (bR !== 1) put(53, (r.map - COST) * (lotX(r, bR * afF(r)) - lotX(r, afF(r))), 1);

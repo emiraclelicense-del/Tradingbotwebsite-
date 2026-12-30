@@ -4,6 +4,7 @@
 // only the last days are read each time: the same candles, the same answer.
 import { beforeDayOpen, tradingDayOf } from "./trading-day";
 import { buildFour } from "./golden-demos/four";
+import { buildRetrace } from "./golden-demos/retrace";
 import { buildBreakouts } from "./golden-breakout/breakout";
 
 const FROM = "2026-09-01T00:00:00Z";
@@ -11,25 +12,26 @@ const QUIET_RATIO = 0.9, QUIET_DAYS = 20;
 const EMA_SEED = { day: "2026-08-31", e20: 4431.83512469843, e50: 4335.809584234039 };
 type C1 = { t: string; o: number; h: number; l: number; c: number; v: number | null };
 type Kept = { cut: string; at: number; rows: C1[]; busy?: Promise<C1[]> };
+const GOLD = "XAUUSD";
 const mem: { old: Kept | null } = ((globalThis as { __dayCandles?: { old: Kept | null } }).__dayCandles ??= { old: null });
 const KEEP_MS = 600_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const countOf = async (db: any, to?: string): Promise<number> => {
-  let q = db.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", "XAUUSD").gte("t", FROM);
+const countOf = async (db: any, to?: string, sym = GOLD): Promise<number> => {
+  let q = db.from("m1_candles").select("t", { count: "exact", head: true }).eq("symbol", sym).gte("t", FROM);
   if (to) q = q.lt("t", to);
   const { count, error } = await q;
   if (error) throw new Error(error.message);
   return count ?? 0;
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function readRows(db: any, from: string, to?: string): Promise<C1[]> {
+async function readRows(db: any, from: string, to?: string, sym = GOLD): Promise<C1[]> {
   const out: C1[] = [];
   // the last two days: read on until a short page (no count needed); the long part: its count first, then ten pages side by side
-  const n = to || from === FROM ? await countOf(db, to) : Infinity;
+  const n = to || from === FROM ? await countOf(db, to, sym) : Infinity;
   for (let i = 0; i < n; i += 10000) {
     const parts = await Promise.all(Array.from({ length: n === Infinity ? 4 : 10 }, (_, k) => i + k * 1000).filter((f) => f < n).map((f) => {
-      let q = db.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", "XAUUSD").gte("t", from);
+      let q = db.from("m1_candles").select("t,o,h,l,c,v").eq("symbol", sym).gte("t", from);
       if (to) q = q.lt("t", to);
       return q.order("t").range(f, f + 999);
     }));
@@ -49,13 +51,26 @@ async function candles(db: any, keep: boolean): Promise<C1[]> {
   return [...k.rows, ...tail];
 }
 
+// 30 Dec: EURUSD closes for "Wait for the retracement". The rule reads the close of each 15 minutes and how old the newest candle is, so of
+// the days before yesterday only the last candle of each 15 minutes is kept (read once a day), the last two days are read each time
+const EUR = "EURUSD";
+const lastOf15 = (rows: C1[]) => { const q = (x: C1) => Math.floor(Date.parse(x.t) / 900000); return rows.filter((x, i) => i + 1 === rows.length || q(rows[i + 1]) !== q(x)); };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function eurCandles(db: any): Promise<C1[]> {
+  const mem = ((globalThis as { __eurCandles?: { cut: string; rows: Promise<C1[]> | null } }).__eurCandles ??= { cut: "", rows: null });
+  const cut = new Date(Math.floor(Date.now() / 86400000) * 86400000 - 2 * 86400000).toISOString();
+  if (mem.cut !== cut || !mem.rows) { mem.cut = cut; const p = readRows(db, FROM, cut, EUR).then(lastOf15); mem.rows = p; p.catch(() => { if (mem.rows === p) mem.rows = null; }); }
+  const [old, tail] = await Promise.all([mem.rows, readRows(db, cut, undefined, EUR)]);
+  return [...old, ...tail];
+}
 /** gold's 1-minute candles since 1 September, the older ones from memory (site-rows-db.ts) */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const goldCandles = (db: any) => candles(db, true);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function dayRanges(db: any, keep = false) {
-  const rows = await candles(db, keep);
+  // 30 Dec: EURUSD for "Wait for the retracement" (retrace.ts); not read = that switch does not act, the rest as before
+  const [rows, eur] = await Promise.all([candles(db, keep), eurCandles(db).catch(() => [] as C1[])]);
   const hi = new Map<string, number>(), lo = new Map<string, number>(), cl = new Map<string, number>(), op = new Map<string, number>(), nc = new Map<string, number>();
   const b4 = new Map<number, [number, number, number]>();   // 4-hour bar start (s) -> high, low, close
   const b1 = new Map<number, [number, number, number, number]>();   // H1 bar start (s) -> open, high, low, close
@@ -141,6 +156,7 @@ export async function dayRanges(db: any, keep = false) {
     } }
   // 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
   const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
+  four.rw = buildRetrace(T, H, L, C, eur.length ? { t: eur.map((x) => Math.floor(Date.parse(x.t) / 1000)), c: eur.map((x) => Number(x.c)) } : null, (d) => days[d]?.a, Date.parse("2026-10-20T00:00:00Z") / 1000, lastT);
   const sh: Record<string, number> = Object.fromEntries([...shV].map(([k, v]) => [k, Math.sign(v)]));
   // 20 Dec versions pack (R1 trend side, R5 ATR 14): the daily candles of the trading days (17:00 to 17:00 New York, Monday to
   // Friday) from the same 1-minute candles: d1[day] = [open, high, low, close]; the day still running is the last

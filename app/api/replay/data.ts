@@ -7,7 +7,7 @@
 // The rows are the Golden Grid page's (its switches as the page opens, the Golden Map exit, the lot used); worked out on the
 // server's kept copy of the Golden data and kept a minute.
 import { gunzipSync } from "zlib";
-import { COST, GRID_SW, PLAYS, addKm, computeGolden, num, reasonOf, rowMapExitMs, tfLabel, type GoldenData, type Row } from "../../golden-demos/engine";
+import { COST, GRID_SW, gridSw, PLAYS, addKm, computeGolden, num, reasonOf, rowMapExitMs, tfLabel, type GoldenData, type Row } from "../../golden-demos/engine";
 import { goldenSnap } from "../../golden-snapshot";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "./candles";
@@ -52,7 +52,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
   const data = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
   if (!data || !Array.isArray(data.script) || data.error) throw new Error(data?.error || "no data");
   addKm(data.km, data.seen);
-  const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...GRID_SW, ...sw, qz: qzOf(data) });
+  const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(data, sw), qz: qzOf(data) });
   const dayAgg = new Map<string, { n: number; usd: number; won: number; lost: number; sk: number }>(), byWeek = new Map<string, (string | number | null)[][]>();
   const nowMin = Math.floor(Date.now() / 60000), t1Open = new Set<string>();
   for (const r of g.all as Row[]) {

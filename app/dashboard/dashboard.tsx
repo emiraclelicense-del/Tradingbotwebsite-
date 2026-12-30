@@ -44,6 +44,7 @@ import Combos from "./combos";
 import DayView from "./day";
 import { loadRowChanges, type RowChange } from "./data-risk";
 import { dayRows, recentRows } from "./demo-feed";
+import { nowSw } from "../golden-demos/switch-log";
 import { useRenew } from "../renew";
 
 type Sec = { k: string; label: string; ready: boolean };
@@ -201,7 +202,7 @@ export default function GoldenDashboard() {
   // the products: Golden Grid at once, Golden Signals and Golden Harvest just after (they take the engine twice more)
   const grid0 = useMemo(() => gridOf(data, loading), [data, loading]);
   const grid = useMemo(() => (nSw ? gridOf(data, loading, gsw) : grid0), [data, loading, gsw, nSw, grid0]);
-  const flipSw = (k: string, v: boolean) => setGsw((o) => { const n = { ...o }; if (v === (GRID_SW as Record<string, unknown>)[k]) delete n[k]; else n[k] = v; return n; });
+  const flipSw = (k: string, v: boolean) => setGsw((o) => { const n = { ...o }; if (v === (nowSw("grid", data.swl, GRID_SW) as Record<string, unknown>)[k]) delete n[k]; else n[k] = v; return n; });
   const [extra0, setExtra] = useState<{ k: string; p: Partial<Record<Product, Prod>> }>({ k: "", p: {} });
   const viewK = cur.k, extra = useMemo(() => (extra0.k === viewK ? extra0.p : {}), [extra0, viewK]);   // never the products of another period
   useEffect(() => {

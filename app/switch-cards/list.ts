@@ -15,7 +15,7 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
     // 24 Dec (team, message 1): Golden Grid only, on paper
     ["qt", "Quiet Tide · H1 ADX under 20, tide 0-1, the other side open", 51]])],
   ["a) Dot switches", "the market condition", G("gate", [["dtp", "Double turn pause", 13], ["s3", "3 · Pause after a stalled move", 2], ["s6a", "6a · No Reclaim at tide 0", 6],
-    ["s6c", "6c · 6a only when the day ran 2 ATR against", 8], ["t4r", "Tide 4 release", 9], ["c1", "C1 trend day (Reclaim M1-M6)", null], ["bba", "Bull→Bear Asia only", 15], ["q1", "Q1 Quiet day holds Strike", 12]])],
+    ["s6c", "6c · 6a only when the day ran 2 ATR against", 8], ["t4r", "Tide 4 release", 9], ["c1", "C1 trend day (Reclaim M1-M6)", null], ["bba", "Bull→Bear Asia only", 15], ["mt", "Market turn", 55], ["rw", "Wait for the retracement", 56], ["q1", "Q1 Quiet day holds Strike", 12]])],
   ["b) Event switches", "the calendar and the sessions", G("gate", [["s5a", "5a · Fed day New York", 4], ["s5b", "5b · Day after Fed", 5], ["s4", "4 · No Rebound 06:00 PKT", 3],
     ["v1s", "V1 Shanghai volume", 10], ["nyl", "New York lock", 38], ["n1", "N1 New York lock", 11], ["gbl", "Give-back lock", 14],
     // 24 Dec (team, Part 3 B): Golden Grid only
@@ -73,7 +73,7 @@ const L = (k: string): Line => { const m = MERGE_OF.get(k), s = SW_BY.get(k)!; r
 const one = (...ks: string[]): CardBox[] => ks.map((k) => ({ lines: [L(k)] }));
 export const LAYOUT: Family[] = [
   { fam: "Gate", what: "the entry filter", cards: one("v1", "sw", "s1", "nyr", "wsw", "na11", "qt") },
-  { fam: "a) Dot switches", what: "the market condition", cards: one("dtp", "s3", "s6a", "t4r", "bba") },
+  { fam: "a) Dot switches", what: "the market condition", cards: one("rw", "mt", "dtp", "s3", "s6a", "t4r", "bba") },
   { fam: "b) Event switches", what: "the calendar and the sessions", cards: one("s5a", "s4", "v1s", "nyl", "ss", "sch") },
   { fam: "c) Lot switches", what: "size only", cards: [{ title: "Lot switches", lines: ["s2", "s6b", "zl", "b24"].map(L) }, ...one("hl", "bo2", "af")] },
   { fam: "Data", what: "rows rebuilt by the website", cards: one("d2") },
@@ -100,11 +100,13 @@ export const SIG_UNUSED = new Set([...LOT_KEYS, ...PP_SW]);
 export const HV_ONLY = new Set(["hp1", "hp2", "hp3", "hp4", "htop", "hcw"]);
 // 24 Dec (team, Part 3 B): the side stop acts on Golden Grid only
 export const GRID_ONLY = new Set(["ss", "qt", "sch"]);
+// 30 Dec (team note): not on the signals
+export const NOT_SIG = new Set(["rw", "mt"]);
 // 24 Dec (team, message 1): Second chance is worked out on paper only (no trade is booked), so it has no on / off what-if
 export const PAPER_ONLY = new Set(["sch"]);
 // a switch a product does not use (not worked out there) and why
-export const notUsed = (p: CardProduct, k: string) => (p === "signals" && SIG_UNUSED.has(k)) || (p !== "harvest" && HV_ONLY.has(k)) || (p !== "grid" && GRID_ONLY.has(k));
-export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : GRID_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (a Golden Grid switch).` : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
+export const notUsed = (p: CardProduct, k: string) => (p === "signals" && (SIG_UNUSED.has(k) || NOT_SIG.has(k))) || (p !== "harvest" && HV_ONLY.has(k)) || (p !== "grid" && GRID_ONLY.has(k));
+export const notUsedWhy = (p: CardProduct, k: string) => (HV_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (Golden Harvest's own lot plan).` : GRID_ONLY.has(k) ? `Not used on ${PRODUCT_NAME[p]} (a Golden Grid switch).` : NOT_SIG.has(k) ? "Not used on Golden Signals (Golden Grid and Golden Harvest)." : PP_SW.has(k) ? "Not used on signals (a Golden Grid and Golden Harvest paper line)." : "Not used on signals (each signal has its tier lot).");
 
 export const PRODUCT_NAME: Record<CardProduct, string> = { grid: "Golden Grid", harvest: "Golden Harvest", signals: "Golden Signals" };
 // the switches of each product as it runs (its own board / the lists' fixed set)

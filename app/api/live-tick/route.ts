@@ -16,7 +16,7 @@ import { timingSafeEqual } from "crypto";
 
 export const dynamic = "force-dynamic";
 
-type State = { px: number | null; bid: number | null; ask: number | null; sym: string; t: number; tms: number; mins: Map<number, number>; hl?: Map<number, [number, number]> };
+type State = { px: number | null; bid: number | null; ask: number | null; sym: string; t: number; tms: number; mins: Map<number, number>; hl?: Map<number, [number, number]>; seed?: Promise<void> };
 const S: State = ((globalThis as { __liveTick?: State }).__liveTick ??= { px: null, bid: null, ask: null, sym: "", t: 0, tms: 0, mins: new Map() });
 
 // the stored symbol name of a broker symbol (PrimeXBT's XAUUSDp = XAUUSD_PXBT)
@@ -69,7 +69,20 @@ export async function POST(req: Request) {
   return Response.json(typeof r === "number" ? { ok: true, saved: r } : { ok: true, saved: 0, secs_error: r });
 }
 
+// 30 Dec: a server that has just started (after an update) has no minute closes yet, so for 1 to 2 minutes the page's figures stood on the
+// last 1-minute close while the demo's ran with the price ($197 apart). They are read once from the stored seconds; a failed read is tried again
+async function seedMins() {
+  const c = db(); if (!c) return;
+  const m = Math.floor(Date.now() / 60000);
+  const { data, error } = await c.from("tick_seconds").select("s,close").eq("symbol", symOf(S.sym || "XAUUSDp")).gte("s", new Date((m - 10) * 60000).toISOString()).lt("s", new Date(m * 60000).toISOString()).order("s", { ascending: true }).limit(700);
+  if (error) throw new Error(error.message);
+  const got = new Map<number, number>(); for (const x of data ?? []) { const v = Number(x.close); if (v > 0) got.set(Math.floor(Date.parse(x.s) / 60000), v); }
+  for (const [k, v] of got) if (!S.mins.has(k)) S.mins.set(k, v);
+}
+
 export async function GET() {
+  if (!S.seed) { S.seed = seedMins().catch(() => { setTimeout(() => { S.seed = undefined; }, 5000); }); }
+  await Promise.race([S.seed, new Promise((r) => setTimeout(r, 1500))]);
   const now = Date.now(), m = Math.floor(now / 60000);
   const mins = [...S.mins.entries()].filter(([k]) => k < m).sort((a, b) => a[0] - b[0]).slice(-10);
   const age = S.t ? now - S.t : null;

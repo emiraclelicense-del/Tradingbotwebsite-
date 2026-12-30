@@ -568,6 +568,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-live-panel span{display:block;font-size:11.5px;color:var(--gd-muted)}.gd-live-panel b{font-size:16px;font-variant-numeric:tabular-nums}.gd-live-panel small{display:block;font-size:11px;color:var(--gd-muted)}
 @media (max-width:1100px){.gd-live-panel{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:640px){.gd-live-panel{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gd-live-fs{gap:5px;padding-top:6px}.gd-live-fs .gd-caption{margin-bottom:0}.gd-live-fs .gd-live-tfs button,.gd-live-fs .gd-live-tools button{padding-top:4px;padding-bottom:4px}
 /* full screen, trades folded: the figures on one line (small windows: it scrolls sideways), the chart keeps the height */
 @media (max-width:1100px){.gd-live-fs-min .gd-live-panel{display:flex;overflow-x:auto;scrollbar-width:none}.gd-live-fs-min .gd-live-panel div{flex:0 0 auto;padding:6px 10px;white-space:nowrap}}
 .gd-live-list td,.gd-live-list th{white-space:nowrap;font-size:12.5px;padding:6px 8px}

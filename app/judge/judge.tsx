@@ -64,8 +64,8 @@ function Cells({ j, n }: { j: JudgeData; n: Now }) {
 export function JudgeStrip({ j, m1, px, open }: { j: JudgeData | null; m1: M1[]; px: number | null; open: boolean }) {
   const ms = useClock(), [hide, setHide] = useState(() => kept("gj-hide", false)); if (!j) return null; const n = nowOf(j, m1, px, ms, open); if (!n) return null;
   const flip = () => { keep("gj-hide", !hide); setHide(!hide); };
-  return <div className="gj-top"><button type="button" className="gj-hide" onClick={flip} aria-expanded={!hide}>{hide ? "Show the Golden Judge" : "Hide the Golden Judge"}</button>
-    {!hide && <><Cells j={j} n={n} /><p className="gj-idea">An idea, not an order: he opens and closes no trade.</p></>}</div>;
+  return <div className="gj-top">{!hide && <Cells j={j} n={n} />}<div className="gj-line">{!hide && <p className="gj-idea">An idea, not an order: he opens and closes no trade.</p>}
+    <button type="button" className="gj-hide" onClick={flip} aria-expanded={!hide}>{hide ? "Show the Golden Judge" : "Hide the Golden Judge"}</button></div></div>;
 }
 
 /** one line at the top of the dashboard: the word and the zone of the next hour. A tap opens the section */

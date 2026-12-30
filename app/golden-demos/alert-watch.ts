@@ -5,7 +5,7 @@
 //   "gate"   the gate alerts of Golden Rebound / Reclaim, per chart: they come at least once an hour
 //   "zones"  Golden Zones Log, per chart: the price went into a zone and the log says nothing, or far longer quiet than it ever was
 import type { Px } from "./h1";
-import type { WGate, WZone } from "./waiting";
+import type { WZone } from "./waiting";
 import type { Silent } from "./bounce-own";
 
 export type Quiet = { kind: "bounce" | "break" | "gate" | "zones"; tf: string; since: number };   // since = unix s
@@ -15,7 +15,7 @@ const GATE_LATE = 130, REACHED = 0.3, LOOK = 1440;
 const ZONES_LATE: Record<string, number> = { 1: 150, 2: 200, 3: 325, 4: 400, 5: 510, 6: 780, 10: 980, 12: 950, 15: 1250 };
 
 /** to = the minute after the newest candle; every time here is a UTC minute */
-export function quietAlerts(px: Px, zones: WZone[], gates: Record<string, WGate>, silent: Silent, to: number): Quiet[] {
+export function quietAlerts(px: Px, zones: WZone[], gates: Record<string, { t: number }>, silent: Silent, to: number): Quiet[] {
   const out: Quiet[] = [], n = Math.min(px.c.length, to - px.pb);
   // minutes with a candle since m (a weekend or the daily pause is no quiet time), counted no further than needed
   const since = (m: number, max: number) => { let k = 0; for (let i = n - 1; i >= 0 && i + px.pb >= m && k <= max; i--) if (!Number.isNaN(px.c[i])) k++; return k; };

@@ -7,6 +7,7 @@ import { noteTvMark } from "../../tv-mark";
 import { isSiteRow } from "../../golden-demos/site-rows";
 import { armedNow, noteBreaks, siteRowNow, todaysSiteRows } from "../../site-rows-db";
 import type { Heard } from "../../golden-demos/bounce-own";
+import { keepHeard } from "../../heard-keep";
 import { saveWaits } from "../../waits";
 import type { WGate } from "../../golden-demos/waiting";
 
@@ -128,7 +129,7 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   if (!bridge || !url || !key) return Response.json({ error: "TV_BRIDGE_URL / SUPABASE_SERVICE_ROLE_KEY not set on the server" }, { status: 500 });
   const db = createClient(url, key, { auth: { persistSession: false } }), began = Date.now();
 
-  // the bridge keeps its last ~2000 alerts (about a week): read them all, upserts make repeats harmless
+  // the bridge keeps its last ~2000 alerts (some hours to some days): read them all, upserts make repeats harmless
   const since = Math.floor(Date.now() / 1000) - 10 * 86400;
   let text: string;
   try {
@@ -189,11 +190,12 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   const liveFills = new Map<string, { t: number; row: Row }>();
   // 28 Dec (waiting orders, on paper): the newest gate alert of each chart and the Bounce limits that are out now (app/waits.ts)
   const gates: Record<string, WGate> = {}, limitsOut = new Map<string, { t: number; on: boolean; ev: string; pot: string; rel: string }>(), lastSaid: Record<string, number> = {};
+  let oldest = Infinity;   // the oldest message the bridge still holds (unix s)
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let env: { event?: string; time?: number; message?: string };
     let a: Record<string, unknown>;
-    try { env = JSON.parse(line); if (env.event !== "message" || !env.message) continue; a = JSON.parse(env.message); } catch { continue; }
+    try { env = JSON.parse(line); if (env.event !== "message" || !env.message) continue; if (typeof env.time === "number") oldest = Math.min(oldest, env.time); a = JSON.parse(env.message); } catch { continue; }
     const symbol = typeof a.symbol === "string" ? a.symbol.replace(/^.*:/, "").toUpperCase() : "";
     const tf = typeof a.tf === "string" ? a.tf : "";
     if (!symbol || !tf) continue;
@@ -310,7 +312,13 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   // (newer columns "trend" / "market": until they are added in Supabase the sync keeps working without them)
   // 28 Dec (late entries): the Golden Bounces the script skips as RANGING and the Golden Breaks, written by the site in the minute their
   // level is reached (the script reports them when its candle closes / at the day's close; its row then replaces the site's)
-  const heard: Heard = { last: lastSaid, out: Object.fromEntries([...limitsOut].map(([k, x]) => [k, { t: x.t, on: x.on, ev: x.ev }])) };
+  // 30 Dec (M30 and H1 called silent though they had told their limits hours before): what was heard stays known after the
+  // bridge has dropped the message (heard-keep.ts)
+  let heard: Heard = { last: lastSaid, out: {} };
+  if (Number.isFinite(oldest)) {
+    const h = keepHeard({ at: Math.floor(began / 1000), from: oldest, last: lastSaid, gate: Object.fromEntries(Object.entries(gates).map(([k, g]) => [k, g.t])), out: Object.fromEntries(limitsOut) });
+    heard = { last: h.last, from: h.from, gate: h.gate, out: h.out }; for (const [k, x] of Object.entries(h.out)) limitsOut.set(k, x);
+  }
   const lim = [...limitsOut], own = await todaysSiteRows(db, gates, Object.fromEntries(lim.filter(([, x]) => x.ev !== "cancel")), new Set(lim.filter(([, x]) => x.ev === "limits" || x.ev === "fill").map(([k]) => k.split("|")[2])), heard).catch(() => []);
   const keys = [...new Set([...rows.keys(), ...postSl.keys(), ...firstFill.keys(), ...virt.keys(), ...own.map((r) => r.key)])];
   // the rows as stored now: a row that comes out the same is not written again (the minute sync stays light)

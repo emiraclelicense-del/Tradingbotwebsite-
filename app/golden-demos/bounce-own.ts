@@ -166,7 +166,8 @@ export function bounceDay(G: GateData, zones: WZone[], tf: number, start: number
 }
 
 /** what was heard from the Golden Bounce alerts (unix s): the newest message of each chart, and the newest limits / cancel / fill / close of each zone */
-export type Heard = { last: Record<string, number>; out: Record<string, { t: number; on: boolean; ev: string }> };
+// (from = heard without a gap since then: what should have been told before it can not be called missing; gate = the newest gate alert of each chart)
+export type Heard = { last: Record<string, number>; out: Record<string, { t: number; on: boolean; ev: string }>; from?: number; gate?: Record<string, number> };
 /** a chart whose Golden Bounce alert is silent: since = the first thing it should have told (unix s), last = its last message (0 = none known) */
 export type Silent = Record<string, { since: number; last: number; missed: number }>;
 export const OWN_TFS = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60];
@@ -190,7 +191,7 @@ export function ownBounce(px: Px, zones: WZone[], gates: Record<string, WGate>, 
     const day = bounceDay(G, zones, tf, start, to), last = heard.last[tf] ?? 0, id = (z: WZone) => `BGXI|XAUUSD|${tf}|${z[1]}`, said = (z: WZone, m: number) => (heard.out[id(z)]?.t ?? 0) >= m * 60;
     // what the script should have told and did not: a fill within seconds, its limits, a row for every touched zone after the candle
     let since = Infinity, missed = 0;
-    const lost = (m: number, by: number) => { if (last < m * 60 - 5 && now >= by) { since = Math.min(since, m * 60); return true; } return false; };
+    const lost = (m: number, by: number) => { if (last < m * 60 - 5 && m * 60 >= (heard.from ?? 0) && now >= by) { since = Math.min(since, m * 60); return true; } return false; };
     const deep = (z: WZone, m: number) => { const v = z[2] === 1 ? z[3] - 0.3 : z[4] + 0.3; for (let k = m; k < to; k++) { const i = k - px.pb; if (z[2] === 1 ? px.l[i] <= v : px.h[i] >= v) return true; } return false; };
     let quiet = false, touched = 0;
     for (const f of day.fills) { if (f.say.rel || f.say.edge) continue; const o = heard.out[id(f.zone)]; if (said(f.zone, f.m) || (o && !o.on && o.t >= f.since * 60)) continue; 

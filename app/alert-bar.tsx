@@ -1,8 +1,8 @@
 "use client";
 
-// 30 Dec: the red line under the menu when a TradingView alert stopped sending (/api/alert-watch, asked once a minute while the page is
-// seen). It also goes into the live chart's alert log, with its sound / notification, once per alert ("A TradingView alert stopped sending").
-import { useEffect, useRef, useState } from "react";
+// 30 Dec: a TradingView alert that stopped sending (/api/alert-watch, asked once a minute while the page is seen) goes into the live chart's
+// alert log, with its sound / notification, once per alert ("A TradingView alert stopped sending"). No line on the page (user, 30 Dec).
+import { useEffect, useRef } from "react";
 import type { AlertWatch, Quiet } from "./golden-demos/alert-watch";
 import { addLog, beep, loadSet, notify } from "./dashboard/live-alerts";
 
@@ -18,14 +18,14 @@ export function quietText(w: AlertWatch): { id: string; text: string }[] {
 }
 
 export default function AlertBar() {
-  const [rows, setRows] = useState<{ id: string; text: string }[]>([]), told = useRef(new Set<string>());
+  const told = useRef(new Set<string>());
   useEffect(() => {
     let off = false;
     const ask = async () => {
       if (document.visibilityState !== "visible") return;
       try {
         const w = (await (await fetch("/api/alert-watch", { cache: "no-store" })).json()) as AlertWatch; if (off) return;
-        const got = w.list?.length ? quietText(w) : []; setRows((old) => (JSON.stringify(old) === JSON.stringify(got) ? old : got));
+        const got = w.list?.length ? quietText(w) : [];
         const set = loadSet(), fresh = got.filter((x) => !told.current.has(x.id)); if (!fresh.length) return;
         for (const x of fresh) told.current.add(x.id);
         if (!set.tv) return;
@@ -35,5 +35,5 @@ export default function AlertBar() {
     void ask(); const id = setInterval(ask, 60000), seen = () => void ask(); document.addEventListener("visibilitychange", seen);
     return () => { off = true; clearInterval(id); document.removeEventListener("visibilitychange", seen); };
   }, []);
-  return rows.length ? <div className="alert-bar" role="alert">{rows.map((x) => <p key={x.id}>{x.text}</p>)}</div> : null;
+  return null;
 }

@@ -79,7 +79,7 @@ export async function todaysSiteRows(db: SupabaseClient, gates: Record<string, W
     try {
       const x = ownBounce(px, [...zones.values()], gates, heard, start, to, Date.now() / 1000), own = !existsSync(OFF);
       if (own) for (const r of x.rows) if (!s.own.has(r.key) && !s.bounce.has(r.key)) s.own.set(r.key, r);
-      G.__alertWatch = { at: Date.now(), own, armed: x.armed, list: quietAlerts(px, [...zones.values()], gates, x.silent, to) };
+      G.__alertWatch = { at: Date.now(), own, armed: x.armed, list: quietAlerts(px, [...zones.values()], { ...Object.fromEntries(Object.entries(heard.gate ?? {}).map(([k, t]) => [k, { t }])), ...gates }, x.silent, to) };
     } catch (e) { console.error("bounce backup:", e instanceof Error ? e.message : e); }
     s.day = day; s.to = to; s.m1 = m1; s.ran = Date.now();
     return all();

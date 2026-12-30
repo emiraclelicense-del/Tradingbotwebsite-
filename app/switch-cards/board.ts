@@ -7,6 +7,7 @@ import { GRID_BASE_LOT } from "../golden-demos/engine";
 import { HV_LOTS } from "../golden-demos/planner";
 import { M15_DEFAULT } from "../golden-signals/signals";
 import { nextSet, posText, setOf, type QSw } from "../golden-demos/quarter-switch";
+import type { SwChange } from "../golden-demos/switch-log";
 import { tradingDayOf } from "../trading-day";
 import { CARD_FAMILIES, LAYOUT, PP_SW, notUsed, lineOn, paperOf, swOf, type CardProduct, type Line } from "./list";
 
@@ -19,8 +20,8 @@ export const BOARD_PRODUCTS: CardProduct[] = ["grid", "signals", "harvest"];
 const SW_LABEL = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s.label] as const)));
 export const LOT_WHAT = `size only · base lot: Golden Grid ${GRID_BASE_LOT} · Golden Harvest its own lot plan (${HV_LOTS.gate} a Golden Grid trade) · Golden Signals the tier lots (not used there)`;
 
-export function board(gridSw: Record<string, boolean> = {}, qsw?: QSw): BoardFam[] {
-  const F: Record<CardProduct, object> = { grid: swOf("grid", gridSw), signals: swOf("signals"), harvest: swOf("harvest") };
+export function board(gridSw: Record<string, boolean> = {}, qsw?: QSw, own?: SwChange[]): BoardFam[] {
+  const F: Record<CardProduct, object> = { grid: swOf("grid", gridSw, own), signals: swOf("signals", {}, own), harvest: swOf("harvest", {}, own) };
   const st = (p: CardProduct, l: Line): BoardState => (notUsed(p, l.k) ? "not used" : paperOf(F[p], l.k) || (PP_SW.has(l.k) && !lineOn(F[p], l)) ? "paper" : lineOn(F[p], l) ? "on" : "off");
   const line = (l: Line): BoardLine => ({ k: l.k, label: l.label, parts: l.merge ? [...l.merge.main, ...l.merge.cond].map((k) => SW_LABEL.get(k) ?? k) : [], paper: l.merge ? l.merge.paper.map(([lab]) => lab) : [],
     state: { grid: st("grid", l), signals: st("signals", l), harvest: st("harvest", l) } });

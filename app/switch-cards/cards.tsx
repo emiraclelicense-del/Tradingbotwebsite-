@@ -57,7 +57,7 @@ export function MergePaper({ F, l, p, cls = "swc-line" }: { F: Flips; l: Line; p
 }
 
 export default function SwitchCards({ p, data, loading, from, to, label, chg, onSw, onReset, did, paper, title, note, on: run = true }: SwitchCardsProps) {
-  const f = useMemo(() => swOf(p, chg), [p, chg]), f0 = useMemo(() => swOf(p), [p]);
+  const own = data.swl, f = useMemo(() => swOf(p, chg, own), [p, chg, own]), f0 = useMemo(() => swOf(p, {}, own), [p, own]);
   // the lot switches are not used on the signals: not worked out there
   const keys = useMemo(() => cardKeys(p, f), [p, f]);
   const { lots } = useContext(LotsCtx);

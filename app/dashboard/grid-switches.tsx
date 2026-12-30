@@ -3,14 +3,15 @@
 // and the switch log (when each switch was turned on or off on the website). The six-year back-test files hold the versions'
 // switches only, so these switches have no six-year figure.
 import { useMemo, useState } from "react";
-import { SWITCH_LOG, type GoldenData } from "../golden-demos/engine";
+import { type GoldenData } from "../golden-demos/engine";
 import { HV_SW, hvGolden, hvSw } from "../golden-harvest/harvest";
 import { DayStateBar } from "../golden-demos/paper-lines-view";
 import { ALL_FILTERS as SIG_SW } from "../golden-signals/report";
 import SwitchCards from "../switch-cards/cards";
+import { switchLog } from "../switch-cards/list";
 import type { G, Product } from "./model";
 import { isOn } from "./switch-fams";
-import { nowSw } from "../golden-demos/switch-log";
+import { nowSw, type SwChange } from "../golden-demos/switch-log";
 import { Card, tone } from "./ui";
 
 const k1 = (v: number) => `${v < 0 ? "−" : "+"}$${Math.abs(v / 1000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
@@ -46,11 +47,11 @@ export default function GridSwitches({ g, product, data, loading, fromMs, toMs, 
   return <SwitchCards p="signals" data={data} loading={loading} from={fromMs} to={toMs} label={label} chg={ssw} onSw={set(setSsw, nowSw("signals", data.swl, SIG_SW))} onReset={() => setSsw({})} />;
 }
 
-export function SwitchLog() {
+export function SwitchLog({ own }: { own?: SwChange[] }) {
   return <>
     <Card title="Switch log (website)" sub="when each Golden Grid / Harvest switch was turned on or off on the website">
       <div className="gd-vtable"><table><thead><tr><th>When</th><th>Where</th><th>Switch</th><th>To</th><th>Note</th></tr></thead>
-        <tbody>{[...SWITCH_LOG].reverse().map((s, i) => <tr key={i}><td data-l="When">{when(s.at)}</td><td data-l="Where">{s.where}</td><td data-l="Switch">{s.sw}</td>
+        <tbody>{switchLog(own).reverse().map((s, i) => <tr key={i}><td data-l="When">{when(s.at)}</td><td data-l="Where">{s.where}</td><td data-l="Switch">{s.sw}</td>
           <td data-l="To"><span className={`gd-pill gd-pill-${s.to === "on" ? "good" : s.to === "off" ? "bad" : "off"}`}>{s.to}</span></td><td data-l="Note">{s.note}</td></tr>)}</tbody></table></div>
     </Card>
   </>;

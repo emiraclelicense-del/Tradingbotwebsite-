@@ -14,6 +14,7 @@ import { didOf, figOf, runOf, type Fig, type Run } from "../../switch-cards/comp
 import type { FlipRes } from "../../switch-cards/flips.worker";
 import { LINES, PP_SW, notUsed, notUsedWhy, PRODUCT_NAME, flipOf, lineOn, mergedKey, mergedOn, onOf, paperOf, setKey, swOf as cardSw, type CardProduct } from "../../switch-cards/list";
 import { snapRuns } from "../../switch-cards/snap-read";
+import { switchChanges } from "../../switch-store";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "../replay/candles";
 import { HEAD, build, mondayOf, weekTrades } from "../replay/data";
@@ -92,7 +93,7 @@ const rowObj = (x: (string | number | null)[]) => {
 
 export async function replayTool(name: string, a: A, pub: Db) {
   if (name === "product_switches") {
-    const B = board({}, quarterSw()), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
+    const own = switchChanges(), B = board({}, quarterSw(), own), all = boardLines(B), PK: Record<CardProduct, string> = { grid: "golden_grid", signals: "golden_signals", harvest: "golden_harvest" };
     const out: Record<string, unknown> = {
       page: "Golden Dashboard (/), Switches tab: The switches of each product",
       on_count: Object.fromEntries(BOARD_PRODUCTS.map((p) => [PK[p], `${all.filter((l) => l.state[p] === "on").length} of ${all.length}`])),
@@ -105,7 +106,7 @@ export async function replayTool(name: string, a: A, pub: Db) {
     if (cp) {
       const data = await goldenForTools(pub);
       if (data.error) throw new Error(data.error);
-      const f = cardSw(cp), want = typeof a.switch === "string" && a.switch.trim() ? new Set(a.switch.split(",").map((x) => x.trim())) : null;
+      const f = cardSw(cp, {}, own), want = typeof a.switch === "string" && a.switch.trim() ? new Set(a.switch.split(",").map((x) => x.trim())) : null;
       const d0 = ymd(a.from), d1 = ymd(a.to), from = d0 ? tradingDayStart(d0) : 0, to = d1 ? tradingDayEnd(d1) : Infinity;
       const lines = LINES.filter((l) => !want || want.has(l.k)), stOf = (l: (typeof LINES)[number]) => (paperOf(f, l.k) || (PP_SW.has(l.k) && !lineOn(f, l)) ? "paper" : lineOn(f, l) ? "on" : "off");
       // 29 Dec: the runs come from the server's copy (snap-read.ts); only a switch it does not have is worked out here

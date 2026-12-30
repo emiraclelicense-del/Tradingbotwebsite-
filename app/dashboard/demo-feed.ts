@@ -5,7 +5,8 @@ import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
-import { COST, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { COST, GRID_SW, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
+import { nowSw } from "../golden-demos/switch-log";
 import { minutePx } from "../golden-demos/four";
 import { HV_NEW, HV_SW, hvSw } from "../golden-harvest/harvest";
 import type { AcctMode } from "../golden-demos/acct-lines";
@@ -197,7 +198,7 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
   // the nearest level counts first in the 7% side limit, and all of them after the trades already there
   addKm(o.km); addSeen(Object.fromEntries([...o.list].sort((a, b) => Math.abs(a.level - o.px) - Math.abs(b.level - o.px)).map((x, i) => [x.key, now + i])));
   const { text, grid, book } = feedOf({ ...rows, script: [...rows.script, ...o.script], skipped: [...rows.skipped, ...o.skipped], brk: [...rows.brk, ...o.brk], rr: { ...rows.rr, rb: [...rows.rr.rb, ...o.rb], rc: [...rows.rr.rc, ...o.rc] } }, [], product, from, mode, new Set());
-  const side = product === "grid" ? sideAt(grid, book, now) : null;
+  const side = product === "grid" && nowSw("grid", data.swl, GRID_SW).ss ? sideAt(grid, book, now) : null;   // 31 Dec: only while Side stop is on
   const line = new Map(text.split("\n").filter((l) => /^[OS]\|/.test(l)).map((l) => [l.split("|")[1], l.split("|")]));
   const quarter = new Map(text.split("\n").filter((l) => l.startsWith("Q|")).map((l) => [l.split("|")[1], l.split("|")]));
   // 29 Dec: a Rebound waits in two halves, also for the 3-zone target (the whole lot at one target): when its row comes the account sets

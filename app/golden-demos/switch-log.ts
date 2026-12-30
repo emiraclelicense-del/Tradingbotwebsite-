@@ -4,7 +4,7 @@
 // (switch-store.ts) and added to it. An engine run gets the history of its switches as "tl" (bookedTl); without it the switches count as
 // they are for every trade (the figures "if on" / "if off").
 export type SwProduct = "grid" | "harvest" | "signals";
-export type SwChange = { at: string; p: SwProduct; k: string; on: boolean };
+export type SwChange = { at: string; p: SwProduct; k: string; on: boolean; note?: string };
 // key -> [from (unix ms), on or off], the oldest first; the first entry (0) = how it was before the first change
 export type SwTl = Record<string, [number, boolean][]>;
 

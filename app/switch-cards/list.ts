@@ -1,6 +1,7 @@
 // 23 Dec note 6 (switch cards): every switch in the groups and order of the Golden Grid page's "Rules and switches" panel,
 // with what kind it is (gate / lot / exit / data) and the line of the engine's switch table (FOUR_LINES) that says what it did.
-import { GRID_SW } from "../golden-demos/engine";
+import { GRID_SW, SWITCH_LOG, type SwitchLogRow } from "../golden-demos/engine";
+import { nowSw, type SwChange } from "../golden-demos/switch-log";
 import { ALL_FILTERS as SIG_SW } from "../golden-signals/report";
 import { HV_SW } from "../golden-harvest/harvest";
 import { isOn } from "../dashboard/switch-fams";
@@ -40,6 +41,10 @@ export const CARD_FAMILIES: [string, string, CardSw[]][] = [
   // 23 Dec paper lines (Golden Grid and Golden Harvest, on paper only; pp3 = the three together, a trade once)
   ["Paper lines", "on paper only, no trade changes", G("gate", [["t2", "T2 · Reclaim against the daily trend at tide 2", 45], ["rm", "RM · Rising market", 46], ["tg", "TG · Turn guard", 47], ["pp3", "All three together", 48]])],
 ];
+// 31 Dec: the switch log with the changes kept on the server (switch-store.ts), the newest first
+const LOG_WHERE = { grid: "Golden Grid", harvest: "Harvest", signals: "Golden Signals" } as const;
+export const switchLog = (own: SwChange[] | undefined): SwitchLogRow[] => [...SWITCH_LOG, ...(own ?? []).map((c): SwitchLogRow => ({ at: c.at, where: LOG_WHERE[c.p], to: c.on ? "on" : "off", note: c.note ?? "",
+  sw: CARD_FAMILIES.flatMap(([, , l]) => l).find((s) => s.k === c.k)?.label.split(" (")[0] ?? c.k }))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 export const CARD_KEYS = CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => s.k));
 const SW_BY = new Map(CARD_FAMILIES.flatMap(([, , l]) => l.map((s) => [s.k, s] as const)));
 
@@ -112,7 +117,8 @@ export const PRODUCT_NAME: Record<CardProduct, string> = { grid: "Golden Grid", 
 // the switches of each product as it runs (its own board / the lists' fixed set)
 export const PRODUCT_SW: Record<CardProduct, Record<string, unknown>> = { grid: GRID_SW as unknown as Record<string, unknown>, harvest: HV_SW, signals: SIG_SW as unknown as Record<string, unknown> };
 // the switches of a product with the what-if changes on top
-export const swOf = (p: CardProduct, chg: Record<string, boolean> = {}) => ({ ...PRODUCT_SW[p], ...chg });
+// own = the changes kept on the server (31 Dec): a switch turned there stands as it is now
+export const swOf = (p: CardProduct, chg: Record<string, boolean> = {}, own?: SwChange[]) => ({ ...nowSw(p, own, PRODUCT_SW[p]), ...chg });
 export const onOf = (f: object, k: string) => isOn(f, k);
 // "paper": off, but worked out and shown (Move-day targets / Good-morning Bounces with their paper switch)
 export const paperOf = (f: object, k: string) => (k === "md" || k === "gm" || k === "qt" || k === "sch") && !isOn(f, k) && (f as Record<string, unknown>)[`${k}P`] === true;

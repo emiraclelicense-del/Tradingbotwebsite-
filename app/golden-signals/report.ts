@@ -2,7 +2,7 @@
 // the team's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, GRID_SW, gridSw, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
-import { booked } from "../golden-demos/switch-log";
+import { booked, withSw } from "../golden-demos/switch-log";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { boRows, gridTaken, type BoRow } from "../golden-breakout/breakout";
 import { buildReclaimLine, buildSignals, buildTests, concurrency, dayOf, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName, type Trade } from "./signals";
@@ -25,7 +25,9 @@ export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], s
   qc: false, qd: false, qe: false };
 // 30 Dec: the same as the signals are booked (each change of a switch from its minute on)
 const sigSw = (d: GoldenData, ov: object = {}) => booked("signals", d.swl, ALL_FILTERS, ov) as unknown as GoldenFilters;
-const recSw = (d: GoldenData) => { const g = booked("grid", d.swl, GRID_SW, NOT_ON_SIGNALS), s = sigSw(d), Q = ["qc", "qd", "qe"] as const, tl = Object.fromEntries([...Object.entries(g.tl ?? {}).filter(([k]) => !(Q as readonly string[]).includes(k)), ...Object.entries(s.tl ?? {}).filter(([k]) => (Q as readonly string[]).includes(k))]);
+// 31 Dec: what does not act here (NOT_ON_SIGNALS) counts for every trade, also when Golden Grid's own switch is turned to the same position
+// (Side stop off on Golden Grid: its history before that minute would have acted here)
+const recSw = (d: GoldenData) => { const g = withSw(booked("grid", d.swl, GRID_SW), NOT_ON_SIGNALS), s = sigSw(d), Q = ["qc", "qd", "qe"] as const, tl = Object.fromEntries([...Object.entries(g.tl ?? {}).filter(([k]) => !(Q as readonly string[]).includes(k)), ...Object.entries(s.tl ?? {}).filter(([k]) => (Q as readonly string[]).includes(k))]);
   return { ...ALL_FILTERS, ...g, qc: s.qc, qd: s.qd, qe: s.qe, tl: Object.keys(tl).length ? tl : null } as unknown as GoldenFilters; };
 // the same with items 2, 4, 5 and 6 of the team's 18 Dec v4 note on (Golden Harvest's Golden Grid trades; the signals' paper lines)
 const NEW_SW = { dtp: true, bba: true, nyr: true, a1s: true };

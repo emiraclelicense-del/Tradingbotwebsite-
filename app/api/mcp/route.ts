@@ -2,7 +2,7 @@ import { came5, days5, numbers, numbers5, readings, record, record5, report5, re
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TICK_COLS } from "../../tick-data/cols";
 import { timingSafeEqual } from "node:crypto";
-import { COST, GRID_BASE_LOT, ONE_LOT, GRID_SW, loadGolden, computeGolden, preLive, SWITCH_LIVE, SWITCH_LOG, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { COST, GRID_BASE_LOT, ONE_LOT, GRID_SW, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 import { goldenForTools, goldenSnapReadAt, toolTimer } from "../../golden-snapshot";
 // 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
@@ -53,6 +53,7 @@ const ACTUAL_STATUS_NOTE = "filled = the actual is there; upcoming = not release
 import { signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
 import { bookedTl, nowSw } from "../../golden-demos/switch-log";
+import { switchLog } from "../../switch-cards/list";
 import { switchChanges } from "../../switch-store";
 import { nextSet, posText, qzOf, setOf, type QZ } from "../../golden-demos/quarter-switch";
 import { partsChanged, partsKeys, partsRow } from "../../golden-demos/parts-paper";
@@ -588,7 +589,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
         move_day_targets: { mode: F.md ? "on" : F.mdP ? "paper" : "off", line: F.mdLn, target: F.mdU, step: F.mdS, entries_before_pkt: `${(Number(F.mdE) || 780) / 60 + 5}:00` },
         good_morning_bounces: { mode: F.gm ? "on" : F.gmP ? "paper" : "off", target: F.gmU, step: F.gmS },
         quiet_tide: { mode: F.qt ? "on" : F.qtP ? "paper" : "off" }, second_chance: { mode: F.sch ? "on" : F.schP ? "paper" : "off", lot: F.schH ? "half" : "full", side_stop: F.schO ? "obeyed" : "ignored" },
-        switch_log_utc: SWITCH_LOG,
+        switch_log_utc: switchLog(switchChanges()),
         // 18 Dec reply: the go-live time of each switch on trial (UTC); rows of that trading day before it are paper for it
         live_since_utc: { "Double turn pause": SWITCH_LIVE.dtp, "Bull→Bear Asia only": SWITCH_LIVE.bba, "NY first hour release": SWITCH_LIVE.nyr, "Rebound 3-zone target": SWITCH_LIVE.a1s, "Bounce with the 24-hour move (on trial)": SWITCH_LIVE.b24 } }; })(),
     calculated_at: new Date().toISOString(),

@@ -12,15 +12,16 @@ import { M15_DEFAULT } from "../golden-signals/signals";
 import { tradingDayOf } from "../trading-day";
 
 export type Set1 = Record<string, boolean>;
-/** a part: `on` / `off` = the switches its two buttons set; it is on when every switch of `on` stands so. fix = it can not be turned on here (why). need = another way of that switch: shown only while that switch is on */
-export type Part = { k: string; label: string; what: string; on: Set1; off: Set1; fix?: string; need?: string };
+/** a part: `on` / `off` = the switches its two buttons set; it is on when every switch of `on` stands so. fix = it can not be turned on here (why). need = another way of that switch: shown only while that switch is on; tests = what our tests say of it, by product */
+export type Part = { k: string; label: string; what: string; on: Set1; off: Set1; fix?: string; need?: string; tests?: Partial<Record<SwProduct, string>> };
 export type CardDef = { k: string; label: string; parts: Part[]; tests?: Partial<Record<SwProduct, string>> };
-const P = (k: string, label: string, what: string, on: Set1 = { [k]: true }, off: Set1 = { [k]: false }, need?: string): Part => ({ k, label, what, on, off, ...(need ? { need } : {}) });
+const P = (k: string, label: string, what: string, on: Set1 = { [k]: true }, off: Set1 = { [k]: false }, need?: string, tests?: Part["tests"]): Part => ({ k, label, what, on, off, ...(need ? { need } : {}), ...(tests ? { tests } : {}) });
+const NYR_TESTS = "Our tests: the new half did something on one day of the ten weeks, together about zero. Not proven.";
 
 const V1 = P("v1", "Golden Flow V1", "Golden Flow stops only the Reclaims against the daily trend");
 const PT = {
   sw: P("sw", "New switches B / C / D / E", "three releases and one skip of 16 December"),
-  nyr: P("nyr", "NY first hour release", "in the dot Bull to Range a Reclaim M1-M6 of the New York first hour is taken"),
+  nyr: P("nyr", "NY first hour release", "in the dot Bull to Range or Bear to Range a Reclaim M1-M6 of the New York first hour is taken", undefined, undefined, undefined, { grid: NYR_TESTS, harvest: NYR_TESTS }),
   t4r: P("t4r", "Tide 4 release", "a trade the script skips at tide 4 is taken"),
   s1: P("s1", "No Reclaim H1-H4", "no Reclaim on the charts H1 to H4"),
   wsw: P("wsw", "W", "no Reclaim M1-M6 against the daily trend, 05:45-06:15 PKT"),

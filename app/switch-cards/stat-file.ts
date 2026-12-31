@@ -47,7 +47,7 @@ export const pastSum = (l: PastYear[]) => ({ off: add(l.map((y) => y.off)), on: 
   fallOff: l.some((y) => y.fallOff == null) ? null : Math.max(...l.map((y) => y.fallOff!)), fallOn: l.some((y) => y.fallOn == null) ? null : Math.max(...l.map((y) => y.fallOn!)), years: l.length, helped: l.filter((y) => (y.diff ?? 0) > 0.5).length, hurt: l.filter((y) => (y.diff ?? 0) < -0.5).length });
 
 // what /api/switch-stats answers
-export type PartOut = { k: string; label: string; what: string; now: boolean; since: string; fix?: string; past: PastYear[] | null };
+export type PartOut = { k: string; label: string; what: string; now: boolean; since: string; fix?: string; tests?: string; past: PastYear[] | null };
 export type CardOut = { k: string; label: string; now: boolean; since: string; tests?: string; parts: PartOut[]; past: PastYear[] | null };
 /** from = the trading day a change of Hold a quarter counts from */
 export type LogRow = { at: string; what: string; on: boolean; from?: string; note?: string };

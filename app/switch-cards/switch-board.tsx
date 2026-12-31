@@ -42,7 +42,7 @@ export default function SwitchBoard({ p, eurOld, onChanged }: { p: P3; eurOld?: 
     onClick={() => { if ((quarter && B.next ? B.next.on : now) !== v) { setSay(""); setAsk({ label, on: v, body, quarter }); } }}>{v ? "ON" : "OFF"}</button>)}</span>;
   const quarterNext = (k: string) => (k === "quarter" && B.next ? <p className="swb-note">{B.next.on ? "ON" : "OFF"} from the trading day of {dayT(B.next.from)}.</p> : null);
   const partEl = (x: PartOut) => <div key={x.k} className="swb-part"><div className="swb-h"><b>{x.label}</b>{btns(x.now, x.label, { part: x.k }, x.fix, x.k === "quarter")}</div>
-    <p className="swb-sub">{x.now ? "ON" : "OFF"} {since(x.since)} · {x.what}</p>{x.fix && !x.now && <p className="swb-sub">{x.fix}</p>}{quarterNext(x.k)}<Stats p={p} k={`p:${x.k}`} s={S[`p:${x.k}`]} past={x.past} /></div>;
+    <p className="swb-sub">{x.now ? "ON" : "OFF"} {since(x.since)} · {x.what}</p>{x.fix && !x.now && <p className="swb-sub">{x.fix}</p>}{quarterNext(x.k)}<Stats p={p} k={`p:${x.k}`} s={S[`p:${x.k}`]} past={x.past} />{x.tests && <p className="swb-sub">{x.tests}</p>}</div>;
   const cardEl = (c: CardOut) => { const one = c.parts.length === 1 ? c.parts[0] : null, on = c.parts.filter((x) => x.now).length;
     return <article key={c.k} className={`swb-card${c.now ? "" : " swb-is-off"}`}><div className="swb-h"><h4>{c.label}</h4>{btns(c.now, c.label, { card: c.k }, one?.fix, c.k === "quarter")}</div>
       <p className="swb-sub">{c.now ? "ON" : "OFF"} {since(c.since)}{one ? ` · ${one.what}` : ` · ${c.parts.length} parts${c.now && on < c.parts.length ? `, ${on} of them on` : ""}`}</p>

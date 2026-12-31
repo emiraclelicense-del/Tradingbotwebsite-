@@ -38,7 +38,7 @@ export function storePast(text: string) {
 /** the short board of a product with the figures behind every card and part. next = a change of Hold a quarter still to come (it counts from the next trading day) */
 export function boardOut(p: SwProduct): BoardOut {
   const own = switchChanges(), q = quarterSw(), b = shortBoard(p, own, q), past = pastFile(), today = new Date().toISOString().slice(0, 10);
-  const part = (x: PartNow, single: boolean): PartOut => ({ k: x.k, label: x.label, what: x.what, now: x.now, since: partSince(p, own, x, q), ...(x.fix ? { fix: x.fix } : {}), past: pastOf(past, p, `p:${x.k}`, single) });
+  const part = (x: PartNow, single: boolean): PartOut => ({ k: x.k, label: x.label, what: x.what, now: x.now, since: partSince(p, own, x, q), ...(x.fix ? { fix: x.fix } : {}), ...(x.tests?.[p] ? { tests: x.tests[p] } : {}), past: pastOf(past, p, `p:${x.k}`, single) });
   // a card turned as a whole is one line, a part its own
   const log: LogRow[] = []; for (const c of allChanges(own).filter((x) => x.p === p).reverse()) { const r: LogRow = { at: c.at, what: c.c ? cardLabel(c.c) : keyLabel(c.k), on: c.on, ...(c.note ? { note: c.note } : {}), ...(c.k === "quarter" ? { from: nextTradingDay(tradingDayOf(Date.parse(c.at))) } : {}) }; if (!log.some((x) => x.at === r.at && x.what === r.what)) log.push(r); }
   for (const c of p === "grid" ? q.grid : []) if (c.at && !own.some((x) => x.k === "quarter" && Math.abs(Date.parse(x.at) - Date.parse(c.at!)) <= 60000)) log.push({ at: c.at, what: "Hold a quarter", on: c.pos !== "off", from: c.from }); log.sort((x, y) => y.at.localeCompare(x.at));

@@ -16,6 +16,9 @@ export type SwTl = Record<string, [number, boolean][]>;
 export const SW30_LIVE = "2026-12-30T13:30:00Z";
 // 31 Dec (team note): Wait for the retracement without its point 3, and on the signals of Golden Signals ("rws") and Golden Harvest too
 export const RW31_LIVE = "2026-12-31T09:00:00Z";
+// 31 Dec (team note): NY first hour release lets a Reclaim through in the dot Bear→Range too, as before in Bull→Range. The pages count it on
+// every day since 26 October; the demo accounts (asBooked) for the trades entered from this minute on
+export const NYR31_LIVE = "2026-12-31T11:30:00Z";
 const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
 export const SW_START: SwChange[] = [
   ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),

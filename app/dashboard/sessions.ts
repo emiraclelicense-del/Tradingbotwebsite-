@@ -22,6 +22,14 @@ export function nextSessions(lastM: number): NextSess[] {
   for (const x of out) { const d = x.a - lastM >= 1440 ? `${new Date((x.a + PKT) * 60000).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })} ` : ""; x.short = `${SESSION_LABELS[x.s]} ${d}${hm(x.a)}`; x.lab = `${x.short}–${hm(x.b)} PKT`; }
   return out;
 }
+/** 31 Dec (user): the candles still to come, from the one after lastM's to the minute `to`: their starts (unix minutes), only while the market is
+ *  open, and how many of them belong to the trading day of the last candle. The chart gets them as empty places, so its foot carries every hour */
+export function comingBars(lastM: number, to: number, at: (m: number) => number): { t: number[]; day: number } {
+  const t: number[] = [], d0 = tradingDayOf(lastM * 60000); let last = at(lastM), day = 0;
+  for (let q = Math.floor(lastM / STEP) * STEP; q < to; q += STEP) { if (!open(q)) continue; const same = tradingDayOf(q * 60000) === d0;
+    for (let m = q; m < q + STEP; m++) { const b = at(m); if (b > last) { last = b; t.push(b); if (same) day++; } } }
+  return { t, day };
+}
 /** "in 2 h 26 min" */
 export const inTime = (min: number) => { const h = Math.floor(min / 60), m = min % 60; return min < 1 ? "now" : `in ${h ? `${h} h ` : ""}${m || !h ? `${m} min` : ""}`.trim(); };
 export const hmOf = hm;

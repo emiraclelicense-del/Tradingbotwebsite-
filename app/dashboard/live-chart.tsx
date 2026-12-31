@@ -10,7 +10,7 @@
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LotsCtx } from "../golden-demos/lots-bar";
-import { hmOf, inTime, nextSessions, type NextSess } from "./sessions";
+import { comingBars, hmOf, inTime, nextSessions, type NextSess } from "./sessions";
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
@@ -106,6 +106,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   candles: C1[]; readAt: number; bk: OpenBook; adj: number; closed: CT[]; marks: Mark[]; skipped: { t0: number; dir: number; e: number; text: string }[]; dots?: { e: number; dot: string }[];
   whole: { t: number; whole: number }[]; tiles: { closed: number; open: number; stops: number; tgt: number }; high: number | null; under?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), el = useRef<HTMLDivElement>(null);
+  const [day, setDay] = useState(false);   // the whole trading day on the screen, from the market's open to its close
   const [tf, setTf] = useState(5), [L, setL] = useState<Record<Layer, boolean>>(LAYER0), [zzDev, setZzDev] = useState<number | "">("");
   const [fs, setFs] = useState(false), [fsMore, setFsMore] = useState(false), [sel, setSel] = useState<string | null>(null), [tool, setTool] = useState<"" | "ruler" | "hline">("");
   const [hl, setHl] = useState<number[]>([]), [ruler, setRuler] = useState<{ a: { t: number; p: number }; b: { t: number; p: number } | null } | null>(null);
@@ -139,8 +140,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     };
     void read(); const id = setInterval(read, 1000); return () => { stop = true; clearInterval(id); };
   }, [product]);
-  useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[] }); setTf(s.tf); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
-  useEffect(() => { memSet("gd-live", { tf, L, hl }); }, [tf, L, hl]);
+  useEffect(() => { const s = mem("gd-live", { tf: 5, L: LAYER0, hl: [] as number[], day: false }); setTf(s.tf); setDay(!!s.day); setL({ ...LAYER0, ...s.L }); setHl(s.hl ?? []); setLog(loadLog()); }, []);
+  useEffect(() => { memSet("gd-live", { tf, L, hl, day }); }, [tf, L, hl, day]);
   useEffect(() => { const id = setInterval(() => setSec(Date.now()), 1000); return () => clearInterval(id); }, []);
   const rows = useMemo(() => liveRows(bk, adj, keepQ), [bk, adj, keepQ]);
 
@@ -220,13 +221,13 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   useEffect(() => { const A = api.current; if (!A) return; A.chart.timeScale().applyOptions({ rightOffset: jRoom() }); if (follow.current) A.chart.timeScale().scrollToRealTime(); }, [jWant, tf]);
   useEffect(() => { try { api.current?.chart.applyOptions({}); } catch { /* removed */ } }, [judge, five5, L.judge, L.judge2, L.judgeE, L.judge4, L.judgeW]);
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number }; fs: { s: LC.ISeriesApi<"Line">; key: string; day: number } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
     const chart = LC.createChart(el.current, { autoSize: true, layout: { background: { color: "transparent" }, textColor: css("--gd-muted", "#9aa"), fontFamily: "inherit", fontSize: 11 },
       grid: { vertLines: { color: css("--gd-grid", "#223") }, horzLines: { color: css("--gd-grid", "#223") } }, rightPriceScale: { borderColor: css("--gd-border", "#334"), scaleMargins: { top: 0.08, bottom: 0.2 } },
-      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: jRoom(), barSpacing: 7, minBarSpacing: 0.5 },
+      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: jRoom(), barSpacing: 7, minBarSpacing: 0.5, allowShiftVisibleRangeOnWhitespaceReplacement: true },
       crosshair: { mode: LC.CrosshairMode.Normal }, handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
       localization: { priceFormatter: (p: number) => p.toFixed(2) } });
@@ -377,23 +378,26 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         const out: NextSess[] = [];   // the ones with no room for their name on the screen: named at the right edge
         for (const g of ss.next.slice(1)) { const x = Math.max(0, X(g.oa)), w = Math.min(Z.width, X(g.ob)) - x - 1;
           if (w > 0) { c.globalAlpha = 0.6; c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.globalAlpha = 1; }
-          const t = [g.lab, g.short].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } else out.push(g); }
-        if (!out.length) return; const n = out[0], wait = inTime(Math.max(0, Math.ceil(n.a - Date.now() / 60000)));
-        const t = [`Next: ${n.lab}, ${wait}${out[1] ? ` · then ${out[1].lab}` : ""}`, `Next: ${n.lab}, ${wait}`, `Next: ${n.short}, ${wait}`, `Next: ${n.short}`].find((v) => Z.width - c.measureText(v).width - 14 > end + 6); if (!t) return;
-        const w = c.measureText(t).width + 10, x = Z.width - w - 2; c.fillStyle = css("--gd-card", "#121d22"); c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.fillStyle = fill[n.s]; c.fill(); c.fillStyle = ink; c.fillText(t, x + 5, y + STRIP_H / 2 + 0.5); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
-    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss };
+          const t = [g.lab, g.short, SESSION_LABELS[g.s]].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } else out.push(g); }
+        // 31 Dec (user): only as words with an arrow, inside the session that runs there: a box below them stands in that session, not in the next one
+        if (!out.length) return; const n = out[0], wait = inTime(Math.max(0, Math.ceil(n.a - Date.now() / 60000))), pre = n === ss.next[1] ? "Next" : "Then", xn = X(n.oa), R = xn > end + 20 && xn < Z.width ? xn : Z.width;
+        const t = [`${pre}: ${n.lab}, ${wait}${out[1] ? ` · then ${out[1].lab}` : ""} →`, `${pre}: ${n.lab}, ${wait} →`, `${pre}: ${n.short}, ${wait} →`, `${pre}: ${n.short} →`].find((v) => R - c.measureText(v).width - 6 > end + 10); if (!t) return;
+        c.fillStyle = ink; c.fillText(t, R - c.measureText(t).width - 6, y + STRIP_H / 2 + 0.5); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+    // 31 Dec (user): the hours still to come as empty places after the last candle, so the foot of the chart carries their times
+    const fs = { s: chart.addLineSeries({ priceScaleId: "asia", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), key: "", day: 0 };
+    api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss, fs };
     chart.subscribeCrosshairMove((p) => {
       cur.current = p.time && p.point ? { x: chart.timeScale().timeToCoordinate(p.time) ?? p.point.x, m: Number(p.time) / 60 - PKT } : null;
       if (!p.time || !p.point) { setHover(null); return; }
       const d = p.seriesData.get(cs) as LC.CandlestickData | undefined, pr = inBox(p.point.y) ? null : cs.coordinateToPrice(p.point.y) ?? d?.close ?? null;
-      if (d) setHover({ t: (Number(p.time) - PKT * 60) * 1000, o: d.open, h: d.high, l: d.low, c: d.close, v: 0, p: pr });
+      if (!d) setHover(null); else setHover({ t: (Number(p.time) - PKT * 60) * 1000, o: d.open, h: d.high, l: d.low, c: d.close, v: 0, p: pr });
     });
     // 24 Dec (user: the live chart was gone at times): the browser can clear a canvas while the tab is in the background or short of
     // memory (its drawing context is lost); the chart only draws again on a change, so it is drawn again when the tab comes back,
     // the window gets the focus or a canvas gets its context back
     const redraw = () => { if (document.visibilityState === "visible") { try { chart.applyOptions({}); } catch { /* removed */ } } };
     document.addEventListener("visibilitychange", redraw); window.addEventListener("focus", redraw); window.addEventListener("pageshow", redraw);
-    const ro = new ResizeObserver(() => room()); ro.observe(el.current);   // the boxes keep their pixels when the chart's height changes (full screen)
+    const ro = new ResizeObserver(() => { room(); setTimeout(() => dayFit.current(), 60); }); ro.observe(el.current);   // the boxes keep their pixels when the chart's height changes (full screen)
     const cvs = [...(el.current?.querySelectorAll("canvas") ?? [])]; for (const c of cvs) c.addEventListener("contextrestored", redraw);
     return () => { document.removeEventListener("visibilitychange", redraw); window.removeEventListener("focus", redraw); window.removeEventListener("pageshow", redraw);
       for (const c of cvs) c.removeEventListener("contextrestored", redraw); ro.disconnect(); chart.remove(); api.current = null; };
@@ -414,12 +418,21 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   // ---- the data ----
   const q15 = Math.floor(lastM / 15), NS = useMemo(() => (q15 ? nextSessions(q15 * 15) : []), [q15]);
   const follow = useRef(true), shown = useRef<{ tf: number; B: Bar[] } | null>(null);
+  // the whole trading day on the screen: the places of its first and its last candle; put again at every new candle and at a new width, until the
+  // chart is moved or zoomed by hand (touch = the last time a hand was on it) or "Now" is pressed
+  const dayR = useRef<{ from: number; to: number } | null>(null), touch = useRef(0), dayFit = useRef(() => {});
+  dayFit.current = () => { const A = api.current, R = dayR.current; if (A && R) A.chart.timeScale().setVisibleLogicalRange(R); };
+  const dayOn = day && tf <= 60;
+  useEffect(() => { api.current?.chart.timeScale().applyOptions({ minBarSpacing: dayOn ? 0.15 : 0.5, tickMarkMaxCharacterLength: dayOn ? 5 : 8, allowShiftVisibleRangeOnWhitespaceReplacement: !dayOn }); }, [dayOn]);
+  useEffect(() => { const e = el.current; if (!e) return; const h = (v: Event) => { if (v.type !== "pointermove" || (v as PointerEvent).buttons) touch.current = Date.now(); }, K = ["wheel", "pointermove", "touchmove"]; for (const k of K) e.addEventListener(k, h, { capture: true, passive: true }); return () => { for (const k of K) e.removeEventListener(k, h, { capture: true }); }; }, []);
   // the session of a candle's start, worked out once per half hour (three weeks of M1 are 20,000 candles)
   const sessMem = useRef(new Map<number, Session>()), sessAt = (m: number) => { const k = Math.floor(m / 30), x = sessMem.current; let s = x.get(k); if (!s) { s = sessionOf(new Date(m * 60000).toISOString()); x.set(k, s); } return s; };
   useEffect(() => {
     const A = api.current; if (!A || !B.length) return;
     const ts = A.chart.timeScale(), keep = ts.getVisibleLogicalRange(), atEnd = ts.scrollPosition() > -2;
     if (!hOk) ts.applyOptions({ fixLeftEdge: false });
+    const lm = B[B.length - 1].m, NE = tf <= 60 && NS.length ? NS[NS.length - 1].b : 0, fk = `${tf}|${lm}|${NE}`;
+    if (A.fs.key !== fk) { const F = NE ? comingBars(lm, NE, (m) => bucket(m, tf)) : { t: [], day: 0 }; A.fs.s.setData(F.t.map((m) => ({ time: T(m) }))); A.fs.key = fk; A.fs.day = F.day; }
     A.cs.setData(B.map((b) => ({ time: T(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
     A.vs.setData(L.vol ? B.map((b) => ({ time: T(b.m), value: b.v, color: b.c >= b.o ? "rgba(76,203,139,0.35)" : "rgba(255,107,107,0.35)" })) : []);
     A.ds.setData(L.duka && duka.size ? B.map((b) => { let s = 0; for (let m = b.m; m < b.m + tf; m++) s += duka.get(m) ?? 0; return { time: T(b.m), value: s }; }) : []);
@@ -442,10 +455,12 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       return d.dot && i1 > i0 ? [{ t0: T(B[i0].m), t1: i1 < B.length ? T(B[i1].m) : null, tl: T(B[i1 - 1].m), dot: d.dot }] : []; });
     // a new timeframe starts at the newest candle; else the same candles stay on the screen, also when older ones were put before them
     const was = shown.current, k = was && was.tf === tf && was.B.length ? was.B[was.B.length - 1].m : null, sh = was && k != null ? firstAt(B, k) - (was.B.length - 1) : 0; shown.current = { tf, B };
-    if (k == null) { follow.current = true; ts.scrollToRealTime(); }
+    dayR.current = day && tf <= 60 ? { from: firstAt(B, day0) - 0.5, to: B.length - 0.5 + A.fs.day } : null;
+    if (dayR.current) { dayFit.current(); }
+    else if (k == null) { follow.current = true; ts.scrollToRealTime(); }
     else if (keep && !atEnd && !follow.current) ts.setVisibleLogicalRange({ from: keep.from + sh, to: keep.to + sh }); else if (follow.current) ts.scrollToRealTime();
     if (hOk) ts.applyOptions({ fixLeftEdge: true });   // not past the first candle into empty space (without the older ones the few there are would be stretched)
-  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0, hOk, NS]);
+  }, [B, E5, L, duka, tf, ZZ, VP, dots, day0, hOk, NS, day]);
 
   // the price lines: open trades, the day's open, the profiles, the lines placed by hand
   useEffect(() => {
@@ -554,7 +569,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     try { if (on) { await box.current?.requestFullscreen?.(); await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock?.("landscape").catch(() => {}); }
       else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* the box fills the window instead */ }
   };
-  const backNow = () => { follow.current = true; api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
+  const toDay = () => { if (!dayOn) { setDay(true); return; } backNow(); };
+  const backNow = () => { follow.current = true; if (dayOn) { dayR.current = null; setDay(false); api.current?.chart.timeScale().applyOptions({ minBarSpacing: 0.5, barSpacing: 7, rightOffset: jRoom() }); } api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
   // older candles when the left end comes on the screen
   const moreId = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), moreBusy = useRef(false), moreRef = useRef<() => Promise<void>>(async () => {}), [olderOn, setOlderOn] = useState(false);
   moreRef.current = async () => {
@@ -562,9 +578,10 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     moreBusy.current = true; setOlderOn(true);
     try { const o = await readHist(tf, H.b[0].m); setHists((x) => (x[tf] ? { ...x, [tf]: o.b.length ? older(o, x[tf]) : { ...x[tf], more: false } } : x)); } catch { /* the next move asks again */ } finally { moreBusy.current = false; setOlderOn(false); }
   };
-  useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { follow.current = ts.scrollPosition() > -2; clearTimeout(moreId.current); moreId.current = setTimeout(() => { void moreRef.current(); }, 120); }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
+  useEffect(() => { const A = api.current; if (!A) return; const ts = A.chart.timeScale(), h = () => { const x = ts.scrollPosition(), R = dayR.current, r = R && Date.now() - touch.current < 400 ? ts.getVisibleLogicalRange() : null; follow.current = x > -2 && x < jRoom() + 3;
+    if (R && r && (Math.abs(r.from - R.from) > 1 || Math.abs(r.to - R.to) > 1)) { dayR.current = null; setDay(false); } clearTimeout(moreId.current); moreId.current = setTimeout(() => { void moreRef.current(); }, 120); }; ts.subscribeVisibleLogicalRangeChange(h); return () => ts.unsubscribeVisibleLogicalRangeChange(h); }, []);
   const pick = (k: string) => { setSel((s) => (s === k ? null : k)); const r = rows.find((x) => x.key === k), A = api.current; if (!r || !A) return;
-    follow.current = false; const from = T(bucket(Math.floor(r.t0 / 60000), tf) - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
+    follow.current = false; if (dayOn) { dayR.current = null; setDay(false); } const from = T(bucket(Math.floor(r.t0 / 60000), tf) - tf * 30), to = T(lastM + tf * 4); A.chart.timeScale().setVisibleRange({ from, to }); };
 
   // ---- the panel ----
   // the live price moves the open part of each trade: (price now - price at the last 1-minute close) x side x open lots x 100
@@ -650,6 +667,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         <button type="button" className={tool === "hline" ? "on" : ""} onClick={() => setTool(tool === "hline" ? "" : "hline")} title="Click on the chart to place a horizontal line">― Line</button>
         {hl.length > 0 && <button type="button" onClick={() => setHl([])} title="Remove the lines placed by hand">Clear lines ({hl.length})</button>}
         <button type="button" onClick={backNow} title="Back to the newest candle, price scale on automatic">⇥ Now</button>
+        <button type="button" className={dayOn ? "on" : ""} aria-pressed={dayOn} disabled={tf > 60} onClick={toDay} title="The whole trading day, from the market's open to its close, with the hours still to come; press again for the newest candles">↔ Whole day</button>
         <button type="button" className={showL ? "on" : ""} aria-expanded={showL} onClick={() => setShowL(!showL)} title="What the chart shows: zones, sessions, volume, lines, marks, RSI, ATR">⚙ Settings {showL ? "▴" : "▾"}</button>
         <button type="button" className={showA ? "on" : ""} onClick={() => setShowA(!showA)}>🔔 Alerts</button>
         {fs && <button type="button" className={fsMore ? "on" : ""} aria-expanded={fsMore} onClick={() => setFsMore(!fsMore)} title="The open trades and the whole-day line under the chart">{fsMore ? "▴ Hide trades" : "▾ Show trades"}</button>}

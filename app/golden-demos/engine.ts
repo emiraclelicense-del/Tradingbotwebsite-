@@ -1694,10 +1694,12 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     }
     // 18 Dec v2 NY first hour release: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken.
     // 31 Dec (team note): in the dot Bear→Range too (the demo accounts: a trade entered from NYR31_LIVE on)
+    // 31 Dec: decided at the entry, as the Tide 4 release: a row still running (no result yet) is taken and open from its entry minute. Before,
+    // it was let through only once the script's result was there: too late for every demo account, and no order could wait at its level
     const nyrDot = (r: Row) => r.h1s?.dot === "Bull→Range" || (r.h1s?.dot === "Bear→Range" && (!data.asBooked || T0(r) >= Date.parse(NYR31_LIVE)));
     for (const e of rows) { atR(e.row);
       const r = e.row, x = r.rl!, tf = Number(r.tf);
-      if (r.play !== 3 || !(tf >= 1 && tf <= 6) || x.inR || x.pl == null || r.map == null || r.ms || !nyrDot(r) || r.f4?.dw?.some(dwOn) || (mt && mtHit(r))) continue;
+      if (r.play !== 3 || !(tf >= 1 && tf <= 6) || x.inR || (x.pl != null && r.map == null) || r.ms || !nyrDot(r) || r.f4?.dw?.some(dwOn) || (mt && mtHit(r))) continue;
       if (!/^New York first hour$/i.test(reasonOf(r) ?? "")) continue;
       e.row = nyr && !preLive(r) ? { ...r, nyr: "rel", rl: { ...x, marks: [...x.marks, "NY first hour release"], inR: true, inS: true, lh: false } } : { ...r, nyr: "would" };
     }

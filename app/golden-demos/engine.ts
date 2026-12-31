@@ -1948,7 +1948,12 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         // 28 Dec (open trades): the script's close came before the 1-minute candle it closed on (a few seconds at the bar close): the
         // exit in use is not known yet, so the row stays as it was while the script ran (it was open and closed at once, its target
         // back at the script's own) until that candle is here
-        if (simEnd && PX && Math.floor(Date.parse(r.mx.t) / 60000) > PX.pb + PX.c.length - 1) e.row = { ...r, rl: { ...x, pl: null }, map: null, mx: undefined };
+        // 31 Dec: the same while the script closed by a rule that is not the exit in use and the 1-minute candles do not show that exit at all
+        // (TradingView's M5 close a dollar or two further against, so past $10, theirs not; or the script's own target reached there only,
+        // with a further target in use). The page took the script's close, the demo accounts left, and some M5 candles later the replay
+        // had the trade open again. Now it is open until the exit in use, as the replay books it in the end
+        const ls = -r.map / 100, first = sc && scRow && ls >= 10 - 1e-6 && ls < (r.mx.used === "Guard" ? 15 : 20) - 1e-6, own = r.map > 0 && ((bt && btRow) || (rt && rtRow) || (mdE_ && md) || (gmE_ && gm));
+        if (simEnd && PX && (Math.floor(Date.parse(r.mx.t) / 60000) > PX.pb + PX.c.length - 1 || (T0(r) >= NEW22_MS && (first || own)))) e.row = { ...r, rl: { ...x, pl: null }, map: null, mx: undefined };
         continue;
       }
       const scO: SimO = { ...base, sc: true, far: scF }, vSc0 = scAny ? simGG(r, scO) : null, vF0 = scRow ? simGG(r, { ...scO, far: true }) : null;

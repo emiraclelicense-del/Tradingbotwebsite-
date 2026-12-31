@@ -257,6 +257,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const jx = () => { const X = ib.current, n = X ? X.B.length - 1 : -1, x1 = n >= 0 ? chart.timeScale().timeToCoordinate(T(X!.B[n].m)) : null; if (!X || x1 == null) return null; const sp = chart.timeScale().options().barSpacing, B = X.B;
       return (m: number) => { const i = m >= B[n].m ? n + (m - B[n].m) / X.tf : (() => { const k = firstAt(B, m); return k > 0 && B[k].m > m ? k - 1 + Math.min(1, (m - B[k - 1].m) / X.tf) : k; })(); return x1 - (n - i) * sp - sp / 2; }; };
     const jZ = (y: JudgeData["rows"][number]) => WORDS[y.word].dir || y.word === "RANGING" ? css(`--gj-${WORDS[y.word].tone}`, "#888") : css("--gj-no", "#888");
+    // 31 Dec (user): the boxes and their words stand under the row of the sessions, never behind it
+    const headY = () => (ss.on && ss.segs.length ? STRIP_H + 2 : 0);
     // the edge of an hour on a whole pixel of the screen, and the thin lines of the hour boxes (outline: one line where two touch)
     const edge = (x: number) => { const r = window.devicePixelRatio || 1; return Math.round((x - 0.5) * r) / r; };
     const lines = (c: CanvasRenderingContext2D, B: HourBox[]) => { for (const l of outline(B)) { c.fillStyle = l.c; if (l.x0 === l.x1) c.fillRect(l.x0, l.y0, 1, l.y1 + 1 - l.y0); else c.fillRect(l.x0 + 1, l.y0, l.x1 - l.x0 - 1, 1); } };
@@ -269,6 +271,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       const label = (s: string, x: number, y: number, mid = false) => { c.globalAlpha = 1; c.fillStyle = text; c.font = "600 11px sans-serif"; c.textAlign = mid ? "center" : "left"; c.fillText(s, x, y); };
       // 5.1 (31 Dec): the pale whole box (9 of 10) with the darker part (8 of 10) inside, from its reading on to the end of its hour, the hour that
       // runs too; the thick red frame only where the hour closed outside the whole box; both sizes, and why a box is wider or narrower
+      const low = (y: number, rows: number) => Math.max(y, headY() + 12 + (rows - 1) * 13);   // a box that reaches above the pane: its words stay under the sessions
       const short = (w: string, px: number) => (w.length * 6 > px * 1.6 && w.length > 16 ? `${w.slice(0, 10).trimEnd()}… ${w.slice(-5)}` : w);
       // (31 Dec, team note) an hour ends where the next one begins, in the middle between two candles, on whole pixels of the screen: no gap, one
       // line where two touch (outline), the red frames on top of the thin lines
@@ -279,15 +282,15 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       c.globalAlpha = 0.35; lines(c, H5.map((k) => k.z));
       c.globalAlpha = 1; c.strokeStyle = css("--gj-dn", "#F08A74"); c.lineWidth = 3; for (const { z, no } of H5) if (no) c.strokeRect(z.x0 + 0.5, z.y0 + 0.5, z.x1 - z.x0, z.y1 - z.y0);
       for (const { y, q } of H5) { if (q.x1 - q.x0 <= 24) continue;
-        const z = sizesOf(j.shown, y), m = (q.x0 + q.x1) / 2, why = whyOf(y); let u = q.u - 4; if (why) { label(short(why, q.x1 - q.x0), m, u, true); u -= 13; } if (q.x1 - q.x0 > 60) label(`${z[0]} / ${z[1]}`, m, u, true); else { label(z[1], m, u, true); label(`${z[0]} /`, m, u - 12, true); } }
+        const z = sizesOf(j.shown, y), m = (q.x0 + q.x1) / 2, why = whyOf(y); let u = low(q.u - 4, (why ? 1 : 0) + (q.x1 - q.x0 > 60 ? 1 : 2)); if (why) { label(short(why, q.x1 - q.x0), m, u, true); u -= 13; } if (q.x1 - q.x0 > 60) label(`${z[0]} / ${z[1]}`, m, u, true); else { label(z[1], m, u, true); label(`${z[0]} /`, m, u - 12, true); } }
       if (S.judge4) { const w = j.hours[j.hours.length - 1]; for (const h of j.hours) box(h.t, h.t + 3600, h.low_1h, h.high_1h, { c: text, line: 0.7, dash: [3, 3] }); if (w) box(w.t, endOf(w.t, 4), w.low_4h, w.high_4h, { c: text, line: 0.5, dash: [3, 3] }); }
       const b = a.b, k = col(a.x.hour); if (S.judgeE && b.until_end) box(b.t, b.until_end, b.low_end, b.high_end, { c: k, line: 0.7, dash: [2, 4] }); if (S.judge2 && b.until_2h) box(b.t, b.until_2h, b.low_2h, b.high_2h, { c: k, fill: 0.05, line: 0.7, dash: [6, 3] });
       const f = b.until_4h ? box(b.t, b.until_4h, b.low_4h, b.high_4h, { c: k, fill: 0.09, line: 0.5 }) : null; if (b.until_4h) box(b.t, b.until_4h, b.low_4h_inner, b.high_4h_inner, { c: k, fill: 0.13 });
-      const n = b.until_1h ? box(b.t, b.until_1h, b.low_1h, b.high_1h, { c: k, fill: 0.2, line: 1 }) : null, q = f ?? n; if (q) { let y = q.u - 5; if (a.x.release_ahead && a.x.release_title && a.x.release_at) { label(`${a.x.release_title} ${pktOf(a.x.release_at)}`, q.x0 + 3, y); y -= 13; } if (a.redrawn) { label(`redrawn ${pktOf(a.redrawn.t)}`, q.x0 + 3, y); y -= 13; } const why = whyOf(a.x); if (why && !a.redrawn && a.x.t % 3600) label(why, q.x0 + 3, y); }
+      const n = b.until_1h ? box(b.t, b.until_1h, b.low_1h, b.high_1h, { c: k, fill: 0.2, line: 1 }) : null, q = f ?? n; if (q) { let y = low(q.u - 5, (a.x.release_ahead && a.x.release_title && a.x.release_at ? 1 : 0) + (a.redrawn || (whyOf(a.x) && a.x.t % 3600) ? 1 : 0) || 1); if (a.x.release_ahead && a.x.release_title && a.x.release_at) { label(`${a.x.release_title} ${pktOf(a.x.release_at)}`, q.x0 + 3, y); y -= 13; } if (a.redrawn) { label(`redrawn ${pktOf(a.redrawn.t)}`, q.x0 + 3, y); y -= 13; } const why = whyOf(a.x); if (why && !a.redrawn && a.x.t % 3600) label(why, q.x0 + 3, y); }
       const wb = wholeOf(j.shown, b); if (wb && b.until_1h) box(b.t, b.until_1h, wb.low, wb.high, { c: k, line: 1, dash: [4, 3] }); };
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
       const j = jr.current, j5 = j5r.current; if ((!j && !j5) || !ibL.current.judge) return;
-      tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const X = jx(); if (!X) return; c.save();
+      tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const X = jx(); if (!X) return; c.save(); c.beginPath(); c.rect(0, headY(), Z.width, Z.height); c.clip();
         if (j5) { boxes5(j5, c, Z.width, X); c.restore(); return; } if (!j) { c.restore(); return; }
         const zone = (y: JudgeData["rows"][number], e: number, l: number | null, h: number | null, op: number, st: number) => { if (l == null || h == null) return; const a = X(y.t / 60), b = X(e / 60); if (b < 0 || a > Z.width) return; const u = cs.priceToCoordinate(h), d = cs.priceToCoordinate(l); if (u == null || d == null) return;
           c.fillStyle = c.strokeStyle = jZ(y); c.globalAlpha = op; c.fillRect(a + 1, u, b - a - 2, d - u); c.globalAlpha = st; c.lineWidth = 1; c.strokeRect(a + 1.5, u + 0.5, b - a - 3, d - u - 1); };
@@ -420,10 +423,10 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   const follow = useRef(true), shown = useRef<{ tf: number; B: Bar[] } | null>(null);
   // the whole trading day on the screen: the places of its first and its last candle; put again at every new candle and at a new width, until the
   // chart is moved or zoomed by hand (touch = the last time a hand was on it) or "Now" is pressed
-  const dayR = useRef<{ from: number; to: number } | null>(null), touch = useRef(0), dayFit = useRef(() => {});
+  const dayR = useRef<{ from: number; to: number } | null>(null), touch = useRef(0), dayBack = useRef(false), dayFit = useRef(() => {});
   dayFit.current = () => { const A = api.current, R = dayR.current; if (A && R) A.chart.timeScale().setVisibleLogicalRange(R); };
-  const dayOn = day && tf <= 60;
-  useEffect(() => { api.current?.chart.timeScale().applyOptions({ minBarSpacing: dayOn ? 0.15 : 0.5, tickMarkMaxCharacterLength: dayOn ? 5 : 8, allowShiftVisibleRangeOnWhitespaceReplacement: !dayOn }); }, [dayOn]);
+  const dayOn = day && tf <= 60, dayZoom = useRef(false);   // dayZoom = the candles still have the width of the whole day: "Now" gives them their own back
+  useEffect(() => { if (dayOn) dayZoom.current = true; api.current?.chart.timeScale().applyOptions({ ...(dayBack.current ? { barSpacing: 7, rightOffset: jRoom() } : {}), minBarSpacing: dayOn ? 0.15 : 0.5, tickMarkMaxCharacterLength: dayOn ? 5 : 8, allowShiftVisibleRangeOnWhitespaceReplacement: !dayOn }); dayBack.current = false; }, [dayOn]);
   useEffect(() => { const e = el.current; if (!e) return; const h = (v: Event) => { if (v.type !== "pointermove" || (v as PointerEvent).buttons) touch.current = Date.now(); }, K = ["wheel", "pointermove", "touchmove"]; for (const k of K) e.addEventListener(k, h, { capture: true, passive: true }); return () => { for (const k of K) e.removeEventListener(k, h, { capture: true }); }; }, []);
   // the session of a candle's start, worked out once per half hour (three weeks of M1 are 20,000 candles)
   const sessMem = useRef(new Map<number, Session>()), sessAt = (m: number) => { const k = Math.floor(m / 30), x = sessMem.current; let s = x.get(k); if (!s) { s = sessionOf(new Date(m * 60000).toISOString()); x.set(k, s); } return s; };
@@ -570,7 +573,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* the box fills the window instead */ }
   };
   const toDay = () => { if (!dayOn) { setDay(true); return; } backNow(); };
-  const backNow = () => { follow.current = true; if (dayOn) { dayR.current = null; setDay(false); api.current?.chart.timeScale().applyOptions({ minBarSpacing: 0.5, barSpacing: 7, rightOffset: jRoom() }); } api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
+  const backNow = () => { follow.current = true; if (dayZoom.current) { dayZoom.current = false; dayR.current = null; if (dayOn) { dayBack.current = true; setDay(false); } else api.current?.chart.timeScale().applyOptions({ barSpacing: 7, rightOffset: jRoom() });
+    setTimeout(() => { follow.current = true; api.current?.chart.timeScale().scrollToPosition(jRoom(), false); }, 120); } else api.current?.chart.timeScale().scrollToRealTime(); api.current?.chart.priceScale("right").applyOptions({ autoScale: true }); };
   // older candles when the left end comes on the screen
   const moreId = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), moreBusy = useRef(false), moreRef = useRef<() => Promise<void>>(async () => {}), [olderOn, setOlderOn] = useState(false);
   moreRef.current = async () => {

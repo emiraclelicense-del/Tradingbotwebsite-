@@ -14,8 +14,10 @@ import type { PTrade } from "../app/golden-demos/planner";
 import { boardOf, compare, dayTopsNow, itemsOf, lineOf, planTrades, recentTrades, STAT_FROM, todayOf, type Line } from "../app/switch-cards/stats";
 import { PRODUCTS3 } from "../app/switch-cards/short";
 import { detailName, type StatDetail, type StatFile } from "../app/switch-cards/stat-file";
+import { keysTo, spanOf } from "../app/golden-compass/period";
+import type { SwFile, SwRow } from "../app/golden-compass/shape";
 import type { SwProduct } from "../app/golden-demos/switch-log";
-import { tradingDayStart } from "../app/trading-day";
+import { addDay, tradingDayStart } from "../app/trading-day";
 
 (globalThis as { WebSocket?: unknown }).WebSocket ??= class {};
 const [p, out, url = "http://127.0.0.1:3000/api/golden-data"] = process.argv.slice(2) as [SwProduct, string, string?];
@@ -64,6 +66,28 @@ for (const x of items) {
   file.items[x.k] = { today: today.row, since: since.row, at }; put(`${DET}/${detailName(x.k)}.json.gz`, { k: x.k, at, today: today.days, since: since.days } satisfies StatDetail);
 }
 put(`${out}/stat_${p}.json.gz`, file);
+// 31 Dec (Golden Compass): every card and switched-off switch in every day, week and month since 26 October, each period worked out from its own
+// start as the cards' Today. A period that is over is kept while the product's trades up to its end are the same
+{
+  const f = `${out}/per_${p}.json.gz`, was = get<SwFile & { marks: Record<string, Record<string, string>> }>(f), b = boardOf(p, data), PER_UNTIL = Number(process.env.PER_UNTIL || 330);
+  const LOTS = new Set(["trend_lots", "time_lots", "b24", "bo2", "harvest_plan", "s2", "s6b", "hl", "af", "zl", "hp1", "hp2", "hp3", "hp4", "htop", "hcw", "hrm45", "hbo5"]);
+  const list = [...b.cards.map((c) => ({ k: c.k, name: c.label, now: c.now, id: `c:${c.k}` })), ...b.off.map((c) => ({ k: c.k, name: c.label, now: false, id: `p:${c.k}` }))];
+  const per: SwFile["per"] = {}, marks: Record<string, Record<string, string>> = {}, byK = new Map(items.map((x) => [x.k, x])); let made = 0, left = 0;
+  const worst = (l: Line) => { let v = 0; for (const u of l.day.values()) if (u < v) v = u; return r2(v); }, r2 = (v: number) => Math.round(v * 100) / 100;
+  for (const key of keysTo(day).reverse()) {
+    const [a, z] = spanOf(key), over = z < day, from = tradingDayStart(a), to = key === "all" ? Infinity : tradingDayStart(addDay(z, 1)); let BL: Line | null = null; per[key] = {}; marks[key] = {};
+    for (const x of list) {
+      const it = byK.get(x.id), P = it && now.get(it.id), mark = it && over ? createHash("sha1").update(`1|${it.id}|${it.now}|${baseHash(addDay(z, 1))}`).digest("hex").slice(0, 12) : "", old1 = was?.per[key]?.[x.k];
+      if (over && old1 && was.marks[key]?.[x.k] === mark) { per[key][x.k] = old1; marks[key][x.k] = mark; continue; }
+      if (!it || !P || secs() > PER_UNTIL) { left++; if (old1) per[key][x.k] = old1; continue; }
+      const pair = lines.get(it.id), L: Line = pair && key === "all" ? pair[0] : pair && key === day ? pair[1] : lineOf(p, P, data, from, to), M: Line = BL ?? (key === "all" ? LB : key === day ? TB : lineOf(p, base, data, from, to)); BL = M;
+      const [on, off] = it.now ? [M, L] : [L, M], c = compare(on, off).row; made++;
+      per[key][x.k] = [c.on.usd, c.off.usd, c.on.fall, c.off.fall, worst(on), worst(off), c.skipped, c.taken, c.changed] satisfies SwRow; if (over) marks[key][x.k] = mark;
+    }
+  }
+  put(f, { p, at, items: list.map(({ k, name, now: n }) => ({ k, name, now: n, ...(LOTS.has(k) ? { lots: true } : {}) })), per, marks });
+  console.log(`periods: ${made} worked out, ${left} left`);
+}
 // runs of sets that are on no card any more
 const names = new Set([...sets.keys()].map((id) => `${name(id)}.json.gz`)); for (const f of readdirSync(RUNS)) if (!names.has(f)) unlinkSync(`${RUNS}/${f}`);
 console.log(`${new Date().toISOString()} ${p}: ${items.length} cards and switches, ${Object.keys(file.items).length} with figures, ${whole.size} whole runs, ${now.size - whole.size} from kept days, data ${at}, ${Math.round(secs())} s, ${Math.round(process.memoryUsage().rss / 1e6)} MB`);

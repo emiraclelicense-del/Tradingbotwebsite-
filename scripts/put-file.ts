@@ -2,7 +2,7 @@
 // the old file open: 43 times in 33 hours for the demo accounts' texts, and the accounts then waited for the next round, up to a minute.
 // So it is tried again every 25 ms for at most `wait` ms; still refused = the error, as before
 import { renameSync, writeFileSync } from "node:fs";
-export function putFile(file: string, text: string, wait = 3000): number {
+export function putFile(file: string, text: string | Uint8Array, wait = 3000): number {
   const tmp = `${file}.tmp`, t0 = Date.now(); writeFileSync(tmp, text);
   for (;;) {
     try { renameSync(tmp, file); return Date.now() - t0; }

@@ -10,7 +10,7 @@
 // are PKT. The price moves every second from the MT5 tick feed (/api/live-tick), else at each 1-minute close.
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LotsCtx } from "../golden-demos/lots-bar";
-import { comingBars, hmOf, inTime, nextSessions, type NextSess } from "./sessions";
+import { axisMarks, comingBars, hmOf, inTime, nextSessions, spanOf, type NextSess } from "./sessions";
 import { createPortal } from "react-dom";
 import * as LC from "lightweight-charts";
 import { COST, SESSION_LABELS, emergencyOf, sessionOf, usedOf, type OpenBook, type Session } from "../golden-demos/engine";
@@ -221,16 +221,16 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   useEffect(() => { const A = api.current; if (!A) return; A.chart.timeScale().applyOptions({ rightOffset: jRoom() }); if (follow.current) A.chart.timeScale().scrollToRealTime(); }, [jWant, tf]);
   useEffect(() => { try { api.current?.chart.applyOptions({}); } catch { /* removed */ } }, [judge, five5, L.judge, L.judge2, L.judgeE, L.judge4, L.judgeW]);
   // ---- the chart (made once) ----
-  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number }; fs: { s: LC.ISeriesApi<"Line">; key: string; day: number } } | null>(null);
+  const api = useRef<{ chart: LC.IChartApi; cs: LC.ISeriesApi<"Candlestick">; vs: LC.ISeriesApi<"Histogram">; ds: LC.ISeriesApi<"Histogram">; es: LC.ISeriesApi<"Line">; as: LC.ISeriesApi<"Histogram">; zs: LC.ISeriesApi<"Line">; rs: LC.ISeriesApi<"Line">; lines: LC.IPriceLine[]; vp: { P: Profile | null; on: boolean; t0: number }; st: { segs: Seg[]; on: boolean }; ss: { segs: { t0: LC.UTCTimestamp; t1: LC.UTCTimestamp | null; tl: LC.UTCTimestamp; s: Session; lab: string }[]; on: boolean; next: NextSess[]; last: number; o0: number; tf: number }; fs: { s: LC.ISeriesApi<"Line">; key: string; day: number; t: number[] } } | null>(null);
   useEffect(() => {
     if (!el.current) return;
     const css = (n: string, d: string) => { const v = getComputedStyle(el.current!).getPropertyValue(n).trim(); return v || d; };
     const chart = LC.createChart(el.current, { autoSize: true, layout: { background: { color: "transparent" }, textColor: css("--gd-muted", "#9aa"), fontFamily: "inherit", fontSize: 11 },
-      grid: { vertLines: { color: css("--gd-grid", "#223") }, horzLines: { color: css("--gd-grid", "#223") } }, rightPriceScale: { borderColor: css("--gd-border", "#334"), scaleMargins: { top: 0.08, bottom: 0.2 } },
-      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, rightOffset: jRoom(), barSpacing: 7, minBarSpacing: 0.5, allowShiftVisibleRangeOnWhitespaceReplacement: true },
+      grid: { vertLines: { visible: false }, horzLines: { color: css("--gd-grid", "#223") } }, rightPriceScale: { borderColor: css("--gd-border", "#334"), scaleMargins: { top: 0.08, bottom: 0.2 } },
+      timeScale: { borderColor: css("--gd-border", "#334"), timeVisible: true, secondsVisible: false, tickMarkFormatter: () => "", rightOffset: jRoom(), barSpacing: 7, minBarSpacing: 0.5, allowShiftVisibleRangeOnWhitespaceReplacement: true },
       crosshair: { mode: LC.CrosshairMode.Normal }, handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
-      localization: { priceFormatter: (p: number) => p.toFixed(2) } });
+      localization: { priceFormatter: (p: number) => p.toFixed(2), timeFormatter: (t: LC.Time) => spanOf(Number(t) / 60 - PKT, ib.current?.tf ?? 1) } });
     const as = chart.addHistogramSeries({ priceScaleId: "asia", lastValueVisible: false, priceLineVisible: false, color: "rgba(212,167,44,0.10)" });
     chart.priceScale("asia").applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
     const cs = chart.addCandlestickSeries({ upColor: css("--gd-up", "#4CCB8B"), downColor: css("--gd-dn", "#FF6B6B"), wickUpColor: css("--gd-up", "#4CCB8B"), wickDownColor: css("--gd-dn", "#FF6B6B"), borderVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } });
@@ -244,6 +244,14 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     // the volume profile in TradingView's Up/Down colours (up candles cyan, down candles pink), drawn from the trading day's
     // start to the right as TradingView's session profile; the value area stronger, the rest faded
     const vp = { P: null as Profile | null, on: false, t0: 0 as number };
+    // 31 Dec (user): the times at the foot and their lines stand where a candle begins, not in its middle: so the line of 18:00 is the edge of the
+    // hour boxes and of the sessions in every timeframe
+    const marks = () => { const X = ib.current, n = X ? X.B.length - 1 : -1, ts = chart.timeScale(), x1 = n >= 0 ? ts.timeToCoordinate(T(X!.B[n].m)) : null, r = ts.getVisibleLogicalRange(); if (!X || x1 == null || !r) return [];
+      const sp = ts.options().barSpacing, F = api.current?.fs.t ?? []; return axisMarks((i) => (i <= n ? X.B[i]?.m : F[i - n - 1]), Math.floor(r.from), Math.ceil(r.to) + 1, X.tf, sp, dayRef.current ? 44 : 64).map((k) => ({ x: x1 - (n - k.i) * sp - sp / 2, txt: k.txt })); };
+    const none = "rgba(0,0,0,0)"; cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {},
+      timeAxisViews: () => marks().map((k) => ({ coordinate: () => k.x, text: () => k.txt, textColor: () => css("--gd-muted", "#9aa"), backColor: () => none, visible: () => k.x > 12 && k.x < chart.timeScale().width() - 12, tickVisible: () => false })),
+      paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
+        tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { c.fillStyle = css("--gd-grid", "#223"); for (const k of marks()) c.fillRect(edge(k.x), 0, 1, Z.height); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number; height: number }; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) => void }) => {
       const P = vp.P; if (!vp.on || !P) return;
       tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, horizontalPixelRatio: hr, verticalPixelRatio: r }) => { const Wd = Z.width * 0.3; c.save(); c.beginPath(); c.rect(0, headY() * r, Z.width, Z.height); c.clip();   // never behind the sessions
@@ -383,7 +391,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
           if (w > 0) { c.globalAlpha = 0.6; c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.globalAlpha = 1; }
           const t = [g.lab, g.short, SESSION_LABELS[g.s]].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); } } }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // 31 Dec (user): the hours still to come as empty places after the last candle, so the foot of the chart carries their times
-    const fs = { s: chart.addLineSeries({ priceScaleId: "asia", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), key: "", day: 0 };
+    const fs = { s: chart.addLineSeries({ priceScaleId: "asia", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), key: "", day: 0, t: [] as number[] };
     api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss, fs };
     chart.subscribeCrosshairMove((p) => {
       cur.current = p.time && p.point ? { x: chart.timeScale().timeToCoordinate(p.time) ?? p.point.x, m: Number(p.time) / 60 - PKT } : null;
@@ -419,9 +427,9 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
   const follow = useRef(true), shown = useRef<{ tf: number; B: Bar[] } | null>(null);
   // the whole trading day on the screen: the places of its first and its last candle; put again at every new candle and at a new width, until the
   // chart is moved or zoomed by hand (touch = the last time a hand was on it) or "Now" is pressed
-  const dayR = useRef<{ from: number; to: number } | null>(null), touch = useRef(0), dayBack = useRef(false), dayFit = useRef(() => {});
+  const dayR = useRef<{ from: number; to: number } | null>(null), touch = useRef(0), dayBack = useRef(false), dayFit = useRef(() => {}), dayRef = useRef(false);
   dayFit.current = () => { const A = api.current, R = dayR.current; if (A && R) A.chart.timeScale().setVisibleLogicalRange(R); };
-  const dayOn = day && tf <= 60, dayZoom = useRef(false);   // dayZoom = the candles still have the width of the whole day: "Now" gives them their own back
+  const dayOn = day && tf <= 60, dayZoom = useRef(false); dayRef.current = dayOn;   // dayZoom = the candles still have the width of the whole day: "Now" gives them their own back
   useEffect(() => { if (dayOn) dayZoom.current = true; api.current?.chart.timeScale().applyOptions({ ...(dayBack.current ? { barSpacing: 7, rightOffset: jRoom() } : {}), minBarSpacing: dayOn ? 0.15 : 0.5, tickMarkMaxCharacterLength: dayOn ? 5 : 8, allowShiftVisibleRangeOnWhitespaceReplacement: !dayOn }); dayBack.current = false; }, [dayOn]);
   useEffect(() => { const e = el.current; if (!e) return; const h = (v: Event) => { if (v.type !== "pointermove" || (v as PointerEvent).buttons) touch.current = Date.now(); }, K = ["wheel", "pointermove", "touchmove"]; for (const k of K) e.addEventListener(k, h, { capture: true, passive: true }); return () => { for (const k of K) e.removeEventListener(k, h, { capture: true }); }; }, []);
   // the session of a candle's start, worked out once per half hour (three weeks of M1 are 20,000 candles)
@@ -431,7 +439,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const ts = A.chart.timeScale(), keep = ts.getVisibleLogicalRange(), atEnd = ts.scrollPosition() > -2;
     if (!hOk) ts.applyOptions({ fixLeftEdge: false });
     const lm = B[B.length - 1].m, NE = tf <= 60 && NS.length ? NS[NS.length - 1].b : 0, fk = `${tf}|${lm}|${NE}`;
-    if (A.fs.key !== fk) { const F = NE ? comingBars(lm, NE, (m) => bucket(m, tf)) : { t: [], day: 0 }; A.fs.s.setData(F.t.map((m) => ({ time: T(m) }))); A.fs.key = fk; A.fs.day = F.day; }
+    if (A.fs.key !== fk) { const F = NE ? comingBars(lm, NE, (m) => bucket(m, tf)) : { t: [], day: 0 }; A.fs.s.setData(F.t.map((m) => ({ time: T(m) }))); A.fs.key = fk; A.fs.day = F.day; A.fs.t = F.t; }
     A.cs.setData(B.map((b) => ({ time: T(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
     A.vs.setData(L.vol ? B.map((b) => ({ time: T(b.m), value: b.v, color: b.c >= b.o ? "rgba(76,203,139,0.35)" : "rgba(255,107,107,0.35)" })) : []);
     A.ds.setData(L.duka && duka.size ? B.map((b) => { let s = 0; for (let m = b.m; m < b.m + tf; m++) s += duka.get(m) ?? 0; return { time: T(b.m), value: s }; }) : []);
@@ -454,6 +462,8 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       return d.dot && i1 > i0 ? [{ t0: T(B[i0].m), t1: i1 < B.length ? T(B[i1].m) : null, tl: T(B[i1 - 1].m), dot: d.dot }] : []; });
     // a new timeframe starts at the newest candle; else the same candles stay on the screen, also when older ones were put before them
     const was = shown.current, k = was && was.tf === tf && was.B.length ? was.B[was.B.length - 1].m : null, sh = was && k != null ? firstAt(B, k) - (was.B.length - 1) : 0; shown.current = { tf, B };
+    // 31 Dec (user): another timeframe starts at its own size: a zoom made for the one before leaves two or three candles on the screen
+    if (was && was.tf !== tf) { if (!dayOn) { ts.applyOptions({ barSpacing: 7 }); dayZoom.current = false; } A.chart.priceScale("right").applyOptions({ autoScale: true }); }
     dayR.current = day && tf <= 60 ? { from: firstAt(B, day0) - 0.5, to: B.length - 0.5 + A.fs.day } : null;
     if (dayR.current) { dayFit.current(); }
     else if (k == null) { follow.current = true; ts.scrollToRealTime(); }

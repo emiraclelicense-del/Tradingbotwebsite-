@@ -30,6 +30,17 @@ export function comingBars(lastM: number, to: number, at: (m: number) => number)
     for (let m = q; m < q + STEP; m++) { const b = at(m); if (b > last) { last = b; t.push(b); if (same) day++; } } }
   return { t, day };
 }
+const dm = (m: number) => new Date((m + PKT) * 60000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+/** "31 Dec 18:00–18:30": the time a candle covers (the label of the crosshair) */
+export const spanOf = (m: number, tf: number) => `${dm(m)} ${hm(m)}${tf > 1 ? `–${hm(m + tf)}` : ""}`;
+const STEPS = [5, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 7200, 10080];
+/** the times at the foot of the chart: the places i (from..to) where a new step of time begins, at least `min` pixels apart; a new PKT day carries its date */
+export function axisMarks(at: (i: number) => number | undefined, from: number, to: number, tf: number, sp: number, min: number): { i: number; txt: string }[] {
+  const step = STEPS.find((s) => s >= tf && (s / tf) * sp >= min) ?? 10080, out: { i: number; txt: string }[] = [], k = (m: number, s: number) => Math.floor((m + PKT) / s); let last = -Infinity;
+  for (let i = Math.max(0, from); i <= to; i++) { const m = at(i), p = at(i - 1); if (m == null) { if (p != null || i > to) break; continue; } if (p != null && k(m, step) === k(p, step)) continue;
+    const day = p != null && k(m, 1440) !== k(p, 1440); if ((i - last) * sp < min * 0.7) { if (!day) continue; out.pop(); } out.push({ i, txt: day || step >= 1440 ? dm(m) : hm(m) }); last = i; }
+  return out;
+}
 /** "in 2 h 26 min" */
 export const inTime = (min: number) => { const h = Math.floor(min / 60), m = min % 60; return min < 1 ? "now" : `in ${h ? `${h} h ` : ""}${m || !h ? `${m} min` : ""}`.trim(); };
 export const hmOf = hm;

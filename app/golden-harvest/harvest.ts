@@ -6,6 +6,7 @@ import { computeGolden, COST, hourF, nyWeekOf, PKT, type DayMode, type GoldenDat
 import { HV_LOTS, hvSigLot, hvTestLot, planStats, ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
 import { acctLine, HV_SPEC, type AcctMode } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
+import { seenMs } from "../golden-demos/seen";
 import { tradingDayStart } from "../trading-day";
 import { boPT, type BoRow } from "../golden-breakout/breakout";
 import { RW31_LIVE, swAt, swOf, tlAt, withSw, type SwData, type SwTl } from "../golden-demos/switch-log";
@@ -96,6 +97,9 @@ export const hvMul = (sw0: HvSw) => (r: Row) => { const sw = swOfRow(sw0, r); re
 // paper (item 7): "b0" Bounces at tide 0 at half lot; "t01" trades at tide 0 / 1 with no trade of the same side in the 60
 // minutes before at half lot (the Rebound two-close stop is a run of the engine with rtc on, hvPaperRun)
 export const HV_NEW = { top: 0.25, rm: 0.3, steerMin: 120, same: 1.5, against: 0.5, top33: 0.33, topAdx: 20, rm45: 0.45, early: [5, 9] as const };
+// 31 Dec (team note): from the week of 4 January on a signal's row must have come before the trade's entry. Until then before the trade's own row:
+// that is what the demo accounts placed (29 December: four trades at 0.10, their rows came after the signal's)
+const SIG_STRICT = Date.parse("2027-01-03T22:00:00Z");
 export type HvKind = "Grid" | "Top" | "Core" | "Wide" | "Test" | "Reclaim line";
 export type HvPick = { r: Row; lot: number; v1: number | null; kind: HvKind; steer: number; af?: number };
 export type HvOld = { oldSig?: boolean; oldTest?: boolean; paper?: "b0" | "t01" };
@@ -134,11 +138,15 @@ export function hvPicks(g: HvG, src: HvSrc, sw0: HvSw, old: HvOld = {}) {
     m.set(t.key, { r, lot: Math.max(sw.hrm45 ? HV_NEW.rm45 : HV_NEW.rm, HV_LOTS.gate * mul(r)), v1: v1Of(r), kind: "Reclaim line", steer: 1 });
   }
   if (ever("hp4") && view) {
-    const sig = [...view.top.map(({ s }) => ({ m: s.min, d: s.side === "sell" ? -1 : 1 })), ...view.rec.map(({ t }) => ({ m: t.min, d: t.side === "sell" ? -1 : 1 }))].sort((a, b) => a.m - b.m);
+    // 31 Dec (team note): in the booked record (the demo accounts, the Demo Accounts page) a signal steers only the trades entered after its row
+    // had come: the row of a 2-hour Rebound came 93 minutes after its entry and changed the lots of 11 buys that were placed already
+    const came = (k: string, m: number) => (src.booked ? seenMs(k, m) : 0);
+    const sig = [...view.top.map(({ s, r }) => ({ m: s.min, d: s.side === "sell" ? -1 : 1, at: came(keyOf(r), s.min) })), ...view.rec.map(({ t }) => ({ m: t.min, d: t.side === "sell" ? -1 : 1, at: came(t.key, t.min) }))].sort((a, b) => a.m - b.m);
     for (const p of m.values()) {
       if (p.kind === "Top" || !at(p.r).hp4) continue;
       const s0 = minOf(p.r); let lo = 0, hi = sig.length;   // the latest signal before the trade's minute
       while (lo < hi) { const md = (lo + hi) >> 1; if (sig[md].m < s0) lo = md + 1; else hi = md; }
+      const t0 = Date.parse(p.r.rl?.t0 ?? p.r.t), by = t0 >= SIG_STRICT ? t0 : Math.max(t0, seenMs(keyOf(p.r), s0)); while (lo > 0 && sig[lo - 1].at > by) lo--;
       const s = lo > 0 ? sig[lo - 1] : null;
       if (s && s0 - s.m <= HV_NEW.steerMin) { p.steer = s.d === (p.r.side.toLowerCase() === "sell" ? -1 : 1) ? HV_NEW.same : HV_NEW.against; p.lot *= p.steer; }
     }

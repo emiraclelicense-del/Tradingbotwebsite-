@@ -34,12 +34,14 @@ export class ZoneList {
 const chartOf = (r: Row) => CHARTS.indexOf(tfLabel(r.tf)), dirOf = (r: Row) => (r.side.toLowerCase() === "buy" ? 1 : -1), t0Of = (r: Row) => Date.parse(r.rl?.t0 ?? "");
 /** the result per lot of a row before the cost: its Golden Map, else the selected exit */
 const valueOf = (r: Row) => r.map ?? r.sel ?? null;
+/** the same of a taken trade: none while it runs, also when the script has closed it and the Golden Map exit has not (as the page counts open trades) */
+const takenOf = (r: Row) => (r.mo || r.rl?.pl == null ? null : valueOf(r));
 
 /** Golden Grid: one row = one zone; taken = with the rules, skipped = every other row */
 export function gridZones(g: G, from = FIRST): Zones {
   const L = new ZoneList("grid", from);
   for (const r of g.shown) {
-    if (!r.rl) continue; const v = valueOf(r), lot = g.lotOf(r), st = r.rl.inR ? 1 : r.res === "notraded" ? 0 : 2;
+    if (!r.rl) continue; const v = r.rl.inR ? takenOf(r) : valueOf(r), lot = g.lotOf(r), st = r.rl.inR ? 1 : r.res === "notraded" ? 0 : 2;
     L.put(t0Of(r), r.play, dirOf(r), chartOf(r), st, v == null ? null : (v - COST) * lot, lot, st === 1 ? "" : reasonOf(r) ?? "");
   }
   return L.done();
@@ -110,7 +112,7 @@ export const asBookedData = (data: GoldenData): GoldenData => ({ ...data, asBook
 export function buildOne(p: CP, data: GoldenData, B: GoldenData, from = FIRST, clear: () => void = () => {}): Built {
   if (p === "grid") {
     const z = gridZones(gridOf(noSideStop(data), false, { ss: false }), from); clear();
-    const g = gridOf(B, false, {}), t = tradedOf(g.shown.filter((r) => r.rl?.inR), g.lotOf, (r) => { const v = valueOf(r); return v == null ? null : v - COST; }, from); clear();
+    const g = gridOf(B, false, {}), t = tradedOf(g.shown.filter((r) => r.rl?.inR), g.lotOf, (r) => { const v = takenOf(r); return v == null ? null : v - COST; }, from); clear();
     return { zones: z, ...t };
   }
   if (p === "breakout") {

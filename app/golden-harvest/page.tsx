@@ -17,6 +17,7 @@ import QuarterCard from "../golden-demos/quarter-card";
 import { Q_FORMS, Q_NO_BO, qInPeriod } from "../golden-demos/quarter";
 import { planSources } from "../golden-signals/report";
 import SwitchBoard from "../switch-cards/switch-board";
+import AllDaysLine from "../all-days-line";
 import { eurOldOf } from "../golden-demos/retrace";
 import { DayStateBar } from "../golden-demos/paper-lines-view";
 import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvSw, hvTier, hvWithout, type HvSw } from "./harvest";
@@ -44,7 +45,7 @@ export default function GoldenHarvestPage() {
     const load = (fresh: boolean) => loadGoldenFast(supabase, fresh).then((d) => { if (alive && (!fresh || !d.error)) { readAt = d.readAt; setData(d); } if (alive) setLoading(false); });
     load(again > 0).then(() => { if (alive) stop = watchTvSync(() => readAt, () => load(true)); });
     return () => { alive = false; stop(); };
-  }, [again]);  // 30 Dec: Harvest's switches as they stand on the server (changed only on the board, by the owner's login), with their history
+  }, [again]);  // 30 Dec: Harvest's switches as they stand on the server (changed only on the board, by the owner's login); 31 Dec: for every day
   const board = useMemo(() => nowSw("harvest", data.swl, SW), [data.swl]), sw = useMemo((): HvSw => hvSw(data), [data.swl]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [days, setDays] = useState<DayMode>("all");
   const [dFrom, setDFrom] = useState("2026-10-26");
@@ -100,6 +101,7 @@ export default function GoldenHarvestPage() {
   return <LotsCtx.Provider value={{ lots, acct: lots === "page" ? 0 : ACCT }}><main className="dark-theme gm-page gm-hv">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN HARVEST · THE HARVEST DEMO ACCOUNT</p><h1>Golden <span>Harvest</span></h1>
+      <AllDaysLine />
       <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance), x1.3 aligned), a signal once at its signal lot (Top {sw.hp1 ? HV_NEW.top : HV_LOTS.top}; Core {HV_LOTS.core} when entered 05:00-08:59 PKT, else the base {HV_LOTS.gate} x1.3 when aligned; Wide the base {HV_LOTS.gate} x1.3 when aligned), {sw.hp2 ? `the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${HV_NEW.rm} or its Golden Grid lot if larger` : "the Reclaim M5-M6 list at 0.2"}, {sw.hp3 ? "Reclaim New York only as a Golden Grid trade" : `Reclaim New York at ${HV_LOTS.test}`}, Break M5 at {HV_LOTS.test}{sw.hp4 ? `; a Community view signal (Top or the Reclaim M5-M6 line) steers every other trade for ${HV_NEW.steerMin} minutes after its entry minute: same side x${HV_NEW.same}, against x${HV_NEW.against} (the latest signal only)` : ""}; no trade twice; the factors multiplied, lots rounded down once to 0.01 (at least 0.01) and cut to 3% of the starting balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
 
     <LotsBar value={lots} onChange={setLots} acct={ACCT} name="Golden Harvest" skipped={hv?.line ? hv.line.refused.length + hv.line.noStop.length + hv.line.stopped.length : undefined} />

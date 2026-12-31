@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { gunzipSync, gzipSync } from "node:zlib";
 import { addKm, dropRowCache, type GoldenData } from "../app/golden-demos/engine";
 import type { PTrade } from "../app/golden-demos/planner";
-import { boardOf, compare, itemsOf, lineOf, planTrades, recentTrades, STAT_FROM, todayOf, type Line } from "../app/switch-cards/stats";
+import { boardOf, compare, dayTopsNow, itemsOf, lineOf, planTrades, recentTrades, STAT_FROM, todayOf, type Line } from "../app/switch-cards/stats";
 import { PRODUCTS3 } from "../app/switch-cards/short";
 import { detailName, type StatDetail, type StatFile } from "../app/switch-cards/stat-file";
 import type { SwProduct } from "../app/golden-demos/switch-log";
@@ -36,7 +36,10 @@ const get = <T,>(f: string): T | null => { try { return existsSync(f) ? (JSON.pa
 const day = todayOf(), dayMs = tradingDayStart(day), FROM = tradingDayStart(STAT_FROM);
 type Kept = { id: string; day: string; base: string; P: PTrade[] };
 
-const base = planTrades(p, data, {}); dropRowCache(data);
+const base = planTrades(p, data, {});
+// 31 Dec: the day tops of that run, for the pages (quarter-store.ts)
+if (p === "grid") { const t = dayTopsNow(data), f = `${out}/quarter-tops-now.json`; if (t && Object.keys(t).length) { writeFileSync(`${f}.tmp`, JSON.stringify(t)); renameSync(`${f}.tmp`, f); } }
+dropRowCache(data);
 const before = (P: PTrade[], d: string) => { const m = tradingDayStart(d); return P.filter((t) => t.s0 * 60000 < m); };
 const hashes = new Map<string, string>(), baseHash = (d: string) => { let h = hashes.get(d); if (!h) hashes.set(d, (h = createHash("sha1").update(JSON.stringify(before(base, d))).digest("hex"))); return h; };
 const items = itemsOf(boardOf(p, data)), kept = new Map<string, Kept>(), whole = new Set<string>();

@@ -31,7 +31,7 @@ export default function SwitchBoard({ p, eurOld, onChanged }: { p: P3; eurOld?: 
   const change = async () => {
     if (!ask || busy) return; setBusy(true);
     try { const r = await fetch("/api/switches", { method: "POST", headers: { ...(await auth()), "Content-Type": "application/json" }, body: JSON.stringify({ p, on: ask.on, ...ask.body }) }), a = (await r.json()) as { error?: string; at?: string };
-      setSay(r.ok ? `${ask.label} is ${ask.on ? "ON" : "OFF"} for new trades ${ask.quarter ? "from the next trading day" : `from ${pkt(Date.parse(a.at ?? ""))}`}.` : `Not changed: ${a.error ?? "the server did not answer"}`); if (r.ok) { await read(); onChanged?.(); } } catch { setSay("Not changed: the server did not answer."); }
+      setSay(r.ok ? `${ask.label} is ${ask.on ? "ON" : "OFF"}. ${ask.quarter ? `From the next trading day the pages count it on ${ask.on ? "every" : "no"} day since 26 October 2026 and the demo account follows it.` : `The pages count it on ${ask.on ? "every" : "no"} day since 26 October 2026, the demo account for new trades from ${pkt(Date.parse(a.at ?? ""))}.`}` : `Not changed: ${a.error ?? "the server did not answer"}`); if (r.ok) { await read(); onChanged?.(); } } catch { setSay("Not changed: the server did not answer."); }
     setBusy(false); setAsk(null);
   };
   if (!B) return <section className="swb"><p className="swb-sub" role="status">{err || "Reading the switches…"}</p></section>;
@@ -53,11 +53,11 @@ export default function SwitchBoard({ p, eurOld, onChanged }: { p: P3; eurOld?: 
   return <section className="swb" aria-label={`${NAME[p]} switches`}>
     <header className="swb-top"><h3>{NAME[p]} switches <small>{B.cards.filter((c) => c.now).length} cards on</small></h3>
       <label className="swb-sort">Sort by <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="board">the board&apos;s order</option><option value="today">today</option><option value="since">since 26 October 2026</option><option value="past">the years before</option></select></label></header>
-    <p className="swb-sub">If ON and if OFF = the product with only this one card or part changed, worked out from the start of the period both times. A card = all its parts off together, so it is not the sum of its parts. Today and since 26 October: at the lots of the account card (Ladder).{B.stats ? ` Worked out ${pkt(Date.parse(B.stats.at))}.` : ""} Tap a row for its days, a day for its trades.{B.may ? "" : " Only the owner's login can turn a switch on or off."}</p>
+    <p className="swb-sub">If ON and if OFF = the product with only this one card or part changed, worked out from the start of the period both times. A card = all its parts off together, so it is not the sum of its parts. Today and since 26 October: at the lots of the account card (Ladder). A switch that is ON counts on the pages on all days since 26 October 2026, one that is OFF on no day; on the demo accounts a change counts for new trades only.{B.stats ? ` Worked out ${pkt(Date.parse(B.stats.at))}.` : ""} Tap a row for its days, a day for its trades.{B.may ? "" : " Only the owner's login can turn a switch on or off."}</p>
     {say && <p className="swb-note" role="status">{say}</p>}{err && <p className="swb-note" role="status">{err}</p>}
     <div className="swb-grid">{order(B.cards, (c) => `c:${c.k}`, (c) => c.past).map(cardEl)}</div>
     <details className="swb-off"><summary>Switched off · {B.off.length}</summary><div className="swb-grid">{order(B.off, (x) => `p:${x.k}`, (x) => x.past).map((x) => <article key={x.k} className="swb-card swb-is-off">{partEl(x)}</article>)}</div></details>
-    <details className="swb-off"><summary>Switch log · {B.log.length}</summary><ul className="swb-log">{B.log.map((l) => <li key={`${l.at}${l.what}${l.on}`}><b>{l.what}</b> {l.on ? "ON" : "OFF"} · {pkt(Date.parse(l.at))}{l.from ? ` · counts from the trading day of ${dayT(l.from)}` : ""}{l.note ? <small> · {l.note}</small> : null}</li>)}</ul></details>
+    <details className="swb-off"><summary>Switch log · {B.log.length}</summary><p className="swb-sub">From these times on the demo accounts follow a change, for new trades. The pages count the switches as they are now on all days since 26 October 2026.</p><ul className="swb-log">{B.log.map((l) => <li key={`${l.at}${l.what}${l.on}`}><b>{l.what}</b> {l.on ? "ON" : "OFF"} · {pkt(Date.parse(l.at))}{l.from ? ` · counts from the trading day of ${dayT(l.from)}` : ""}{l.note ? <small> · {l.note}</small> : null}</li>)}</ul></details>
     {B.may && p === "grid" && <PastUpload at={B.pastAt} done={read} />}
     {ask && <Box name={NAME[p]} ask={ask} busy={busy} yes={change} no={() => setAsk(null)} />}
   </section>;
@@ -67,7 +67,7 @@ function Box({ name, ask, busy, yes, no }: { name: string; ask: Ask; busy: boole
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return <dialog ref={ref} className="swb-box" onCancel={(e) => { e.preventDefault(); if (!busy) no(); }}><h4>{ask.label}: {ask.on ? "ON" : "OFF"}</h4>
-    <p>From now on new trades of {name} and its demo account follow this. Change it?{ask.quarter ? " (Hold a quarter counts from the next trading day.)" : ""}</p>
+    <p>The pages of {name} work out every day since 26 October 2026 with this. The demo account follows it for new trades only. Change it?{ask.quarter ? " (Hold a quarter counts from the next trading day.)" : ""}</p>
     <div className="swb-box-b"><button type="button" onClick={no} disabled={busy}>No</button><button type="button" className="yes" onClick={yes} disabled={busy}>{busy ? "Changing…" : "Yes, change it"}</button></div></dialog>;
 }
 

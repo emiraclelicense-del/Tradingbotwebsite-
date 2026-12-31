@@ -22,12 +22,12 @@ const ALL = { days: "all" as const, dFrom: "", dTo: "", tf: [], session: "all" a
 const SPEC = { grid: GRID_SPEC, harvest: HV_SPEC, signals: SG_SPEC };
 
 /** the trades of a product at the lots of its plan (closed, and the open ones without a result), its switches as they are now for every trade, `ov` another way */
+const gridRun = (data: GoldenData, { quarter, ...sw }: Set1) => computeGolden(data, { ...ALL, ...nowSw("grid", data.swl, GRID_SW), ...sw, qz: quarter ?? qOnNow(data) ? qzOf(data, "const") : null } as Parameters<typeof computeGolden>[1]);
+/** the highest day result of every closed trading day with the switches of now (the Day guard's usual top on the pages' copies of the last days) */
+export const dayTopsNow = (data: GoldenData) => gridRun(data, {}).quarter?.tops;
 export function planTrades(p: SwProduct, data: GoldenData, ov: Set1): PTrade[] {
   const { quarter, ...sw } = ov;
-  if (p === "grid") {
-    const g = computeGolden(data, { ...ALL, ...nowSw("grid", data.swl, GRID_SW), ...sw, qz: quarter ?? qOnNow(data) ? qzOf(data, "const") : null } as Parameters<typeof computeGolden>[1]);
-    return gridPlanTrades(g.shown, g.lotOf, g.lotLc);
-  }
+  if (p === "grid") { const g = gridRun(data, ov); return gridPlanTrades(g.shown, g.lotOf, g.lotLc); }
   // (Wait for the retracement as it is now for every signal, also those of the days before it came)
   if (p === "signals") { const x = signalsProd(planSourcesWith(data, { rws: rwsOn(data, Infinity), ...sw }), null as unknown as G); return [...(x.acctNoTests ?? []), ...(x.acctOpen ?? [])]; }
   const x = harvestProd(data, { ...hvSw(data, sw), tl: null }), P = x.acct ?? [];

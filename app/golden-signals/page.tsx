@@ -18,6 +18,7 @@ import SwitchBoard from "../switch-cards/switch-board";
 import { eurOldOf } from "../golden-demos/retrace";
 import CommunityView from "./community-view";
 import { dayOf, figures, LISTS, TIER_LOTS_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
+import AllDaysLine from "../all-days-line";
 
 // Golden Signals (the team's note v9, 12 Dec 2026): a record and a label beside the Golden Gate demo script - no extra orders,
 // nothing in the script's own trading changes. Same data and rules as the Golden Gate Updated page.
@@ -192,6 +193,7 @@ export default function GoldenSignalsPage() {
   return <LotsCtx.Provider value={{ lots: plan ? lotsM : "page", acct: plan ? SG_SPEC.acct : 0 }}><main className="dark-theme gs-wide">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GATE · SIGNALS (KAISER&apos;S NOTE V9)</p><h1>Golden <span>Signals</span></h1>
+      <AllDaysLine />
       <p className="subhead">A record beside the Golden Gate demo script: no extra orders. Only Bounce and Rebound trades the script really took (all rules, the clear-15-minute-trend skip ignored), touched or triggered 00:00–12:59 UTC (05:00–17:59 PKT: the Early and Community sections; the Night section 00:00–02:59 PKT is shown on its own, data only), one lot after the $17 cost. A block = same play and side, 5 minutes or less apart: one signal a block. Wide: Bounce M5+, Rebound M15+. Core: Bounce M10+, Rebound M15+. Top: a Core signal on M20+ or with a double (another block on the same side had a Core trade 1–14 minutes before). Confirmed: a signal with a double while no signal with the same label is open. Result = Run (the play&apos;s own exit); the Golden Map result of the same signals is shown beside it (Bounce M5–M6: Strike after a quiet day, else Guard; Reclaim M10–M15: Strike; Reclaim M5–M6: Strike after a quiet day with H1 ADX 15–25; everything else and moving-day trades: Run).</p></div></section>
 
     {error && <p className="notice">{error}</p>}

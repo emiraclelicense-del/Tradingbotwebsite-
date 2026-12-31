@@ -2,7 +2,7 @@
 // the team's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, GRID_SW, gridSw, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
-import { booked, tlAt, withSw } from "../golden-demos/switch-log";
+import { swOf, tlAt, withSw, type SwData } from "../golden-demos/switch-log";
 import { retraceAt } from "../golden-demos/retrace";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { boRows, gridTaken, type BoRow } from "../golden-breakout/breakout";
@@ -29,18 +29,18 @@ export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], s
   rws: true,
   // the rest as the engine reads them when they are not named (written out: the switch cards need every position)
   v1: true, sw: true, c1: false, s6c: true, qa: true, qa4: true, qb: true, sc: true, sc15: true, scF: false, bt: true, btL: true, rtc: false, na11: false, nyl: false, md: false, gm: false };
-// 30 Dec: the same as the signals are booked (each change of a switch from its minute on)
-const sigSw = (d: GoldenData, ov: object = {}) => booked("signals", d.swl, ALL_FILTERS, ov) as unknown as GoldenFilters;
+// the same with the changes made on the page (asBooked: each change from its minute on)
+const sigSw = (d: GoldenData, ov: object = {}) => swOf("signals", d, ALL_FILTERS, ov) as unknown as GoldenFilters;
 // 31 Dec (team note): the signal's entry minute and side fall under Wait for the retracement (its form of now, for every minute), and
 // whether that switch is on for the signals at a minute. A signal held back is left out after the lists are made: none comes in its place
 type AtMin = { min: number; side: string };
 const inRetrace = (data: GoldenData, s: AtMin) => retraceAt(data.four?.rw, s.min * 60000, s.side === "sell" ? -1 : 1, true) === true;
-export const rwsOn = (data: Pick<GoldenData, "swl">, min: number) => { const b = booked("signals", data.swl, ALL_FILTERS), l = b.tl?.rws; return l && Number.isFinite(min) ? tlAt(l, min * 60000) : b.rws; };
+export const rwsOn = (data: SwData, min: number) => { const b = swOf("signals", data, ALL_FILTERS), l = b.tl?.rws; return l && Number.isFinite(min) ? tlAt(l, min * 60000) : b.rws; };
 /** a test for many signals: true = held back; on = that position for every signal (a what-if) */
-const rwsHeld = (data: GoldenData, on?: boolean) => { const b = booked("signals", data.swl, ALL_FILTERS), l = b.tl?.rws; return (s: AtMin) => (on ?? (l ? tlAt(l, s.min * 60000) : b.rws)) && inRetrace(data, s); };
+const rwsHeld = (data: GoldenData, on?: boolean) => { const b = swOf("signals", data, ALL_FILTERS), l = b.tl?.rws; return (s: AtMin) => (on ?? (l ? tlAt(l, s.min * 60000) : b.rws)) && inRetrace(data, s); };
 // 31 Dec: what does not act here (NOT_ON_SIGNALS) counts for every trade, also when Golden Grid's own switch is turned to the same position
 // (Side stop off on Golden Grid: its history before that minute would have acted here)
-const recSw = (d: GoldenData) => { const g = withSw(booked("grid", d.swl, GRID_SW), NOT_ON_SIGNALS), s = sigSw(d), Q = ["qc", "qd", "qe"] as const, tl = Object.fromEntries([...Object.entries(g.tl ?? {}).filter(([k]) => !(Q as readonly string[]).includes(k)), ...Object.entries(s.tl ?? {}).filter(([k]) => (Q as readonly string[]).includes(k))]);
+const recSw = (d: GoldenData) => { const g = withSw(gridSw(d), NOT_ON_SIGNALS), s = sigSw(d), Q = ["qc", "qd", "qe"] as const, tl = Object.fromEntries([...Object.entries(g.tl ?? {}).filter(([k]) => !(Q as readonly string[]).includes(k)), ...Object.entries(s.tl ?? {}).filter(([k]) => (Q as readonly string[]).includes(k))]);
   return { ...ALL_FILTERS, ...g, qc: s.qc, qd: s.qd, qe: s.qe, tl: Object.keys(tl).length ? tl : null } as unknown as GoldenFilters; };
 // the same with items 2, 4, 5 and 6 of the team's 18 Dec v4 note on (Golden Harvest's Golden Grid trades; the signals' paper lines)
 const NEW_SW = { dtp: true, bba: true, nyr: true, a1s: true };
@@ -224,7 +224,7 @@ export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
  *  the retracement) */
 export const planSourcesWith = (data: GoldenData, ov: Record<string, boolean>) => { const { m15, rws, ...sw } = ov; return planSourcesOf(data, TIER_LOTS_DEFAULT, sw, m15, rws); };
 /** the Signals M15 filter at the minute of a signal: its position, with the changes made on the page */
-export const m15On = (data: Pick<GoldenData, "swl">, min: number) => { const L = (data.swl ?? []).filter((c) => c.p === "signals" && c.k === "m15" && Date.parse(c.at) <= min * 60000); return L.length ? L[L.length - 1].on : M15_DEFAULT.wide; };
+export const m15On = (data: SwData, min: number) => { const L = (data.swl ?? []).filter((c) => c.p === "signals" && c.k === "m15" && (!data.asBooked || Date.parse(c.at) <= min * 60000)); return L.length ? L[L.length - 1].on : M15_DEFAULT.wide; };
 function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Record<string, boolean> = {}, m15?: boolean, rws?: boolean) {
   const rows = goldenRows(data, sigSw(data, ov)), rowsNew = goldenRows(data, sigSw(data, { ...NEW_SW, ...ov }));
   const at = new Map<string, Row>();

@@ -1,6 +1,7 @@
 // 30 Dec (team note, point 4): turning a card or a part of the short board on or off, only with a login named in switch-users.txt.
-// POST {"p":"grid","card":"releases","on":false} or {"p":"grid","part":"sw","on":true}. It counts for new trades from this minute on; a trade
-// entered before keeps the rules of its own minute (switch-log.ts), so nothing booked moves. Every change is kept with its time.
+// POST {"p":"grid","card":"releases","on":false} or {"p":"grid","part":"sw","on":true}. 31 Dec: the pages work out
+// every day since 26 October with it at once; the demo accounts follow it for new trades from this minute on (switch-log.ts). Every change
+// is kept with its time.
 // Hold a quarter goes into its own file and counts from the next trading day, as before.
 import { canStoreSw, quarterSw, storeSw } from "../../quarter-store";
 import { addChanges, canStoreChanges, switchChanges } from "../../switch-store";

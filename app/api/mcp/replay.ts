@@ -11,6 +11,7 @@ import { PRODUCTS3 } from "../../switch-cards/short";
 import { pastSum, weeksOf, type PartOut, type PastYear, type Side, type StatRow } from "../../switch-cards/stat-file";
 import type { SwProduct } from "../../golden-demos/switch-log";
 import { tradingDayEnd, tradingDayStart } from "../../trading-day";
+import { asBooked, BOOKED_ARG, checkTrades } from "./booked";
 import { weekCandles } from "../replay/candles";
 import { HEAD, build, mondayOf, weekTrades } from "../replay/data";
 
@@ -46,6 +47,7 @@ export const REPLAY_TOOLS = [
         play: { type: "string", description: "trades: all (default), bounce, break, rebound or reclaim" },
         chart: { type: "string", description: "trades: all (default) or one chart, e.g. M1, M5, M15, H1" },
         taken: { type: "string", description: "trades: all (default), taken or skipped" },
+        trades: BOOKED_ARG,
         switches: { type: "string", description: "Golden Grid switches changed from the page, e.g. 'sc=off,bt=off'. Keys: " + BOOL_SW.join(", ") },
       },
     },
@@ -129,7 +131,8 @@ export async function replayTool(name: string, a: A, pub: Db) {
     const K = (await weekCandles(mondayOf(day))).filter((k) => k[0] >= (d[1] as number) - 60 && k[0] <= (d[2] as number));
     return { day, count: K.length, columns: "time_utc, open, high, low, close, tick_volume", candles: K.map((k) => [isoMin(k[0]), k[1], k[2], k[3], k[4], k[5]]) };
   }
-  const b = await build(sw);
+  checkTrades(a);
+  const b = await build(sw, asBooked(a));
   if (part === "days") {
     const f = ymd(a.from), t = ymd(a.to);
     const days = b.days.filter((d) => (!f || (d[0] as string) >= f) && (!t || (d[0] as string) <= t))

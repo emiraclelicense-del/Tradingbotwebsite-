@@ -18,7 +18,7 @@ import { ppFigures } from "./paper-lines";
 import { mtPart, qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
 import { type QSw, type QZ } from "./quarter-switch";
 import { retraceAt } from "./retrace";
-import { booked, RW31_LIVE, swAt, SW30_LIVE, tlAt, type SwChange, type SwTl } from "./switch-log";
+import { RW31_LIVE, swAt, SW30_LIVE, swOf, tlAt, type SwChange, type SwData, type SwTl } from "./switch-log";
 import { ptOf, type STrade } from "./planner";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
@@ -339,7 +339,7 @@ export const GRID_SW = { hl: true, ss: true, v1: true, sw: true, zl: false, c1: 
   // 28 Dec setup (team, demo accounts from Mon 28 Dec): Two breakouts open and Afternoon lots on
   bo2: true, af: true,
   // 30 Dec (team note): Wait for the retracement and Market turn on (in place of dtp and bba), Q1c, Q1d and Q1e off; for new trades from
-  // SW30_LIVE (switch-log.ts), the trades before keep the switches of their minute
+  // SW30_LIVE (switch-log.ts; the pages: on every day, the demo accounts: from that minute on)
   rw: true, mt: true };
 // 22 Dec item 6: the names of the Golden Grid switches that changed a taken row (its entry, exit or lot), for the chart marks
 export const swNames = (r: Row): string[] => [
@@ -382,8 +382,8 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "N1 New York lock": ["every play", "17 Dec: no new entry 08:00-17:00 New York when the trading day's closed Golden Map profit (lot used, after cost, trades closed by the entry minute) is $10,000 or more at the base lot 0.1 (read before rounding the lots; was $100,000 at the base lot 1)", "page and connector: off by default (followed)"],
   "Tide 4 release": ["every play", "17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block was taken by the live rules before its entry or in the same minute (24 Dec; until then: at any time) and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); 24 Dec: decided at the entry, a row still running is taken and open from its entry minute", "page and connector: on by default"],
   "Double turn pause": ["every play", "18 Dec v2: H1 structure UP when an H1 close is above the highest high of the previous N closed H1 candles (N = 8, a setting), DOWN when below their lowest low, else as before (H1 candles from 1 Oct); a turn = a change at that H1 close; a turn within 6 hours of the one before (double turn) = no new entry until clear (the default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or for 4 hours (a setting); a new double turn inside starts it again; open trades run on", "page and connector: on by default, until clear"],
-  "Market turn": ["every play", "30 Dec (team): one switch in place of the Double turn pause and Bull to Bear Asia only. Sign 1 = the Double turn pause, sign 2 = the dot is Bull to Bear, 05:00 to 20:59 UTC. Tide 0 to 3: no new trade with one sign or both; tide 4: only with both", "page, connector and demo accounts: new trades from its go-live"],
-  "Wait for the retracement": ["every play", "30 Dec (team): no new trade with the H4 trend while the last fresh low (sell; a buy is the mirror) is less than 4 hours old, M30 has turned back and H1 not yet, from 05:00 to 12:59 PKT (until 31 Dec 14:00 PKT also only while price came back less than 0.3 of a usual day from it), and the dollar is not the reason (EURUSD M15); checked after every other rule and before the Side stop, a trade it leaves out does not count there", "page, connector and demo accounts: new trades from its go-live"],
+  "Market turn": ["every play", "30 Dec (team): one switch in place of the Double turn pause and Bull to Bear Asia only. Sign 1 = the Double turn pause, sign 2 = the dot is Bull to Bear, 05:00 to 20:59 UTC. Tide 0 to 3: no new trade with one sign or both; tide 4: only with both", "page and connector: every trading day since 26 October; demo accounts: new trades from its go-live"],
+  "Wait for the retracement": ["every play", "30 Dec (team): no new trade with the H4 trend while the last fresh low (sell; a buy is the mirror) is less than 4 hours old, M30 has turned back and H1 not yet, from 05:00 to 12:59 PKT (demo accounts until 31 Dec 14:00 PKT: also only while price came back less than 0.3 of a usual day from it), and the dollar is not the reason (EURUSD M15); checked after every other rule and before the Side stop, a trade it leaves out does not count there", "page and connector: every trading day since 26 October; demo accounts: new trades from its go-live"],
   "Bull→Bear Asia only": ["every play", "18 Dec v2: while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry from 05:00 to 21:00 UTC (10:00 to 02:00 PKT); entries before 05:00 UTC stay", "page and connector: on by default"],
   "NY first hour release": ["Golden Reclaim M1-M6", "18 Dec v2: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit), also with other tags such as Golden Flow V1 released; other skip reasons, dots, plays and charts stay skipped", "page and connector: on by default"],
   "Give-back lock": ["every play", "18 Dec: the trading day's closed Golden Map result (lot used, after cost, trades taken that day and closed by the entry minute); its high starts at 0; when the high minus the present result is $3,000 or more at the base lot 0.1 (read before rounding the lots; was $30,000), no new entry until the next trading day", "page and connector: off by default (followed)"],
@@ -400,8 +400,8 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "TG turn guard": ["every play", "23 Dec (off): no new trade on a trading day whose Turn guard light is on at its start: the daily label down, the H4 EMA 20 over the H4 EMA 50 (closed H4 candles from 00:00 UTC every 4 hours) and under 60% of the taken trades of the last 3 trading days reached the first target (the Strike result over 0); open trades not touched", "off: worked out every day, no trade changes"],
   "Day after Fed": ["All four plays", "switch 5b (Fed rule): on the day after an FOMC decision no new entry from the start of the trading day (17:00 New York on the Fed day) to 08:00 New York", "page and connector: on by default (17 Dec); demo bots: from 21 Dec only if the test confirms"],
 };
-// 30 Dec: Golden Grid's switches as its trades are booked (every change made since counts from its minute on); ov = a what-if on top
-export const gridSw = (data: Pick<GoldenData, "swl">, ov: object = {}) => booked("grid", data.swl, GRID_SW, ov);
+// Golden Grid's switches as they are now, for every trade (31 Dec; data.asBooked: each trade those of its own minute); ov = a what-if on top
+export const gridSw = (data: SwData, ov: object = {}) => swOf("grid", data, GRID_SW, ov);
 // the Golden Breakouts' Golden Grid point is not touched by the note of 30 Dec: it counts a trade the retracement left out as taken, and not a
 // tide 4 trade that only Market turn lets in (one of the two old signs). data.gb, sent when that list differs from the taken trades (data.gt)
 export const gridForBo = (rows: Row[]) => rows.filter((r) => r.rl && (r.rwt === "hit" || (r.rl.inR && !(r.f4?.dw?.length && !preLive(r))))).map((r) => (r.rwt === "hit" ? { side: r.side, rl: { inR: true, t0: r.rl!.t0 } } : r));
@@ -750,7 +750,9 @@ export type DayRange = { r: number; y: number | null; a: number | null; q: boole
 // copy with only the rows of the last days)
 // 30 Dec (app/day-starts.ts): product -> trading day -> the demo account line's closed balance at its start (b) and the highest before it (h)
 export type DayStarts = Partial<Record<"grid" | "signals" | "harvest" | "breakout", Record<string, { b: number; h: number }>>>;
-export type GoldenData = { starts?: DayStarts; swl?: SwChange[]; pc?: PageClose[]; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; gb?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+// asBooked (31 Dec) = each trade with the switches of its own minute (the demo accounts), else every trade with those of now; qn = the day
+// tops as qt with the switches of now (the pages; qt = the demo accounts')
+export type GoldenData = { asBooked?: boolean; qn?: Record<string, number>; starts?: DayStarts; swl?: SwChange[]; pc?: PageClose[]; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; gb?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
 // a trade closed by hand on the page: its row's key, the time (unix ms) and the price
 export type PageClose = { key: string; at: number; px: number };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };

@@ -55,7 +55,8 @@ import { setOfText, switchLog } from "../../switch-cards/short";
 import { m15On, signalsReport, CHECK_FROM, CHECK_TO } from "../../golden-signals/report";
 import { gridEquity, HV_LOTS } from "../../golden-demos/planner";
 import { bookedTl, nowSw } from "../../golden-demos/switch-log";
-import { switchChanges } from "../../switch-store";
+import { asBooked, BOOKED_ARG, checkTrades, toolData, WORKED_OUT } from "./booked";
+import { switchChanges, switchMark } from "../../switch-store";
 import { nextSet, posText, qzOf, setOf, type QZ } from "../../golden-demos/quarter-switch";
 import { partsChanged, partsKeys, partsRow } from "../../golden-demos/parts-paper";
 import { boOpens, qAt, Q_FORMS, Q_NO_BO, qInPeriod, quarterJson } from "../../golden-demos/quarter";
@@ -201,6 +202,7 @@ const TOOLS = [
       type: "object",
       properties: {
         strategy: { type: "string", description: "all (default), bounce, break, rebound or reclaim" },
+        trades: BOOKED_ARG,
         lots: { type: "string", description: LOTS_ARG_DESC },
         source: { type: "string", description: "script (default: the TradingView script, with the rules) or demo (the MT5 demo account EA)" },
         days: { type: "string", description: "all (default), today, yesterday, week (this trading week, from Sunday 17:00 New York), lastweek, 7, 14, month, lastmonth, year, lastyear or since (2 Nov); or give from / to" },
@@ -396,6 +398,7 @@ const TOOLS = [
       type: "object",
       properties: {
         period: { type: "string", description: "all (default, from 26 Oct), today, yesterday, week, lastweek, month, lastmonth, or custom (with from / to)" },
+        trades: BOOKED_ARG,
         lots: { type: "string", description: LOTS_ARG_DESC },
         quarter_paper: { type: "boolean", description: "28 Dec team note parts 2 and 3: Hold a quarter, every form worked out since 26 Oct (the trades of its Golden Grid part, at the lot plan; the same forms and one with the day read without Golden Breakout): each form with and without - quarters, what it adds, total, losing days, worst day, by week and by trading day, the minutes of the Day guard, and the Ladder line with its deepest fall with open trades" },
         quarter_entry: { type: "string", description: "with quarter_paper: also the quarters of the trades entered in this hour or minute (UTC, YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM), each form (target minute, way out, price, what it adds)" },
@@ -414,6 +417,7 @@ const TOOLS = [
       type: "object",
       properties: {
         from: { type: "string", description: "Period start (UTC, ISO or YYYY-MM-DD); default 2026-11-01T22:00Z" },
+        trades: BOOKED_ARG,
         lots: { type: "string", description: LOTS_ARG_DESC + ". Golden Signals: the line of the card with the three tests (lots_tests=no: without); the one-lot figures stay one lot; the line's total = together.golden_map_at_lot (with the tests) / wide_tier_lot Golden Map (without)" },
         quarter_paper: { type: "boolean", description: "28 Dec team note parts 2 and 3: Hold a quarter, every form worked out since 26 Oct (the account's Bounce, Reclaim and Break signals with the three tests, 6 hours by the clock alone): each form with and without - quarters, what it adds, total, losing days, worst day, by week and by trading day, the minutes of the Day guard, and the Ladder line with its deepest fall with open trades" },
         quarter_entry: { type: "string", description: "with quarter_paper: also the quarters of the trades entered in this hour or minute (UTC, YYYY-MM-DDTHH or YYYY-MM-DDTHH:MM), each form (target minute, way out, price, what it adds)" },
@@ -485,7 +489,8 @@ const HISTORY_PAGES: Record<string, [TvSource, string]> = { touch_and_go: ["lux"
 // the page's filters from the tool arguments (defaults = the page's defaults); also used by the zones tool
 const oo = (v: unknown, d: "on" | "off") => pick(v, ["on", "off"] as const, d) === "on";
 // 23 Dec: the connector opens with the page's switch settings (GRID_SW), for every switch, also every new one
-// 30 Dec: with the changes made on the page; a switch left as it is now is booked with its history (tl), one asked for another way counts for every trade
+// 30 Dec: with the changes made on the page. 31 Dec: every trade with the switches as they are now; trades = booked: each trade as it was decided
+// at its own minute (the history of the switches, tl; one asked for another way counts for every trade)
 function goldenFilter(a: Record<string, unknown>) {
   const swl = switchChanges(), nowG = nowSw("grid", swl, GRID_SW), dd = (k: keyof typeof GRID_SW): "on" | "off" => (nowG[k] ? "on" : "off");
   const strat = ["all", "bounce", "break", "rebound", "reclaim"].indexOf(pick(a.strategy, ["all", "bounce", "break", "rebound", "reclaim"] as const, "all")) - 1;
@@ -521,7 +526,7 @@ function goldenFilter(a: Record<string, unknown>) {
     rtc: oo(a.switch_rebound_two_close, dd("rtc")), rtcN: [1, 2, 3].includes(Number(a.rebound_two_close_closes)) ? Number(a.rebound_two_close_closes) : GRID_SW.rtcN, rtcE: [1.5, 2].includes(Number(a.rebound_two_close_emergency)) ? Number(a.rebound_two_close_emergency) : GRID_SW.rtcE };
   // 30 Dec: whole cards or parts of the short board another way (hold a quarter: its own argument)
   const { quarter, ...cards } = setOfText("grid", a.cards, swl, quarterSw()), F = { ...f, ...cards } as typeof f; if (quarter !== undefined && a.hold_quarter == null) a.hold_quarter = quarter ? "page" : "off";
-  return { f: { ...F, tl: bookedTl("grid", swl, F, GRID_SW) }, strat, demo };
+  return { f: { ...F, tl: asBooked(a) ? bookedTl("grid", swl, F, GRID_SW) : null }, strat, demo };
 }
 
 // a yes / no argument: true, also when a client sends it as text
@@ -529,7 +534,7 @@ const asked = (v: unknown) => v === true || /^(true|yes|on|1)$/i.test(String(v ?
 const qDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}(:\d{2})?/.test(v.trim()) ? v.trim().slice(0, 16) : "");
 async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f: f0, strat, demo } = goldenFilter(a), f: typeof f0 & { qz?: QZ | null } = f0;
-  const data = await goldenForTools(pub);
+  const data = await toolData(pub, a);
   if (data.error) throw new Error(data.error);
   // 28 Dec note, part 2 (hold a quarter): the position of the page's switch, or off when asked (hold_quarter: "off")
   if (!demo && pick(a.hold_quarter, ["page", "off"] as const, "page") === "page") f.qz = qzOf(data);
@@ -1070,7 +1075,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     return { symbol: sym, source: "PrimeXBT MT5 terminal (demo), XAUUSDp, mid of bid / ask", count: out.length, ...note(more), rows: out };
   }
   if (name === "golden_harvest") {
-    const data = await goldenForTools(pub);
+    const data = await toolData(pub, a);
     if (data.error) throw new Error(data.error);
     const want: Partial<Record<HvKey, boolean>> = {}, board = nowSw("harvest", data.swl, HV_SW);
     if (typeof a.switches === "string") for (const kv of a.switches.split(",")) { const [k, v] = kv.split("=").map((x) => x.trim().toLowerCase()); if (k in HV_SW && (v === "on" || v === "off")) want[k as HvKey] = v === "on"; }
@@ -1116,7 +1121,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     };
   }
   if (name === "golden_signals") {
-    const data = await goldenForTools(pub);
+    const data = await toolData(pub, a);
     if (data.error) throw new Error(data.error);
     const fromMs = f ? Date.parse(f) : CHECK_FROM, toMs = t ? Date.parse(t) : CHECK_TO;
     // 23 Dec: the M15 filter as the page opens (M15_DEFAULT: on for the Wide tier, the two tests on paper)
@@ -1201,6 +1206,8 @@ const ANSWERS: Map<string, { at: number; snap: string; text: string }> = ((globa
 // filled the site's memory at 10:36 UTC and the site (and the demo feed with it) was away for two minutes. The server works on one
 // question at a time anyway, so nobody waits longer. A question that hangs holds the line for one minute at most.
 const HEAVY = new Set(["golden_demos", "golden_dashboard", "golden_harvest", "golden_signals", "product_switches", "replay", "history_page", "trade_results"]);
+// 31 Dec: the tools whose figures are worked out with the switches of now, or with trades = booked (booked.ts)
+const NOW_OR_BOOKED = new Set(["golden_demos", "golden_dashboard", "golden_harvest", "golden_signals", "replay"]);
 const LINE = ((globalThis as { __mcpLine?: { p: Promise<unknown> } }).__mcpLine ??= { p: Promise.resolve() });
 function inLine<T>(name: string, run: () => Promise<T>): Promise<T> {
   if (!HEAVY.has(name)) return run();
@@ -1231,16 +1238,18 @@ async function handle(db: Db, pub: Db, m: Msg) {
       const timing = { dataMs: 0 }, t0 = performance.now();
       // the same question again within a minute, on the same kept Golden copy: the answer worked out then (22 Dec, speed);
       // only answers that used the Golden copy are kept (candles, news ... are always read fresh)
-      const ck = `${name}|${JSON.stringify(args)}`, snap = goldenSnapReadAt(), hit = ANSWERS.get(ck);
+      // (31 Dec: not one from before a switch was turned)
+      const ck = `${name}|${JSON.stringify(args)}|${switchMark()}`, snap = goldenSnapReadAt(), hit = ANSWERS.get(ck);
       if (hit && snap && hit.snap === snap && Date.now() - hit.at < 60_000) {
         console.log(`[mcp] ${name} ${Math.round(performance.now() - t0)} ms: same question within a minute, answer kept`);
         return ok({ content: [{ type: "text", text: hit.text }] });
       }
       try {
+        if (NOW_OR_BOOKED.has(name) && name !== "golden_dashboard") checkTrades(args);
         const out = await inLine(name, () => toolTimer.run(timing, () => callTool(db, pub, name, args)));
         const t1 = performance.now();
         // 17 Dec (B4): every answer says when it was worked out (UTC)
-        const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });
+        const stamped = isoAll(out && typeof out === "object" && !Array.isArray(out) ? { calculated_at: new Date().toISOString(), ...(NOW_OR_BOOKED.has(name) && args.source !== "demo" ? { worked_out_with: WORKED_OUT(args) } : {}), ...(out as Record<string, unknown>) } : { calculated_at: new Date().toISOString(), data: out });
         const text = JSON.stringify(stamped);
         console.log(`[mcp] ${name} ${Math.round(performance.now() - t0)} ms: golden data ${timing.dataMs} ms, work ${Math.round(t1 - t0 - timing.dataMs)} ms, answer ${Math.round(performance.now() - t1)} ms, ${text.length} chars`);
         if (timing.dataMs > 0 && snap) {

@@ -86,7 +86,10 @@ export function openBlock(data: GoldenData, now: number): (play: number, side: s
 
 /** given = the trades the last text had open: one the account already has is never held back */
 export const demoFeedText = (data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string> = new Set()): string => feedOf(data, live, product, from, mode, given).text;
-function feedOf(data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string>) {
+function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string>) {
+  // 31 Dec (team note): the pages work out every day with the switches of now; a demo account keeps each trade as it was decided at its own
+  // minute (a switch acts there on new trades only), and the Demo Accounts page compares with this text
+  const data: GoldenData = { ...data0, asBooked: true };
   // 28 Dec note, part 2 (hold a quarter): each trading day with the position of the switch that was on that day
   const grid = gridOf(data, false, {}, null, "demo"), p0 = productOf(product, data, grid, false), now = Date.now();
   const a = tradingDayStart(from), b = now + 2 * 86400000;

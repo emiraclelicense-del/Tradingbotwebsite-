@@ -8,7 +8,7 @@ import { acctLine, HV_SPEC, type AcctMode } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
 import { boPT, type BoRow } from "../golden-breakout/breakout";
-import { booked, RW31_LIVE, swAt, tlAt, withSw, type SwTl } from "../golden-demos/switch-log";
+import { RW31_LIVE, swAt, swOf, tlAt, withSw, type SwData, type SwTl } from "../golden-demos/switch-log";
 
 // Harvest's switches and their defaults (18 Dec v4 item 9 - the four new switches on; 17 Dec part 2: the x1.3 lot on
 // aligned trades; 22 Dec item 14: Tide 4 release, 5a, 5b, 3, 4, 6a and 1 on, 6b and the 24-hour lot stay off, and the new
@@ -54,8 +54,8 @@ export const HV_SW = {
 export const HV_SW_OLD: Record<HvKey, boolean> = { ...HV_SW, s1: false, s3: false, s6a: false, t4r: false, s5a: false, s5b: false, s4: false, qa: false, qa4: false, qb: false, qc: false, qd: false, qe: false, sc: false, bt: false, rt: false, wsw: false, nyl: false, hp1: false, hp2: false, hp3: false, hp4: false, hl: false, bo2: false, af: false, htop: false, hcw: false, md: false };
 export type HvKey = keyof typeof HV_SW;
 export type HvSw = Record<HvKey, boolean> & { tl?: SwTl | null };
-// 30 Dec: the switches as Harvest books its trades (the changes made since, each from its minute on)
-export const hvSw = (data: Pick<GoldenData, "swl">, ov: Partial<HvSw> = {}): HvSw => booked("harvest", data.swl, HV_SW, ov);
+// Golden Harvest's switches as they are now, for every trade (31 Dec; data.asBooked: each trade those of its own minute)
+export const hvSw = (data: SwData, ov: Partial<HvSw> = {}): HvSw => swOf("harvest", data, HV_SW, ov);
 export const HV_FAMILIES: [string, string, [HvKey, string][]][] = [
   ["Gate", "the entry filter", [["v1", "Golden Flow V1 (Reclaim)"], ["sw", "New switches B / C / D / E"], ["s1", "1 · No Reclaim H1-H4"], ["nyr", "NY first hour release"]]],
   ["a) Dot switches", "the market condition", [["rw", "Wait for the retracement (30 Dec)"], ["mt", "Market turn (30 Dec)"], ["dtp", "Double turn pause"], ["s3", "3 · Pause after a stalled move"], ["s6a", "6a · No Reclaim at tide 0"], ["s6c", "6c · 6a only when the day ran 2 ATR against"], ["t4r", "Tide 4 release"], ["c1", "C1 trend day (Reclaim M1-M6)"], ["bba", "Bull→Bear Asia only"], ["q1", "Q1 Quiet day holds Strike"]]],

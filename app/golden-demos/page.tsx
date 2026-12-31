@@ -8,7 +8,6 @@ import { acctLine, GRID_SPEC, gridAcctTrades, gridPlanTrades, lotPlan } from "./
 import QuarterCard from "./quarter-card";
 import { PartsCard, QuarterSwitch } from "./parts-card";
 import { qzOf } from "./quarter-switch";
-import { bookedTl, nowSw } from "./switch-log";
 import { Q_FORMS, qInPeriod, qLotOf } from "./quarter";
 import LotsBar, { LotsCtx, pctOf, type LotsMode } from "./lots-bar";
 import FixedAccountCard from "./fixed-account-card";
@@ -19,6 +18,7 @@ import type { GoldenFilters, ScScope, DayMode, Session, Res, Row, ScriptZone, Rr
 import { watchTvSync } from "./tvwatch";
 import { DayStateBar } from "./paper-lines-view";
 import SwitchBoard from "../switch-cards/switch-board";
+import AllDaysLine from "../all-days-line";
 import { eurOldOf } from "./retrace";
 
 import { tradingDayOf, tradingDayStart } from "../trading-day";
@@ -86,9 +86,8 @@ export default function GoldenDemosPage() {
   }, []);
   const [hv, setHv] = useState<number | null>(null);   // the hovered minute of the open P/L line
   const { rr, hidden } = data;
-  // 30 Dec: the switches as they are now (the code's board with the changes made on the page), and their history: a trade is booked with the
-  // switches of its entry minute. A switch set another way here (a what-if) counts for every trade
-  // 30 Dec (team note): the switches as they stand on the server (changed only on the board below, by the owner's login), and their history
+  // 30 Dec (team note): the switches as they stand on the server (the code's board with the changes made on the board below, by the owner's
+  // login). 31 Dec (team note): they count for every trading day since 26 October, not from the minute they were turned
   const board = useMemo(() => gridSw(data), [data.swl]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl } = board;
   const g0 = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl, qz: qzOf(data) }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl]);
@@ -446,6 +445,7 @@ export default function GoldenDemosPage() {
   return <LotsCtx.Provider value={{ lots: plan ? lots : "page", acct: plan ? plan.acct : 0 }}><main className="dark-theme gm-page">
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN GRID · 4 STRATEGIES</p><h1>Golden <span>Grid</span></h1>
+      <AllDaysLine />
       <p className="subhead">The Golden Grid (18 Dec; formerly Golden Gate Updated): four strategies with the Gate as their entry filter: Golden Bounce (first touch, gate trade), Golden Break (first touch, gate skip), Golden Rebound and Golden Reclaim (second touch after a broken zone). Script = the TradingView script of the strategy (every zone, 1 lot, runner exit: half at the first target, the rest stop at the fill, out on the M5 EMA50 close or the daily close). Demo account = the real trades of the strategy&apos;s EA on its MT5 demo account.</p></div></section>
 
     {!demo && <LotsBar value={lots} onChange={setLots} acct={GRID_SPEC.acct} name="Golden Grid" skipped={plan?.skip.size} />}

@@ -58,7 +58,9 @@ const gz = promisify(gzip);   // on a worker thread: the server answers meanwhil
 // any change in an old row), and only the rows of the last days are worked out (recentRows, as the demo feed).
 type GridPart = { gt: [number, number][]; gb: [number, number][]; qt?: Record<string, number> };
 const whole: { key: string; at: number; part: GridPart } = ((globalThis as { __goldenWhole?: { key: string; at: number; part: GridPart } }).__goldenWhole ??= { key: "", at: 0, part: { gt: [], gb: [] } });
-const gridOne = (d: GoldenData, how: "ahead" | "demo") => computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(d), lp: null, qz: qzOf(d, how) });
+// 31 Dec: worked out as the demo accounts book (asBooked: each trade with the switches of its own minute): the day tops qt are theirs, and the
+// Golden Breakouts' Golden Grid point does not move with a switch turned today. The pages have their own day tops (qn)
+const gridOne = (d0: GoldenData, how: "ahead" | "demo", d: GoldenData = { ...d0, asBooked: true }) => computeGolden(d, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(d), lp: null, qz: qzOf(d, how) });
 const gbSend = (gt: [number, number][] | undefined, gb: [number, number][] | undefined) => (gt && gb && JSON.stringify(gb) !== JSON.stringify(gt) ? { gb } : {});
 const gridRun = (d: GoldenData): GridPart => { const g = gridOne(d, "ahead"); return { gt: gridTaken(g.all), gb: gridTaken(gridForBo(g.all)), qt: g.quarter?.tops }; };
 export function gridPart(d: GoldenData, keep = whole, now = Date.now()): GridPart {
@@ -94,6 +96,7 @@ async function build(v: string): Promise<Snap> {
     const g = gridPart(d);
     gt = d.bo?.length ? g.gt : undefined; gb = g.gb; d.qt = g.qt; storeTops(d.qt);
   } catch { gt = undefined; }
+  d.qn = quarterTops(true);
   let bk: BoKeep | undefined;
   try { bk = boKeep(d, gt && (gb ?? gt)); } catch { bk = undefined; }
   const json = Buffer.from(JSON.stringify({ ...d, gt, ...gbSend(gt, gb), bk, starts: await dayStarts(), live: [] }));
@@ -160,7 +163,7 @@ async function readLight(from: string, starts = false): Promise<{ t0: number; d:
   const all = await loadGolden(createClient(url, pub, o), { live: false, since, dayApi: () => dayRanges(createClient(url, svc, o), true).then((x) => { tDay = Date.now() - t0; return x; }) });
   if (all.error) throw new Error(all.error);
   if (!all.four || !all.d1 || !Object.keys(all.d1).length) throw new Error("no candles");
-  all.qsw = quarterSw(); all.swl = switchChanges(); all.pc = pageCloses(); all.qt = quarterTops();
+  all.qsw = quarterSw(); all.swl = switchChanges(); all.pc = pageCloses(); all.qt = quarterTops(); all.qn = quarterTops(true);
   const t1 = Date.now(), d = recentRows(all, from);
   const G = d.bo?.length ? gridOne(d, "demo").all : undefined, gt = G && gridTaken(G), gb = G && gridTaken(gridForBo(G));
   let bk: BoKeep | undefined;
@@ -215,14 +218,16 @@ export async function goldenForTools(db: Parameters<typeof loadGolden>[0]): Prom
     if (s) s.dataMs += Date.now() - t0;
   }
 }
+// 31 Dec: the switches as they stand at the question, also when the kept copy was read just before one was turned
+export const swNow = () => ({ qsw: quarterSw(), swl: switchChanges(), pc: pageCloses() });
 async function goldenForToolsRead(db: Parameters<typeof loadGolden>[0]): Promise<GoldenData> {
   try {
     const [snap, lv] = await Promise.all([goldenSnap({ maxAgeMs: 90_000 }), loadLive(db)]);
     const d = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
     if (!d || !Array.isArray(d.script) || d.error) throw new Error(d?.error || "no data");
     addKm(d.km, d.seen);
-    return { ...d, live: lv.live, error: lv.error };
+    return { ...d, ...swNow(), live: lv.live, error: lv.error };
   } catch {
-    return loadGolden(db);
+    return { ...(await loadGolden(db)), ...swNow() };
   }
 }

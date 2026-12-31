@@ -4,7 +4,7 @@ import { BO_LEVELS, BO_MARKS, boMarks, boStats } from "../../golden-breakout/bre
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { COST, GRID_BASE_LOT, loadGolden, periodRange, type DayMode, type LiveBar, type GoldenData } from "../../golden-demos/engine";
 import { LOTS_ARG_DESC, lotsArg, lotsJson } from "../../golden-demos/acct-lines";
-import { goldenForTools } from "../../golden-snapshot";
+import { asBooked, toolData } from "./booked";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { qLotOf } from "../../golden-demos/quarter";
 import { DEFAULT_FILTERS, DOTS, EXITS, PARTS, PRODUCTS, SHORT, closedOf, gridOf, oneName, planProds, productOf, signalsProd, harvestProd, statOf, todayStart, type CT, type ExitK, type Filters, type Product, type Stat } from "../../dashboard/model";
@@ -67,7 +67,7 @@ export const DASH_TOOL = {
       session: { type: "string", description: "all (default), asian, london, newyork, or the team's parts of the day (PKT): night (00:00-04:59), early (05:00-08:59), community (09:00-17:59), evening (18:00-23:59)" },
       dot: { type: "string", description: `any (default) or one of the nine dots: ${DOTS.join(", ")} (-> also accepted for →)` },
       exit: { type: "string", description: "golden_map (default), run, strike, split or guard" },
-      trades: { type: "string", description: "rules (default: taken with the rules), traded (all as traded) or paper (every row)" },
+      trades: { type: "string", description: "rules (default: taken with the rules, every day since 26 October 2026 with the switches as they are now, as the page), booked (31 Dec: taken with the rules, each trade as it was decided at its own minute with the switches of that minute, as the demo accounts were sent it), traded (all as traded) or paper (every row)" },
       lot: { type: "string", description: "used (default: the lot each trade had on its product) or one (every trade at 1 lot)" },
       cost: { type: "string", description: "on (default: after $17 a lot) or off" },
       cards: { type: "string", description: "30 Dec: whole cards or parts of the product's short board turned another way for every trade (a what-if, it changes no switch), e.g. 'releases=off' or 'rw=off,mt=off'; golden_grid, golden_harvest or golden_signals. A card = all its parts together. The keys are in product_switches" },
@@ -113,7 +113,7 @@ function filtersOf(a: Record<string, unknown>): Filters {
   const exit = pick(a.exit, ["golden_map", "run", "strike", "split", "guard"] as const, "golden_map");
   return { ...DEFAULT_FILTERS, product, play, tf: tfs(a.tf), side: pick(a.side, ["all", "buy", "sell"] as const, "all"),
     session: pick(a.session, ["all", "asian", "london", "newyork", "night", "early", "community", "evening"] as const, "all"), dot,
-    exit: (exit === "golden_map" ? "map" : exit) as ExitK, which: pick(a.trades, ["rules", "traded", "paper"] as const, "rules"),
+    exit: (exit === "golden_map" ? "map" : exit) as ExitK, which: ((x) => (x === "booked" ? "rules" : x))(pick(a.trades, ["rules", "traded", "paper", "booked"] as const, "rules")),
     oneLot: pick(a.lot, ["used", "one"] as const, "used") === "one", cost: pick(a.cost, ["on", "off"] as const, "on") === "on" };
 }
 
@@ -136,7 +136,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const section = pick(a.section, SECTIONS, "today");
   if (!READY.includes(section)) return { page: "Golden Dashboard (/)", section, ready: false, note: `This section is not built yet; it comes in the order of the team's design. Ready now: ${READY.join(", ")}.` };
   const f = filtersOf(a);
-  const data = await goldenForTools(pub);
+  const data = await toolData(pub, a);
   if (data.error) throw new Error(data.error);
   // 30 Dec: cards or parts of the short board another way for the product asked for (the other products as they run)
   const ov = f.product === "breakout" ? {} : setOfText(f.product, a.cards, data.swl, data.qsw), asked = Object.keys(ov).length > 0;
@@ -149,7 +149,7 @@ export async function dashboardTool(pub: Db, a: Record<string, unknown>, db: Db 
   const planAll = (P: Partial<Record<Product, ReturnType<typeof productOf>>>) => (lm ? { ...P, ...planProds(P, data, lm, lper.from, lper.to, f.product === "grid" ? ov : {}, false) } : P);
   const p = lm ? planAll({ [f.product]: p0 })[f.product]! : p0;
   const filters = { product: name, play: f.play < 0 ? "all" : SHORT[f.play], charts: f.tf.length ? f.tf.map(tfName) : "all", side: f.side, session: f.session, dot: f.dot || "any",
-    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost", ...(asked ? { cards_turned: ov } : {}) };
+    exit: EXITS.find((x) => x[0] === f.exit)![1], trades: asBooked(a) ? "booked" : f.which, lot: f.oneLot ? oneName(f.product) : "lot used", cost: f.cost ? "after $17 a lot" : "before cost", ...(asked ? { cards_turned: ov } : {}) };
   const base = { page: "Golden Dashboard (/)", calculated_at: new Date().toISOString(), filters, lots_line: lotsJson(p.plan),
     // 23 Dec (base lot note): the Golden Grid figures are at the base lot 0.1 (its one-lot view at a flat 0.1); Signals and Harvest keep their own lots
     base_lot: { golden_grid: GRID_BASE_LOT, golden_signals: "own tier lots", golden_harvest: "own lot plan", golden_breakout: "$500 at the first stop (lot = 500 / (100 x distance), rounded down to 0.01)" } };

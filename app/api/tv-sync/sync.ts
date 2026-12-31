@@ -9,6 +9,7 @@ import { armedNow, noteBreaks, siteRowNow, todaysSiteRows } from "../../site-row
 import type { Heard } from "../../golden-demos/bounce-own";
 import { keepHeard } from "../../heard-keep";
 import { saveWaits } from "../../waits";
+import { switchMark } from "../../switch-store";
 import type { WGate } from "../../golden-demos/waiting";
 
 // Webhook bridge -> tv_trades (TradingView History tab).
@@ -370,9 +371,10 @@ export async function syncTv(opt: { minute?: boolean } = {}) {
   }
   // a short mark of the Golden rows as they stand after this sync: a page that kept the last mark reads the data again when it
   // changes (also when the minute sync of /api/m1-feed wrote the change before the page asked)
+  // 31 Dec: with the switches as they stand (switchMark): one turned on or off is worked out on every open page without a new row
   const at = (v: unknown) => (v ? String(Date.parse(String(v))) : "");
   const sig = createHash("sha1").update([...rows.values()].filter((r) => /^(BGXI|GRB|GRC|GBRK)\|/.test(r.key)).sort((p, q) => (p.key < q.key ? -1 : 1))
-    .map((r) => [r.key, at(r.closed_at), r.result, at(r.opened_at), r.virtual_info ?? "", r.stop_loss ?? ""].join("|")).join(";")).digest("hex").slice(0, 16);
+    .map((r) => [r.key, at(r.closed_at), r.result, at(r.opened_at), r.virtual_info ?? "", r.stop_loss ?? ""].join("|")).join(";")).update(switchMark()).digest("hex").slice(0, 16);
   const list = [...rows.values()].map((r) => {
     // a trade never closes before it opened (a live close / result can carry the candle open time)
     const out: Record<string, unknown> = { ...r, ...(r.opened_at && r.opened_at > r.closed_at ? { closed_at: r.opened_at } : {}) };

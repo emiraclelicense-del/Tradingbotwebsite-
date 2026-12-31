@@ -8,7 +8,8 @@
 // server's kept copy of the Golden data and kept a minute.
 import { gunzipSync } from "zlib";
 import { COST, GRID_SW, gridSw, PLAYS, addKm, computeGolden, num, reasonOf, rowMapExitMs, tfLabel, type GoldenData, type Row } from "../../golden-demos/engine";
-import { goldenSnap } from "../../golden-snapshot";
+import { goldenSnap, swNow } from "../../golden-snapshot";
+import { switchMark } from "../../switch-store";
 import { tradingDayOf, tradingDayStart } from "../../trading-day";
 import { weekCandles } from "./candles";
 import { qAt } from "../../golden-demos/quarter";
@@ -16,7 +17,7 @@ import { qzOf } from "../../golden-demos/quarter-switch";
 
 const FROM = "2026-10-26";
 export const HEAD = ["id", "day", "play", "chart", "side", "entryMin", "entry", "stop", "target", "targetMin", "exitMin", "exit", "exitUsed", "result1lot", "lot", "run", "strike", "guard", "taken", "skip", "dot", "h1adx", "h4adx", "tide", "dayRun", "m5stop", "how", "switch"];
-export type Built = { at: number; readAt: string; days: (string | number)[][]; byWeek: Map<string, (string | number | null)[][]>; t1Open: Set<string> };
+export type Built = { mark: string; at: number; readAt: string; days: (string | number)[][]; byWeek: Map<string, (string | number | null)[][]>; t1Open: Set<string> };
 const kept = ((globalThis as { __replayRows?: Map<string, Built> }).__replayRows ??= new Map());
 const BOOL_SW = Object.entries(GRID_SW).filter(([, v]) => typeof v === "boolean").map(([k]) => k);
 
@@ -36,20 +37,22 @@ export function parseSw(q: string | null): Record<string, boolean> {
 const running = ((globalThis as { __replayRun?: Map<string, Promise<Built>> }).__replayRun ??= new Map());
 // Speed (user 23 Dec): a kept copy up to 3 minutes old is answered as it is; one up to 15 minutes old is answered at once while the new one
 // is worked out behind it (the engine takes about 3 s and holds the server meanwhile); older or none = wait for the new one
-export async function build(sw: Record<string, boolean>): Promise<Built> {
-  const key = JSON.stringify(sw), x = kept.get(key);
+// asBooked (31 Dec, the connector's trades = booked): each trade with the switches of its own minute; else all with those of now. A copy kept
+// from before a switch was turned is not used any more
+export async function build(sw: Record<string, boolean>, asBooked = false): Promise<Built> {
+  const key = `${asBooked ? "booked" : ""}${JSON.stringify(sw)}`, y = kept.get(key), x = y?.mark === switchMark() ? y : undefined;
   if (x && Date.now() - x.at < 3 * 60_000) return x;   // the replay plays closed trades: 3 minutes is fresh enough
   let run = running.get(key);
-  if (!run) { run = make(sw, key).finally(() => running.delete(key)); running.set(key, run); }
+  if (!run) { run = make(sw, key, asBooked).finally(() => running.delete(key)); running.set(key, run); }
   if (x && Date.now() - x.at < 15 * 60_000) { run.catch(() => {}); return x; }
   return run;
 }
 
-async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
-  const x = kept.get(key);
+async function make(sw: Record<string, boolean>, key: string, asBooked: boolean): Promise<Built> {
+  const x = kept.get(key), mark = switchMark();
   const snap = await goldenSnap({ maxAgeMs: 90_000 });
-  if (x && x.readAt === snap.readAt && Date.now() - x.at < 60_000) return x;
-  const data = JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData;
+  if (x && x.mark === mark && x.readAt === snap.readAt && Date.now() - x.at < 60_000) return x;
+  const data = { ...(JSON.parse(gunzipSync(snap.body).toString("utf8")) as GoldenData), ...swNow(), asBooked };
   if (!data || !Array.isArray(data.script) || data.error) throw new Error(data?.error || "no data");
   addKm(data.km, data.seen);
   const g = computeGolden({ ...data, live: [] }, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(data, sw), qz: qzOf(data) });
@@ -84,7 +87,7 @@ async function make(sw: Record<string, boolean>, key: string): Promise<Built> {
     return [d, s0 + 60, Math.min(s0 + 1438, nowMin), a.n, Math.round(a.usd), a.won, a.lost, a.sk];
   }).filter((d) => (d[1] as number) <= nowMin);
   for (const l of byWeek.values()) l.sort((p, q) => (p[5] as number) - (q[5] as number));
-  const out = { at: Date.now(), readAt: snap.readAt, days, byWeek, t1Open };
+  const out = { mark, at: Date.now(), readAt: snap.readAt, days, byWeek, t1Open };
   kept.set(key, out);
   return out;
 }

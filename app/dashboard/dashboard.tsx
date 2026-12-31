@@ -17,6 +17,7 @@ import Timeframes from "./timeframes";
 import Results from "./results";
 import Switches from "./switches";
 import SwitchBoard from "../switch-cards/switch-board";
+import AllDaysLine from "../all-days-line";
 import { eurOldOf } from "../golden-demos/retrace";
 import { DayStateBar } from "../golden-demos/paper-lines-view";
 import SwitchLog from "./switch-log-view";
@@ -287,6 +288,7 @@ export default function GoldenDashboard() {
         {(() => { const t = Math.max(pxMin, candles.length ? candles[candles.length - 1].m * 60000 : 0);   // the price minute, as Today's figures
           return <span title={readAt ? `prices read ${hmP(readAt)} PKT` : undefined}>{t ? `updated ${hmP(t)} PKT${utc ? ` · ${hmU(t)} UTC` : ""}` : cState === "fail" ? "prices not read yet · trying again" : "loading…"}</span>; })()}
       </p>
+      {!showJudge && <AllDaysLine />}
       <JudgeNotes j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} />
       {!present && <>
         {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}

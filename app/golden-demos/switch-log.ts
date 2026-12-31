@@ -1,8 +1,10 @@
-// 30 Dec (team note): every change of a switch of Golden Grid, Golden Harvest and Golden Signals, with its minute. A change counts for
-// the trades entered from that minute on; a trade entered before it keeps the rules of its own minute, so nothing in the past is booked
-// again. The list below is the change of 30 Dec; the changes made on the page (/api/switches, with the team's login) are kept on the server
-// (switch-store.ts) and added to it. An engine run gets the history of its switches as "tl" (bookedTl); without it the switches count as
-// they are for every trade (the figures "if on" / "if off").
+// 30 Dec (team note): every change of a switch of Golden Grid, Golden Harvest and Golden Signals, with its minute. The list below is the
+// change of 30 Dec; the changes made on the page (/api/switches, with the team's login) are kept on the server (switch-store.ts) and added.
+// 31 Dec (team note): the pages, the Replay and the connector work out every trading day since 26 October 2026 with the switches as they are
+// NOW: on = it counts on every day, off = on no day (the same as the figures "if on" / "if off" of the switch cards).
+// The demo accounts go on as before: a change counts for the trades entered from its minute on, a trade entered before it keeps the rules
+// of its own minute. Data marked asBooked (the demo feed, the Golden Breakouts' Golden Grid point, the connector's trades = booked) is
+// worked out that way: the engine run gets the history of its switches as "tl" (bookedTl).
 export type SwProduct = "grid" | "harvest" | "signals";
 // k = "quarter" stands here for the log only: Hold a quarter has its own store (quarter-switch.ts) and counts from the next trading day.
 // c = the card of the short board whose button made the change (none = the part's own button); note = what the log says about it
@@ -47,9 +49,11 @@ export function swAt<T extends object>(f: T, tl: SwTl | null | undefined, ms: nu
 }
 /** since when a switch is as it is now (null = not changed since the list began) */
 export const sinceOf = (p: SwProduct, own: SwChange[] | undefined, k: string): string | null => { const L = allChanges(own).filter((c) => c.p === p && c.k === k); return L.length ? L[L.length - 1].at : null; };
-/** a product's switches as its trades are booked: the board now (with `ov` set on top: a what-if, for every trade) and the history of the rest */
-export function booked<T extends object>(p: SwProduct, own: SwChange[] | undefined, board: T, ov: object = {}): T & { tl: SwTl | null } {
-  const f = { ...nowSw(p, own, board), ...ov } as T; return { ...f, tl: bookedTl(p, own, f, board) };
+/** the changes made on the page and how the trades are worked out: asBooked = each one with the switches of its own minute, else all with those of now */
+export type SwData = { swl?: SwChange[]; asBooked?: boolean };
+/** a product's switches: the board now (with `ov` set on top: a what-if), with asBooked also the history of the rest */
+export function swOf<T extends object>(p: SwProduct, d: SwData, board: T, ov: object = {}): T & { tl: SwTl | null } {
+  const f = { ...nowSw(p, d.swl, board), ...ov } as T; return { ...f, tl: d.asBooked ? bookedTl(p, d.swl, f, board) : null };
 }
 /** a set of switches with some set another way for every trade: their history is left out */
 export function withSw<T extends { tl?: SwTl | null }>(f: T, ov: object): T {

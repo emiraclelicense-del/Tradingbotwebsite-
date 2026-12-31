@@ -22,7 +22,7 @@ import { JudgeStrip } from "../judge/judge";
 import { WORDS, endOf, pkt as pktOf } from "../judge/view";
 import { JudgeTop5 } from "../judge/judge5";
 import type { Five } from "../judge/types5";
-import { atOf, freshOf, hourBoxes, outside, sizesOf, tone as tone5, wholeOf, whyOf } from "../judge/view5";
+import { atOf, freshOf, hourBoxes, outline, outside, sizesOf, tone as tone5, wholeOf, whyOf, type HourBox } from "../judge/view5";
 import type { JudgeData } from "../judge/types";
 import { marketOpen, nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
@@ -256,6 +256,9 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const jx = () => { const X = ib.current, n = X ? X.B.length - 1 : -1, x1 = n >= 0 ? chart.timeScale().timeToCoordinate(T(X!.B[n].m)) : null; if (!X || x1 == null) return null; const sp = chart.timeScale().options().barSpacing, B = X.B;
       return (m: number) => { const i = m >= B[n].m ? n + (m - B[n].m) / X.tf : (() => { const k = firstAt(B, m); return k > 0 && B[k].m > m ? k - 1 + Math.min(1, (m - B[k - 1].m) / X.tf) : k; })(); return x1 - (n - i) * sp - sp / 2; }; };
     const jZ = (y: JudgeData["rows"][number]) => WORDS[y.word].dir || y.word === "RANGING" ? css(`--gj-${WORDS[y.word].tone}`, "#888") : css("--gj-no", "#888");
+    // the edge of an hour on a whole pixel of the screen, and the thin lines of the hour boxes (outline: one line where two touch)
+    const edge = (x: number) => { const r = window.devicePixelRatio || 1; return Math.round((x - 0.5) * r) / r; };
+    const lines = (c: CanvasRenderingContext2D, B: HourBox[]) => { for (const l of outline(B)) { c.fillStyle = l.c; if (l.x0 === l.x1) c.fillRect(l.x0, l.y0, 1, l.y1 + 1 - l.y0); else c.fillRect(l.x0 + 1, l.y0, l.x1 - l.x0 - 1, 1); } };
     // version 5: a pale box for every hour as it was drawn at the full hour, with its size, a thick red frame where gold closed
     // outside, and the boxes of this quarter (or those redrawn after a break) from their own time on
     const boxes5 = (j: Five, c: CanvasRenderingContext2D, width: number, X: (m: number) => number) => {
@@ -266,8 +269,15 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       // 5.1 (31 Dec): the pale whole box (9 of 10) with the darker part (8 of 10) inside, from its reading on to the end of its hour, the hour that
       // runs too; the thick red frame only where the hour closed outside the whole box; both sizes, and why a box is wider or narrower
       const short = (w: string, px: number) => (w.length * 6 > px * 1.6 && w.length > 16 ? `${w.slice(0, 10).trimEnd()}… ${w.slice(-5)}` : w);
-      for (const y of hourBoxes(j.rows)) { const w = wholeOf(j.shown, y)!, no = outside(j.shown, y, j.came[y.t]), k = col(y.t), q = box(y.t, y.until_1h!, w.low, w.high, { c: k, fill: 0.05, line: 0.35 }); box(y.t, y.until_1h!, y.low_1h, y.high_1h, { c: k, fill: 0.11 });
-        if (no) box(y.t, y.until_1h!, w.low, w.high, { c: css("--gj-dn", "#F08A74"), line: 1, w: 3 }); if (!q || q.x1 - q.x0 <= 24) continue;
+      // (31 Dec, team note) an hour ends where the next one begins, in the middle between two candles, on whole pixels of the screen: no gap, one
+      // line where two touch (outline), the red frames on top of the thin lines
+      const yc = (p: number) => { const v = cs.priceToCoordinate(p); return v == null ? null : Math.round(v); };
+      const H5 = hourBoxes(j.rows).flatMap((y) => { const w = wholeOf(j.shown, y)!, a0 = X(y.t / 60), a1 = X(y.until_1h! / 60); if (a1 < 0 || a0 > width) return []; const u = yc(w.high), d = yc(w.low), iu = yc(y.high_1h!), id = yc(y.low_1h!); if (u == null || d == null || iu == null || id == null) return [];
+        return [{ y, no: outside(j.shown, y, j.came[y.t]), q: { x0: a0, x1: a1, u: cs.priceToCoordinate(w.high)! }, z: { x0: edge(a0), x1: edge(a1), y0: u, y1: Math.max(u + 1, d - 1), c: col(y.t) }, iu, id }]; });
+      for (const { z, iu, id } of H5) { c.fillStyle = z.c; c.globalAlpha = 0.05; c.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 + 1 - z.y0); c.globalAlpha = 0.11; c.fillRect(z.x0, iu, z.x1 - z.x0, id - iu); }
+      c.globalAlpha = 0.35; lines(c, H5.map((k) => k.z));
+      c.globalAlpha = 1; c.strokeStyle = css("--gj-dn", "#F08A74"); c.lineWidth = 3; for (const { z, no } of H5) if (no) c.strokeRect(z.x0 + 0.5, z.y0 + 0.5, z.x1 - z.x0, z.y1 - z.y0);
+      for (const { y, q } of H5) { if (q.x1 - q.x0 <= 24) continue;
         const z = sizesOf(j.shown, y), m = (q.x0 + q.x1) / 2, why = whyOf(y); let u = q.u - 4; if (why) { label(short(why, q.x1 - q.x0), m, u, true); u -= 13; } if (q.x1 - q.x0 > 60) label(`${z[0]} / ${z[1]}`, m, u, true); else { label(z[1], m, u, true); label(`${z[0]} /`, m, u - 12, true); } }
       if (S.judge4) { const w = j.hours[j.hours.length - 1]; for (const h of j.hours) box(h.t, h.t + 3600, h.low_1h, h.high_1h, { c: text, line: 0.7, dash: [3, 3] }); if (w) box(w.t, endOf(w.t, 4), w.low_4h, w.high_4h, { c: text, line: 0.5, dash: [3, 3] }); }
       const b = a.b, k = col(a.x.hour); if (S.judgeE && b.until_end) box(b.t, b.until_end, b.low_end, b.high_end, { c: k, line: 0.7, dash: [2, 4] }); if (S.judge2 && b.until_2h) box(b.t, b.until_2h, b.low_2h, b.high_2h, { c: k, fill: 0.05, line: 0.7, dash: [6, 3] });
@@ -280,7 +290,10 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
         if (j5) { boxes5(j5, c, Z.width, X); c.restore(); return; } if (!j) { c.restore(); return; }
         const zone = (y: JudgeData["rows"][number], e: number, l: number | null, h: number | null, op: number, st: number) => { if (l == null || h == null) return; const a = X(y.t / 60), b = X(e / 60); if (b < 0 || a > Z.width) return; const u = cs.priceToCoordinate(h), d = cs.priceToCoordinate(l); if (u == null || d == null) return;
           c.fillStyle = c.strokeStyle = jZ(y); c.globalAlpha = op; c.fillRect(a + 1, u, b - a - 2, d - u); c.globalAlpha = st; c.lineWidth = 1; c.strokeRect(a + 1.5, u + 0.5, b - a - 3, d - u - 1); };
-        j.rows.forEach((y, i) => { const now = i === j.rows.length - 1; if (now) zone(y, endOf(y.t, 4), y.low_4h, y.high_4h, 0.1, 0.5); zone(y, endOf(y.t, 1), y.low_1h, y.high_1h, now ? 0.24 : 0.08, now ? 1 : 0.35); });
+        // the closed hours touch each other here too, with one line between them; the newest reading as before
+        const past = j.rows.slice(0, -1).flatMap((y) => { const x0 = edge(X(y.t / 60)), x1 = edge(X(endOf(y.t, 1) / 60)), u = y.high_1h == null ? null : cs.priceToCoordinate(y.high_1h), d = y.low_1h == null ? null : cs.priceToCoordinate(y.low_1h); return u == null || d == null || x1 < 0 || x0 > Z.width ? [] : [{ x0, x1, y0: Math.round(u), y1: Math.max(Math.round(u) + 1, Math.round(d) - 1), c: jZ(y) }]; });
+        c.globalAlpha = 0.08; for (const z of past) { c.fillStyle = z.c; c.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 + 1 - z.y0); } c.globalAlpha = 0.35; lines(c, past);
+        const y = j.rows[j.rows.length - 1]; if (y) { zone(y, endOf(y.t, 4), y.low_4h, y.high_4h, 0.1, 0.5); zone(y, endOf(y.t, 1), y.low_1h, y.high_1h, 0.24, 1); }
         c.restore(); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "top" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
       const j = jr.current, j5 = j5r.current; if (!j || (!ibL.current.judge && !ibL.current.judgeW)) return;

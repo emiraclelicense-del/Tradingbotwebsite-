@@ -50,6 +50,16 @@ export function outside(S: Pick<Shown5, "whole">, x: Row5, c: Came | undefined):
 export const whyOf = (x: Row5): string => (x.repair_why ?? "").split(", ").filter(Boolean).map((w) => (w === "06:00" ? "06:00 box" : x.repair_at && w === "Fed minutes" ? `${w} ${pkt(x.repair_at)}` : x.repair_at && w === "smaller release" ? `${x.repair_title ?? w} ${pkt(x.repair_at)}` : w)).join(", ");
 /** the boxes of the full hours, each from its reading on to the end of its hour, the running hour too */
 export const hourBoxes = (rows: Row5[]): Row5[] => rows.filter((y) => y.type === "quarter" && y.t % 3600 === 0 && y.low_1h != null && (y.until_1h ?? 0) > y.t);
+// 31 Dec (team note): an hour box ends exactly where the next one begins, and where two touch there is one line. The outlines of the hour boxes
+// (in the order of time, x and y in pixels): each box has its top, its foot and its left side; its right side only where the next box, when it
+// begins there, does not draw it already
+export type HourBox = { x0: number; x1: number; y0: number; y1: number; c: string };
+export function outline(B: HourBox[]): HourBox[] {
+  const L: HourBox[] = [], side = (x: number, y0: number, y1: number, c: string) => { if (y1 > y0) L.push({ x0: x, x1: x, y0, y1, c }); };
+  B.forEach((b, i) => { const n = B[i + 1], { x0, x1, y0, y1, c } = b; L.push({ x0, x1, y0, y1: y0, c }, { x0, x1, y0: y1, y1, c }); side(x0, y0, y1, c);
+    if (n && n.x0 === x1) { side(x1, y0, Math.min(y1, n.y0), c); side(x1, Math.max(y0, n.y1), y1, c); } else side(x1, y0, y1, c); });
+  return L;
+}
 
 // ---- news
 export const kindOf = (S: Shown5, title: string): Kind5 | null => { const t = title.toLowerCase(); return Object.values(S.surprise).find((k) => k.has.some((z) => t.includes(z)) && !k.not.some((z) => t.includes(z))) ?? null; };

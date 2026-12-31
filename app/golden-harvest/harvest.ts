@@ -76,7 +76,7 @@ export const HV_BO_RISK = 300;   // 24 Dec: a Golden Breakout in Harvest at $300
 export const HV_MD = { mdU: 28, mdS: 12 };
 export type HvX = { mdU?: number; mdS?: number };
 export const hvGolden = (data: GoldenData, sw: HvSw, days: DayMode = "all", dFrom = HV_FROM, dTo = "", loading = false, x: HvX = {}) =>
-  computeGolden(data, { days, dFrom, dTo, tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading, ...sw, ...HV_MD, ...x, dtN: 8, dtm: "clear" });
+  computeGolden(data, { days, dFrom, dTo, tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading, ...sw, ...HV_MD, ...x, dtN: 8, dtm: "clear", hv: true });
 export type HvG = ReturnType<typeof hvGolden>;
 export type HvSrc = ReturnType<typeof planSources>;
 

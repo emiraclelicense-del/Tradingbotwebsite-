@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { addView, came5, days5, mayJudge5, named5, numbers5, queue5, readings, record5, refuse5, report5, results, rows5, stamp5, status5, views5, waiting5 } from "../../judge/store";
+import { addView, came5, days5, mayJudge5, named5, numbers5, queue5, readings, record5, refuse5, report5, results, rows5, stamp5, status5, views5, waiting5, whole5 } from "../../judge/store";
 import { VIEW_MAX, marketView, type Bar5, type Five, type News5 } from "../../judge/types5";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 
@@ -21,10 +21,10 @@ export async function GET(request: Request) {
   if (!whole && u.searchParams.get("stamp") === stamp) return Response.json({ same: true, at: Date.now(), status, news }, { headers: H });
   const all = rows5(day), last = all.filter((x) => x.type === "quarter").pop(), C = came5(day), R = results()?.results ?? {}, N = whole && last ? numbers5(last.t) ?? n : n;
   // the live chart needs the readings of the full hours and the newest one with its redrawn box; the section every one
-  const rows = whole ? all : all.filter((x) => x === last || (x.type === "quarter" ? x.t % 3600 === 0 : x.quarter === last?.t)).map((x) => (x === last || x.type === "break" ? x : { t: x.t, time_utc: x.time_utc, type: x.type, hour: x.hour, price: x.price, low_1h: x.low_1h, high_1h: x.high_1h, half_1h: x.half_1h, until_1h: x.until_1h, version: x.version, made: x.made, kind: x.kind }));
+  const rows = whole ? all : all.filter((x) => x === last || (x.type === "quarter" ? x.t % 3600 === 0 : x.quarter === last?.t)).map((x) => (x === last || x.type === "break" ? x : { t: x.t, time_utc: x.time_utc, type: x.type, hour: x.hour, price: x.price, low_1h: x.low_1h, high_1h: x.high_1h, half_1h: x.half_1h, until_1h: x.until_1h, low_1h_whole: x.low_1h_whole, high_1h_whole: x.high_1h_whole, ...(x.repair_why ? { repair: x.repair, repair_why: x.repair_why, repair_title: x.repair_title, repair_at: x.repair_at } : {}), version: x.version, made: x.made, kind: x.kind }));
   const out: Five = { at: Date.now(), stamp, day, days, rows, came: whole ? C : Object.fromEntries(rows.flatMap((x) => (C[x.t] && x.type === "quarter" ? [[String(x.t), { in_1h: C[x.t].in_1h, close_1h: C[x.t].close_1h }]] : []))),
     hours: readings().filter((x) => x.t >= from && x.t < to).map((x) => ({ t: x.t, word: x.word, strength: x.strength, price: x.price, usual_day: x.usual_day, low_1h: x.low_1h, high_1h: x.high_1h, low_4h: x.low_4h, high_4h: x.high_4h, in_1h: R[String(x.t)]?.in_1h })),
-    shown: { version: N.version, reach: N.reach, surprise: N.surprise, record: N.record }, status, news, views: views5().filter((v) => v.at >= from && v.at < (newest ? Infinity : to)), upload: named5(request), waiting: waiting5() };
+    shown: { version: N.version, reach: N.reach, surprise: N.surprise, record: N.record, whole: whole5() }, status, news, views: views5().filter((v) => v.at >= from && v.at < (newest ? Infinity : to)), upload: named5(request), waiting: waiting5() };
   if (whole) { out.bars = await bars(from, Math.min(to, Date.now() / 1000)); out.report = report5(day); out.record = record5(); }
   return Response.json(out, { headers: H });
 }

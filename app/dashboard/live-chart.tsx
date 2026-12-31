@@ -22,7 +22,7 @@ import { JudgeStrip } from "../judge/judge";
 import { WORDS, endOf, pkt as pktOf } from "../judge/view";
 import { JudgeTop5 } from "../judge/judge5";
 import type { Five } from "../judge/types5";
-import { atOf, freshOf, tone as tone5 } from "../judge/view5";
+import { atOf, freshOf, hourBoxes, outside, sizesOf, tone as tone5, wholeOf, whyOf } from "../judge/view5";
 import type { JudgeData } from "../judge/types";
 import { marketOpen, nyMinuteOfDay } from "../trading-day";
 import { ALERTS, addLog, beep, check, clearLog, loadLog, loadSet, newMemory, notify, saveSet, type AlertSet, type LogRow, type Snap } from "./live-alerts";
@@ -263,13 +263,17 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       const box = (t: number, e: number, l: number | null | undefined, h: number | null | undefined, o: { c: string; fill?: number; line?: number; w?: number; dash?: number[] }) => { if (l == null || h == null) return null; const x0 = X(t / 60), x1 = X(e / 60); if (x1 < 0 || x0 > width) return null; const u = cs.priceToCoordinate(h), d = cs.priceToCoordinate(l); if (u == null || d == null) return null;
         if (o.fill) { c.globalAlpha = o.fill; c.fillStyle = o.c; c.fillRect(x0 + 1, u, x1 - x0 - 2, d - u); } if (o.line) { c.globalAlpha = o.line; c.strokeStyle = o.c; c.lineWidth = o.w ?? 1; c.setLineDash(o.dash ?? []); c.strokeRect(x0 + 1.5, u + 0.5, x1 - x0 - 3, d - u - 1); c.setLineDash([]); } c.globalAlpha = 1; return { x0, x1, u }; };
       const label = (s: string, x: number, y: number, mid = false) => { c.globalAlpha = 1; c.fillStyle = text; c.font = "600 11px sans-serif"; c.textAlign = mid ? "center" : "left"; c.fillText(s, x, y); };
-      // 31 Dec (user): the hour that runs too, up to where the boxes of now begin, so no part of the hour stands empty
-      for (const y of j.rows) { if (y.type !== "quarter" || y.t % 3600 || y.low_1h == null) continue; const end = (y.until_1h ?? 0) > a.x.t ? Math.min(y.until_1h!, a.b.t) : y.until_1h ?? 0; if (end <= y.t) continue;
-        const no = j.came[y.t]?.in_1h === false, q = box(y.t, end, y.low_1h, y.high_1h, { c: col(y.t), fill: 0.09, line: 0.35 }); if (no) box(y.t, end, y.low_1h, y.high_1h, { c: css("--gj-dn", "#F08A74"), line: 1, w: 3 }); if (q && q.x1 - q.x0 > 24) label(`±${Math.round(y.half_1h!)}`, (q.x0 + q.x1) / 2, q.u - 4, true); }
+      // 5.1 (31 Dec): the pale whole box (9 of 10) with the darker part (8 of 10) inside, from its reading on to the end of its hour, the hour that
+      // runs too; the thick red frame only where the hour closed outside the whole box; both sizes, and why a box is wider or narrower
+      const short = (w: string, px: number) => (w.length * 6 > px * 1.6 && w.length > 16 ? `${w.slice(0, 10).trimEnd()}… ${w.slice(-5)}` : w);
+      for (const y of hourBoxes(j.rows)) { const w = wholeOf(j.shown, y)!, no = outside(j.shown, y, j.came[y.t]), k = col(y.t), q = box(y.t, y.until_1h!, w.low, w.high, { c: k, fill: 0.05, line: 0.35 }); box(y.t, y.until_1h!, y.low_1h, y.high_1h, { c: k, fill: 0.11 });
+        if (no) box(y.t, y.until_1h!, w.low, w.high, { c: css("--gj-dn", "#F08A74"), line: 1, w: 3 }); if (!q || q.x1 - q.x0 <= 24) continue;
+        const z = sizesOf(j.shown, y), m = (q.x0 + q.x1) / 2, why = whyOf(y); let u = q.u - 4; if (why) { label(short(why, q.x1 - q.x0), m, u, true); u -= 13; } if (q.x1 - q.x0 > 60) label(`${z[0]} / ${z[1]}`, m, u, true); else { label(z[1], m, u, true); label(`${z[0]} /`, m, u - 12, true); } }
       if (S.judge4) { const w = j.hours[j.hours.length - 1]; for (const h of j.hours) box(h.t, h.t + 3600, h.low_1h, h.high_1h, { c: text, line: 0.7, dash: [3, 3] }); if (w) box(w.t, endOf(w.t, 4), w.low_4h, w.high_4h, { c: text, line: 0.5, dash: [3, 3] }); }
       const b = a.b, k = col(a.x.hour); if (S.judgeE && b.until_end) box(b.t, b.until_end, b.low_end, b.high_end, { c: k, line: 0.7, dash: [2, 4] }); if (S.judge2 && b.until_2h) box(b.t, b.until_2h, b.low_2h, b.high_2h, { c: k, fill: 0.05, line: 0.7, dash: [6, 3] });
       const f = b.until_4h ? box(b.t, b.until_4h, b.low_4h, b.high_4h, { c: k, fill: 0.09, line: 0.5 }) : null; if (b.until_4h) box(b.t, b.until_4h, b.low_4h_inner, b.high_4h_inner, { c: k, fill: 0.13 });
-      const n = b.until_1h ? box(b.t, b.until_1h, b.low_1h, b.high_1h, { c: k, fill: 0.2, line: 1 }) : null, q = f ?? n; if (q) { let y = q.u - 5; if (a.x.release_ahead && a.x.release_title && a.x.release_at) { label(`${a.x.release_title} ${pktOf(a.x.release_at)}`, q.x0 + 3, y); y -= 13; } if (a.redrawn) label(`redrawn ${pktOf(a.redrawn.t)}`, q.x0 + 3, y); } };
+      const n = b.until_1h ? box(b.t, b.until_1h, b.low_1h, b.high_1h, { c: k, fill: 0.2, line: 1 }) : null, q = f ?? n; if (q) { let y = q.u - 5; if (a.x.release_ahead && a.x.release_title && a.x.release_at) { label(`${a.x.release_title} ${pktOf(a.x.release_at)}`, q.x0 + 3, y); y -= 13; } if (a.redrawn) { label(`redrawn ${pktOf(a.redrawn.t)}`, q.x0 + 3, y); y -= 13; } const why = whyOf(a.x); if (why && !a.redrawn && a.x.t % 3600) label(why, q.x0 + 3, y); }
+      const wb = wholeOf(j.shown, b); if (wb && b.until_1h) box(b.t, b.until_1h, wb.low, wb.high, { c: k, line: 1, dash: [4, 3] }); };
     cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useMediaCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; mediaSize: { width: number; height: number } }) => void) => void }) => {
       const j = jr.current, j5 = j5r.current; if ((!j && !j5) || !ibL.current.judge) return;
       tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const X = jx(); if (!X) return; c.save();

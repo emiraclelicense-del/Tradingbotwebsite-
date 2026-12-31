@@ -17,4 +17,6 @@
 .gj5 details summary,.gj5-old summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:650;list-style:none}.gj5 details summary::before,.gj5-old summary::before{content:"\25B8";color:var(--gd-muted)}.gj5 details[open]>summary::before,.gj5-old[open]>summary::before{content:"\25BE"}.gj5 summary::-webkit-details-marker{display:none}
 /* the site's general table rule makes the 5th column wide and pale */
 .gd .gj5 .gj-t td:nth-child(5){color:inherit;min-width:0;white-space:nowrap}.gd .gj5 .gj-t td.gj-good{color:var(--gj-up)}.gd .gj5 .gj-t td.gj-bad{color:var(--gj-dn)}.gj5-old{border-top:1px solid var(--gd-border)}
+/* 5.1: the whole 60-minute box under the dark part, in the strip */
+.gj5-whole b,.gj5-whole span{white-space:nowrap}.gj-cells .gj5-whole b{display:inline;font-size:inherit;min-height:0;font-weight:700;color:var(--gd-text)}@media (min-width:1100px){.gj-top .gj-cells .gj5-whole{flex:0 0 100%}}
 @media (max-width:699px){.gj5-word{font-size:20px}.gj5-old .gj-sec{margin-top:6px}}

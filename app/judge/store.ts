@@ -78,6 +78,8 @@ export function numbers5(t?: number): Numbers5 | null {
   const v = json5<{ file: string; since: number }[]>("versions.json"), k = v?.filter((x) => x.since <= (t ?? Date.now() / 1000)).pop() ?? v?.[0];
   return json5<Numbers5>(k && /^\w+\.json$/.test(k.file) ? `versions/${k.file}` : "golden_judge_v5_quarter.json");
 }
+/** 5.1: how much wider the whole 60-minute box is than its dark part; numbers of before know none, then that of the calculation's own file */
+export const whole5 = () => numbers5()?.box_1h?.whole ?? json5<Numbers5>("golden_judge_v5_quarter.json")?.box_1h?.whole ?? 1;
 export const waiting5 = () => (existsSync(join(dir5(), "next.json")) ? json5<{ version: string }>("next.json")?.version ?? null : null);
 /** changes whenever something of this day has changed */
 export const stamp5 = (day: string) => [`q/${day}.jsonl`, `came/${day}.json`, `rep/${day}.json`, "views.jsonl", "next.json", "versions.json"].map((f) => { try { const s = statSync(join(dir5(), f)); return `${Math.round(s.mtimeMs)}.${s.size}`; } catch { return "-"; } }).join("_");

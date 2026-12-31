@@ -2,7 +2,7 @@
 // box redrawn after a break and the live price. A reading itself is never changed here, and every number comes from the numbers file.
 import { marketOpen, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 import type { Word } from "./types";
-import type { Five, Hour4, Key, Kind5, News5, Row5, Shown5 } from "./types5";
+import type { Came, Five, Hour4, Key, Kind5, News5, Row5, Shown5 } from "./types5";
 import { WORDS, pkt } from "./view";
 
 export const NAMES: Record<Key, string> = { "1h": "60 minutes", "2h": "2 hours", "4h": "4 hours", end: "End of the day" };
@@ -35,6 +35,21 @@ export const nextQuarter = (ms: number) => { let t = Math.floor(ms / 900000) * 9
 export const span = (s: number) => { const m = Math.max(0, Math.ceil(s / 60)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`; };
 export const dayPkt = (s: number) => new Date(s * 1000 + 18000000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 export const when = (s: number, ms: number) => (dayPkt(s) === dayPkt(ms / 1000) ? pkt(s) : `${dayPkt(s)}, ${pkt(s)}`);
+
+// ---- 5.1 (31 Dec): the 60-minute box with two parts
+/** the whole box round a 60-minute box: as it was stored; an hour of before 5.1 = its box times "whole" of the numbers file */
+export function wholeOf(S: Pick<Shown5, "whole">, x: Row5): { low: number; high: number; half: number } | null {
+  if (x.low_1h == null || x.high_1h == null) return null; const h = (x.high_1h - x.low_1h) / 2, m = (x.high_1h + x.low_1h) / 2;
+  return x.low_1h_whole != null && x.high_1h_whole != null ? { low: x.low_1h_whole, high: x.high_1h_whole, half: (x.high_1h_whole - x.low_1h_whole) / 2 } : { low: m - h * S.whole, high: m + h * S.whole, half: h * S.whole };
+}
+/** the two sizes as the chart writes them: the dark part / the whole box */
+export const sizesOf = (S: Pick<Shown5, "whole">, x: Row5): [string, string] => [`±${Math.round(x.half_1h ?? (x.high_1h! - x.low_1h!) / 2)}`, `±${Math.round(wholeOf(S, x)?.half ?? 0)}`];
+/** the hour is over and gold closed outside the whole box: the thick red frame */
+export function outside(S: Pick<Shown5, "whole">, x: Row5, c: Came | undefined): boolean { const w = wholeOf(S, x), z = c?.close_1h; return !!w && typeof z === "number" && (z < w.low || z > w.high); }
+/** why the 60-minute box of a reading was made wider or narrower, e.g. "Fed minutes 00:00" */
+export const whyOf = (x: Row5): string => (x.repair_why ?? "").split(", ").filter(Boolean).map((w) => (w === "06:00" ? "06:00 box" : x.repair_at && w === "Fed minutes" ? `${w} ${pkt(x.repair_at)}` : x.repair_at && w === "smaller release" ? `${x.repair_title ?? w} ${pkt(x.repair_at)}` : w)).join(", ");
+/** the boxes of the full hours, each from its reading on to the end of its hour, the running hour too */
+export const hourBoxes = (rows: Row5[]): Row5[] => rows.filter((y) => y.type === "quarter" && y.t % 3600 === 0 && y.low_1h != null && (y.until_1h ?? 0) > y.t);
 
 // ---- news
 export const kindOf = (S: Shown5, title: string): Kind5 | null => { const t = title.toLowerCase(); return Object.values(S.surprise).find((k) => k.has.some((z) => t.includes(z)) && !k.not.some((z) => t.includes(z))) ?? null; };

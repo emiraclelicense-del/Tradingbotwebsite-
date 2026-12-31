@@ -2,16 +2,18 @@
 // fresh low (sell; a buy is the mirror), has hardly come back from it, and the 30-minute chart has already turned up. The rule reads only
 // the entry minute and the side, so the server works it out once for every minute from the 1-minute candles (day-ranges.ts) and the
 // page, the demo feed and the connector read one character a minute (retraceAt). Everything is read at the close of the minute before
-// the entry. A sell is left out when all seven are true:
+// the entry. A sell is left out when all are true:
 //   1) the last closed H4 candle (from 17:00 New York) closed under the EMA 50 of the H4 closes, and the EMA 20 is under the EMA 50
 //   2) the newest closed H1 candle whose low is the lowest of the last 8 closed H1 candles; a later 1-minute low under it is the new
 //      low; that low is less than 4 hours old
-//   3) the highest price since that low is less than 0.3 of a usual day above it (usual day = mean range of the 20 trading days before)
+//   3) (until RW31_LIVE) the highest price since that low is less than 0.3 of a usual day above it (usual day = mean range of the 20
+//      trading days before). 31 Dec (team note): this point goes out, the six others stay. A trade entered before that minute keeps it
 //   4) M30 has turned up: its last close outside the 8 candles before it was over their high, not under their low
 //   5) H1 has not turned up (the same reading)
 //   6) the entry minute is 05:00 to 12:59 PKT
 //   7) the last closed EURUSD M15 candle at the entry minute does not close above the last one closed at the minute of the low
 import { tradingDayOf, tradingDayStart } from "../trading-day";
+import { RW31_LIVE } from "./switch-log";
 
 export const RW = { n: 8, maxAge: 240, share: 0.3, from: 0, to: 480, eurOld: 60 };   // hours in UTC minutes: 05:00-12:59 PKT
 type Ev = { end: number; s: number };   // s = the state after that candle: 1 up, -1 down, 0 not yet
@@ -31,7 +33,8 @@ const fixed = (n: number) => (m: number): [number, number] => { const a = m - (m
 const turned = (B: Bar[]): Ev[] => { let s = 0; return B.map((b, i) => { if (i >= RW.n) { let hi = -Infinity, lo = Infinity; for (let k = i - RW.n; k < i; k++) { if (B[k].h > hi) hi = B[k].h; if (B[k].l < lo) lo = B[k].l; } s = b.c > hi ? 1 : b.c < lo ? -1 : s; } return { end: b.end, s }; }); };
 
 /** one character a minute from `base` (unix minute): "." = no, "s" = a sell is left out, "b" = a buy is left out, "e" = the EURUSD candles are too
- *  old and the other six are true (the switch does not act). usual(day) = the mean range of the 20 finished trading days before it */
+ *  old and the others are true (the switch does not act). A capital letter = the same without point 3, which is not true there. usual(day) =
+ *  the mean range of the 20 finished trading days before it (point 3) */
 export function buildRetrace(t: number[], h: number[], l: number[], c: number[], eur: { t: number[]; c: number[] } | null, usual: (day: string) => number | null | undefined, from: number, lastT: number): { base: number; s: string; eurT: number } {
   const base = Math.floor(from / 60), end = Math.floor(lastT / 60) + 1, eurT = eur?.t.length ? eur.t[eur.t.length - 1] : 0;
   const h4 = bars(t, h, l, c, lastT, (m) => { const s = tradingDayStart(tradingDayOf(m * 60000)) / 60000, a = s + Math.floor((m - s) / 240) * 240; return [a, a + 240]; });
@@ -47,7 +50,6 @@ export function buildRetrace(t: number[], h: number[], l: number[], c: number[],
     const a = lastEnd(tr, m), d = a < 0 ? 0 : tr[a].s; if (!d) { out += "."; continue; }   // d = the trade's side: -1 sell, 1 buy
     const b30 = lastEnd(t30, m), b60 = lastEnd(t60, m);
     if (b30 < 0 || b60 < RW.n || t30[b30].s !== -d || t60[b60].s === -d) { out += "."; continue; }
-    const u = usual(tradingDayOf(m * 60000)); if (!u) { out += "."; continue; }
     // the fresh low (high for a buy): the candle may be older than 4 hours, a later 1-minute low under it is the new low
     const px = (b: Bar) => (d < 0 ? b.l : -b.h);
     let lm = -1, lp = 0;
@@ -55,23 +57,26 @@ export function buildRetrace(t: number[], h: number[], l: number[], c: number[],
     if (lm < 0) { out += "."; continue; }
     let back = 0;
     for (let i = firstT(lm + 1); i < t.length && t[i] < m * 60; i++) { const p = d < 0 ? l[i] : -h[i], q = d < 0 ? h[i] : -l[i]; if (p < lp) { lp = p; lm = Math.floor(t[i] / 60); back = 0; } else if (q - lp > back) back = q - lp; }
-    if (m - lm >= RW.maxAge || back >= RW.share * u) { out += "."; continue; }
+    if (m - lm >= RW.maxAge) { out += "."; continue; }
+    const u = usual(tradingDayOf(m * 60000)), put = (x: string) => { out += u && back < RW.share * u ? x : x.toUpperCase(); };
     let q = lastEnd(e15, m); const ei = eur ? eur.t.length : 0;
     let lo = 0, hi = ei; while (lo < hi) { const k = (lo + hi) >> 1; if (eur!.t[k] < m * 60) lo = k + 1; else hi = k; }
-    if (q < 0 || !lo || m - Math.floor(eur!.t[lo - 1] / 60) > RW.eurOld) { out += "e"; continue; }
+    if (q < 0 || !lo || m - Math.floor(eur!.t[lo - 1] / 60) > RW.eurOld) { put("e"); continue; }
     const now = e15[q].c; q = lastEnd(e15, lm);
-    if (q < 0) { out += "e"; continue; }
-    out += (now - e15[q].c) * -d > 0 ? "." : d < 0 ? "s" : "b";
+    if (q < 0) { put("e"); continue; }
+    if ((now - e15[q].c) * -d > 0) out += "."; else put(d < 0 ? "s" : "b");
   }
   return { base, s: out, eurT };
 }
 export type RetraceData = ReturnType<typeof buildRetrace>;
 
-/** the reading at an entry (unix ms) for a side (1 buy, -1 sell): true = left out, "old" = the EURUSD candles are too old, false = no */
-export function retraceAt(r: RetraceData | null | undefined, ms: number, dir: number): boolean | "old" {
+const RW31_MS = Date.parse(RW31_LIVE);
+/** the reading at an entry (unix ms) for a side (1 buy, -1 sell): true = left out, "old" = the EURUSD candles are too old, false = no.
+ *  every = the form of now for every minute (the figures "if on" / "if off"); else point 3 still counts for an entry before RW31_LIVE */
+export function retraceAt(r: RetraceData | null | undefined, ms: number, dir: number, every = false): boolean | "old" {
   if (!r || !Number.isFinite(ms)) return false;
   // (an entry in the minute the candle before it has not come for yet: the reading of the last minute known, at most 5 minutes old)
-  const i = Math.floor(ms / 60000) - r.base, n = r.s.length, c = r.s[i >= n && i < n + 5 ? n - 1 : i];
+  const i = Math.floor(ms / 60000) - r.base, n = r.s.length, c0 = r.s[i >= n && i < n + 5 ? n - 1 : i], c = every || ms >= RW31_MS ? c0?.toLowerCase() : c0;
   return c === "e" ? "old" : c === (dir < 0 ? "s" : "b");
 }
 /** while the last EURUSD candle is more than an hour older than the last gold candle the switch leaves nothing out: the text for its card, else null */

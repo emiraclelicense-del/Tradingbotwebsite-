@@ -15,6 +15,7 @@ import { EMPTY_GOLDEN, isoT, loadGoldenFast, tfLabel, type GoldenData } from "..
 import { addDay, tradingDayOf, tradingDayStart, tradingToday, tradingWeekOf } from "../trading-day";
 import { planSources, signalsReport, CHECK_FROM, CHECK_TO } from "./report";
 import SwitchBoard from "../switch-cards/switch-board";
+import { eurOldOf } from "../golden-demos/retrace";
 import CommunityView from "./community-view";
 import { dayOf, figures, LISTS, TIER_LOTS_DEFAULT, SECTIONS, SECTION_INFO, TESTS, weekOf, type Figures, type ListName, type Section, type Signal, type TestName } from "./signals";
 
@@ -263,7 +264,7 @@ export default function GoldenSignalsPage() {
             <td className={cls(q.withF.total)}>{usd(q.withF.total)}</td><td className={cls(q.without.total)}>{usd(q.without.total)}</td><td className={cls(ch)}>{usd(ch)}</td></tr>; })}</tbody></table></div>
       </section>; })()}
 
-    <section className="table-card" id="switches"><SwitchBoard p="signals" /></section>
+    <section className="table-card" id="switches"><SwitchBoard p="signals" eurOld={eurOldOf(data)} /></section>
 
     {rep && <CommunityView rep={rep} />}
 

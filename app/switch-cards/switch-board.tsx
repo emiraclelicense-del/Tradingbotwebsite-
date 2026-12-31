@@ -46,7 +46,7 @@ export default function SwitchBoard({ p, eurOld, onChanged }: { p: P3; eurOld?: 
   const cardEl = (c: CardOut) => { const one = c.parts.length === 1 ? c.parts[0] : null, on = c.parts.filter((x) => x.now).length;
     return <article key={c.k} className={`swb-card${c.now ? "" : " swb-is-off"}`}><div className="swb-h"><h4>{c.label}</h4>{btns(c.now, c.label, { card: c.k }, one?.fix, c.k === "quarter")}</div>
       <p className="swb-sub">{c.now ? "ON" : "OFF"} {since(c.since)}{one ? ` · ${one.what}` : ` · ${c.parts.length} parts${c.now && on < c.parts.length ? `, ${on} of them on` : ""}`}</p>
-      {c.k === "rw" && eurOld && c.now && <p className="swb-note" role="status">Not working right now: {eurOld}</p>}
+      {(c.k === "rw" || c.k === "rws") && eurOld && c.now && <p className="swb-note" role="status">Not working right now: {eurOld}</p>}
       {quarterNext(c.k)}<Stats p={p} k={`c:${c.k}`} s={S[`c:${c.k}`]} past={c.past} />
       {c.tests && <p className="swb-sub">{c.tests}</p>}
       {!one && <details className="swb-parts"><summary>The {c.parts.length} parts, each with its own ON / OFF and figures</summary>{c.parts.map(partEl)}</details>}</article>; };

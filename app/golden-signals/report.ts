@@ -2,7 +2,8 @@
 // the team's note v9 item 2, for one period. Shared by the Golden Signals page and the website connector (/api/mcp).
 
 import { computeGolden, COST, GRID_SW, gridSw, type GoldenData, type GoldenFilters, type Row } from "../golden-demos/engine";
-import { booked, withSw } from "../golden-demos/switch-log";
+import { booked, tlAt, withSw } from "../golden-demos/switch-log";
+import { retraceAt } from "../golden-demos/retrace";
 import { tradingDayOf, tradingDayStart } from "../trading-day";
 import { boRows, gridTaken, type BoRow } from "../golden-breakout/breakout";
 import { buildReclaimLine, buildSignals, buildTests, concurrency, dayOf, figures, listOf, m15Held, periodOf, LISTS, M15_DEFAULT, M15_TESTS, SECTIONS, TESTS, TIER_LOTS_DEFAULT, type M15Set, type ListName, type Section, type Signal, type TestName, type Trade } from "./signals";
@@ -23,10 +24,20 @@ export const ALL_FILTERS = { days: "all" as const, dFrom: "", dTo: "", tf: [], s
   wsw: true,
   // 30 Dec (team note): the quiet-day lines Q1c, Q1d and Q1e off (new signals from SW30_LIVE, switch-log.ts)
   qc: false, qd: false, qe: false,
+  // 31 Dec (team note): Wait for the retracement on the Top, Core and Wide signals (rwsHeld below; the engine does not know this switch, so
+  // no count, no double and no test changes)
+  rws: true,
   // the rest as the engine reads them when they are not named (written out: the switch cards need every position)
   v1: true, sw: true, c1: false, s6c: true, qa: true, qa4: true, qb: true, sc: true, sc15: true, scF: false, bt: true, btL: true, rtc: false, na11: false, nyl: false, md: false, gm: false };
 // 30 Dec: the same as the signals are booked (each change of a switch from its minute on)
 const sigSw = (d: GoldenData, ov: object = {}) => booked("signals", d.swl, ALL_FILTERS, ov) as unknown as GoldenFilters;
+// 31 Dec (team note): the signal's entry minute and side fall under Wait for the retracement (its form of now, for every minute), and
+// whether that switch is on for the signals at a minute. A signal held back is left out after the lists are made: none comes in its place
+type AtMin = { min: number; side: string };
+const inRetrace = (data: GoldenData, s: AtMin) => retraceAt(data.four?.rw, s.min * 60000, s.side === "sell" ? -1 : 1, true) === true;
+export const rwsOn = (data: Pick<GoldenData, "swl">, min: number) => { const b = booked("signals", data.swl, ALL_FILTERS), l = b.tl?.rws; return l && Number.isFinite(min) ? tlAt(l, min * 60000) : b.rws; };
+/** a test for many signals: true = held back; on = that position for every signal (a what-if) */
+const rwsHeld = (data: GoldenData, on?: boolean) => { const b = booked("signals", data.swl, ALL_FILTERS), l = b.tl?.rws; return (s: AtMin) => (on ?? (l ? tlAt(l, s.min * 60000) : b.rws)) && inRetrace(data, s); };
 // 31 Dec: what does not act here (NOT_ON_SIGNALS) counts for every trade, also when Golden Grid's own switch is turned to the same position
 // (Side stop off on Golden Grid: its history before that minute would have acted here)
 const recSw = (d: GoldenData) => { const g = withSw(booked("grid", d.swl, GRID_SW), NOT_ON_SIGNALS), s = sigSw(d), Q = ["qc", "qd", "qe"] as const, tl = Object.fromEntries([...Object.entries(g.tl ?? {}).filter(([k]) => !(Q as readonly string[]).includes(k)), ...Object.entries(s.tl ?? {}).filter(([k]) => (Q as readonly string[]).includes(k))]);
@@ -71,14 +82,15 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   const sigL = (x: Signal, L: number): Signal => ({ ...x, tierLot: L, tierNet: x.net == null ? null : x.net * L, mapTierNet: x.mapNet == null ? null : x.mapNet * L });
   const signals = onPlan(buildSignals(br, lots).signals, sigL);
   const inP = (s: { min: number }) => s.min * 60000 >= fromMs && s.min * 60000 < toMs;
+  const held = rwsHeld(data), sent = (s: AtMin) => inP(s) && !held(s);   // 31 Dec: without the ones Wait for the retracement holds back
   const keepW = (s: Signal) => !((m15In ? m15.wide : m15On(data, s.min)) && m15Held(s));
-  const shownAll = signals.filter(inP), shown = shownAll.filter(keepW);
+  const shownAll = signals.filter(sent), shown = shownAll.filter(keepW);
   // the trading days counted from the first row (an "all time" period starts at 0: counting from 1970 took about 20 s and gave
   // thousands of empty weekdays)
   const firstMs = rows.reduce((m, r) => { const t = Date.parse(r.rl?.t0 ?? r.t); return Number.isFinite(t) && t < m ? t : m; }, Infinity);
   const period = periodOf(Math.max(fromMs, Number.isFinite(firstMs) ? tradingDayStart(tradingDayOf(firstMs)) : fromMs), Math.min(toMs, Date.now()));
   // the lists (Early + Community = the signal hours, as before) and each time section on its own; the Night is data only
-  const night = onPlan(buildSignals(br, lots, true).signals, sigL).filter((s) => s.section === "Night" && inP(s) && keepW(s));
+  const night = onPlan(buildSignals(br, lots, true).signals, sigL).filter((s) => s.section === "Night" && sent(s) && keepW(s));
   const lists = Object.fromEntries(LISTS.map((name) => { const xs = listOf(shown, name);
     const sec = Object.fromEntries(SECTIONS.map((k) => { const ys = k === "Night" ? listOf(night, name) : xs.filter((s) => s.section === k); return [k, { signals: ys, fig: figures(ys, (i) => ys[i].net, period), mapFig: figures(ys, (i) => ys[i].mapNet, period) }]; })) as Record<Section, ListPart>;
     return [name, { signals: xs, fig: figures(xs, (i) => xs[i].net, period), mapFig: figures(xs, (i) => xs[i].mapNet, period), sec }]; })) as Record<ListName, ListPart & { sec: Record<Section, ListPart> }>;
@@ -156,7 +168,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // 18 Dec v4 item 9: the rows with the new switches (Double turn pause, Bull→Bear Asia only, NY first hour release, Rebound
   // 3-zone target) on; the signals keep the present rules
   const rowsNew = goldenRows(data, sigSw(data, NEW_SW));
-  const sigNewAll = buildSignals(rowsNew.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter(inP), sigNew = sigNewAll.filter(keepW);
+  const sigNewAll = buildSignals(rowsNew.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter(sent), sigNew = sigNewAll.filter(keepW);
   // under each list, on paper: the list at its tier lot (Top lots.top, Core lots.core, Wide lots.wide), Golden Map, after cost, now and
   // with the new switches
   const newSwitches = Object.fromEntries((["Top", "Core", "Wide"] as const).map((name) => { const L = name === "Top" ? lots.top : name === "Core" ? lots.core : lots.wide, a = listOf(shown, name), b = listOf(sigNew, name);
@@ -179,7 +191,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
   // (at the test lot, Golden Map), after cost, the chosen period; the signals themselves keep the old scope and the $7 target
   const P22 = [["i1", "Item 1 · second close, wider (the team's scope)", sigSw(data, { scT: "i1" })], ["rt", "Item 2 · Reclaim target at tide 4 ($20, stop to entry at $9)", sigSw(data, { rt: true })]] as const;
   const paper22 = P22.map(([key, label, f]) => { const rs = goldenRows(data, f);
-    const sg = buildSignals(rs.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter((x) => inP(x) && keepW(x)), bt = buildTests(rs, lots);
+    const sg = buildSignals(rs.filter((r) => r.play === 0 || r.play === 2), lots).signals.filter((x) => sent(x) && keepW(x)), bt = buildTests(rs, lots);
     const lists = Object.fromEntries((["Top", "Core", "Wide"] as const).map((name) => { const L = name === "Top" ? lots.top : name === "Core" ? lots.core : lots.wide, a = listOf(sg, name);
       return [name, figures(a, (i) => (a[i].mapNet == null ? null : a[i].mapNet! * L), period)]; })) as Record<"Top" | "Core" | "Wide", ReturnType<typeof figures>>;
     const testsP = Object.fromEntries(TESTS.filter((T) => !T.paper).map((T) => { const mk = M15_TESTS[T.name], xs = bt[T.name].filter((x) => inP(x) && !(mk && m15[mk] && x.m15x)); return [T.name, figures(xs, (i) => xs[i].mapLotNet, period)]; })) as Record<string, ReturnType<typeof figures>>;
@@ -200,6 +212,7 @@ export function signalsReport(data: GoldenData, fromMs: number, toMs: number, lo
 // 24 Dec (team, Part 3): the Golden Grid's Hour lots and Side stop do not act on Golden Signals (its lists and the Community
 // view's Reclaim line stay as they are)
 // 30 Dec: Wait for the retracement and Market turn do not touch the signals: their Reclaim line keeps the two old signs as they were
+// (31 Dec: the first one acts on the Top, Core and Wide signals only, by a switch of its own, rws)
 const NOT_ON_SIGNALS = { hl: false, ss: false, rw: false, mt: false, dtp: true, bba: true };
 const SRC_CACHE = new WeakMap<GoldenData, ReturnType<typeof planSourcesOf>>();
 export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
@@ -207,11 +220,12 @@ export function planSources(data: GoldenData, lots = TIER_LOTS_DEFAULT) {
   let s = SRC_CACHE.get(data); if (!s) { s = planSourcesOf(data, lots); SRC_CACHE.set(data, s); }
   return s;
 }
-/** the sources with a switch of the signals another way for every trade (the switch cards' figures; m15 = the Signals M15 filter) */
-export const planSourcesWith = (data: GoldenData, ov: Record<string, boolean>) => { const { m15, ...sw } = ov; return planSourcesOf(data, TIER_LOTS_DEFAULT, sw, m15); };
+/** the sources with a switch of the signals another way for every trade (the switch cards' figures; m15 = the Signals M15 filter, rws = Wait for
+ *  the retracement) */
+export const planSourcesWith = (data: GoldenData, ov: Record<string, boolean>) => { const { m15, rws, ...sw } = ov; return planSourcesOf(data, TIER_LOTS_DEFAULT, sw, m15, rws); };
 /** the Signals M15 filter at the minute of a signal: its position, with the changes made on the page */
 export const m15On = (data: Pick<GoldenData, "swl">, min: number) => { const L = (data.swl ?? []).filter((c) => c.p === "signals" && c.k === "m15" && Date.parse(c.at) <= min * 60000); return L.length ? L[L.length - 1].on : M15_DEFAULT.wide; };
-function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Record<string, boolean> = {}, m15?: boolean) {
+function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Record<string, boolean> = {}, m15?: boolean, rws?: boolean) {
   const rows = goldenRows(data, sigSw(data, ov)), rowsNew = goldenRows(data, sigSw(data, { ...NEW_SW, ...ov }));
   const at = new Map<string, Row>();
   for (const r of rows) if (r.rl) { const k = `${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`; if (!at.has(k) || r.rl.inR) at.set(k, r); }
@@ -221,8 +235,8 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Rec
   // 23 Dec: the Golden Signals lists (planner, dashboard) leave out what the M15 filter holds back (on by default for the
   // Wide-tier signals); Golden Harvest (wide below) keeps every signal, unchanged
   const pick = (xs: Signal[], name: "Top" | "Core" | "Wide") => listOf(xs, name).map((s) => ({ s, r: rowOf(s) })).filter((x): x is { s: Signal; r: Row } => !!x.r);
-  const sigF = signals.filter((s) => !((m15 ?? m15On(data, s.min)) && m15Held(s)));
-  const list = (name: "Top" | "Core" | "Wide") => pick(sigF, name);
+  const sigF = signals.filter((s) => !((m15 ?? m15On(data, s.min)) && m15Held(s))), held = rwsHeld(data, rws), sigR = sigF.filter((s) => !held(s));
+  const list = (name: "Top" | "Core" | "Wide") => pick(sigR, name);
   // test = the test's name (Golden Dashboard section I: each test's own stat block)
   const tests = TESTS.filter((T) => !T.paper).flatMap((T) => built[T.name]).map((s) => ({ r: rowOf(s), v1: s.mapNet, test: s.test as string })).filter((x): x is { r: Row; v1: number | null; test: string } => !!x.r);
   // 24 Dec (new Harvest lot plan, items 2 and 4): the Community view's two lines, 10:00-17:59 PKT - Top (the Top list as the page
@@ -234,11 +248,11 @@ function planSourcesOf(data: GoldenData, lots: typeof TIER_LOTS_DEFAULT, ov: Rec
     const gr = goldenRows(data, recSw(data)), gat = new Map<string, Row>();
     for (const r of gr) if (r.rl?.inR) gat.set(`${r.tk ?? r.key}|${Math.floor(Date.parse(r.rl.t0) / 60000)}`, r);
     const rec = buildReclaimLine(gr).filter((t) => inH(t.min)).map((t) => ({ t, r: gat.get(`${t.key}|${t.min}`) })).filter((x): x is { t: Trade; r: Row } => !!x.r);
-    viewC = { top: list("Top").filter(({ s }) => inH(s.min)), rec };
+    viewC = { top: pick(sigF, "Top").filter(({ s }) => inH(s.min)), rec };   // (it steers Golden Harvest's lots: a Top left out still does)
     return viewC;
   };
   // 24 Dec Golden Breakout: every breakout with its Golden Grid point (the server's taken Golden Grid list; else worked out here)
   let boC: BoRow[] | null = null;
   const bo = () => (boC ??= data.bo?.length ? boRows(data.bo, data.gb ?? data.gt ?? gridTaken(goldenRows(data, { ...ALL_FILTERS, ...gridSw(data) } as unknown as GoldenFilters)), data.bk ?? null) : []);
-  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet })), tests, view, bo };
+  return { list, gate: rowsNew.filter((r) => r.rl?.inR), wide: pick(signals, "Wide").map(({ s, r }) => ({ r, tier: s.tier, v1: s.mapNet, rwx: inRetrace(data, s) })), tests, view, bo };
 }

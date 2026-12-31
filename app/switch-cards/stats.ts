@@ -8,7 +8,7 @@ import { acctLine, GRID_SPEC, gridPlanTrades, HV_SPEC, SG_SPEC } from "../golden
 import { dayMoney, boOpens, Q_FORMS, quarterRun, withQ } from "../golden-demos/quarter";
 import { sizeTrades, type PTrade } from "../golden-demos/planner";
 import { qOnNow, qzOf } from "../golden-demos/quarter-switch";
-import { planSources, planSourcesWith } from "../golden-signals/report";
+import { planSourcesWith, rwsOn } from "../golden-signals/report";
 import { hvSw } from "../golden-harvest/harvest";
 import { harvestProd, signalsProd, startOf, type G } from "../dashboard/model";
 import { recentRows } from "../dashboard/demo-feed";
@@ -28,7 +28,8 @@ export function planTrades(p: SwProduct, data: GoldenData, ov: Set1): PTrade[] {
     const g = computeGolden(data, { ...ALL, ...nowSw("grid", data.swl, GRID_SW), ...sw, qz: quarter ?? qOnNow(data) ? qzOf(data, "const") : null } as Parameters<typeof computeGolden>[1]);
     return gridPlanTrades(g.shown, g.lotOf, g.lotLc);
   }
-  if (p === "signals") { const x = signalsProd(Object.keys(sw).length ? planSourcesWith(data, sw) : planSources(data), null as unknown as G); return [...(x.acctNoTests ?? []), ...(x.acctOpen ?? [])]; }
+  // (Wait for the retracement as it is now for every signal, also those of the days before it came)
+  if (p === "signals") { const x = signalsProd(planSourcesWith(data, { rws: rwsOn(data, Infinity), ...sw }), null as unknown as G); return [...(x.acctNoTests ?? []), ...(x.acctOpen ?? [])]; }
   const x = harvestProd(data, { ...hvSw(data, sw), tl: null }), P = x.acct ?? [];
   const Q = quarter === true ? withQ(P, quarterRun(sizeTrades(P, 1, HV_SPEC.acct, "none", true).T, data.four, data.d1, boOpens(data), Q_FORMS[0], (t) => (x.tier.get(t.key) ?? "Grid") === "Grid")) : P;
   return [...Q, ...(x.acctOpen ?? [])];

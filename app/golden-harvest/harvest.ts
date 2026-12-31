@@ -8,7 +8,7 @@ import { acctLine, HV_SPEC, type AcctMode } from "../golden-demos/acct-lines";
 import { planSources } from "../golden-signals/report";
 import { tradingDayStart } from "../trading-day";
 import { boPT, type BoRow } from "../golden-breakout/breakout";
-import { booked, swAt, tlAt, withSw, type SwTl } from "../golden-demos/switch-log";
+import { booked, RW31_LIVE, swAt, tlAt, withSw, type SwTl } from "../golden-demos/switch-log";
 
 // Harvest's switches and their defaults (18 Dec v4 item 9 - the four new switches on; 17 Dec part 2: the x1.3 lot on
 // aligned trades; 22 Dec item 14: Tide 4 release, 5a, 5b, 3, 4, 6a and 1 on, 6b and the 24-hour lot stay off, and the new
@@ -44,7 +44,8 @@ export const HV_SW = {
   // 28 Dec (team note 1): Move-day targets on, with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at
   // $9, entries before 18:00 PKT), on Harvest's Golden Grid trades as the switch card works it out; without it on paper (mdP)
   md: true, mdP: true,
-  // 30 Dec (team note): Wait for the retracement and Market turn on its Golden Grid trades
+  // 30 Dec (team note): Wait for the retracement and Market turn on its Golden Grid trades; 31 Dec: the first one on its Top, Core and
+  // Wide signals too (hvPicks)
   rw: true, mt: true,
   // the switches of the Golden Grid that are off here, each with its own place in the list "Switched off" (sc15 = the $15 line, on)
   sc15: true, scF: false, rtc: false, gm: false,
@@ -108,8 +109,12 @@ export function hvPicks(g: HvG, src: HvSrc, sw0: HvSw, old: HvOld = {}) {
   // 28 Dec setup (4d-4f): the signals left out (not taken at all, also not as the Golden Grid trade of the same key)
   const left = new Set<string>(), pktH = (r: Row) => new Date(Date.parse(r.rl?.t0 ?? "") + PKT).getUTCHours();
   const early = (r: Row) => { const h = pktH(r); return h >= HV_NEW.early[0] && h < HV_NEW.early[1]; };
+  // 31 Dec (team note) Wait for the retracement on the signals: not taken at all; a Top left out still steers the lots, as in 4d-4f. The
+  // trades booked before RW31_LIVE stay; a what-if for every trade reads every minute
+  const rwAll = !sw0.tl?.rw, RW31 = Date.parse(RW31_LIVE) / 60000;
   for (const s of src.wide) {
     const sw = at(s.r);
+    if (sw.rw && s.rwx && (rwAll || minOf(s.r) >= RW31)) { left.add(keyOf(s.r)); m.delete(keyOf(s.r)); continue; }
     if (!old.oldSig && ((sw.htop && s.tier === "Top" && !((s.r.h1s?.adx ?? -1) >= HV_NEW.topAdx)) || (sw.hcw && s.tier === "Core" && !early(s.r)) || (sw.hcw && s.tier === "Wide" && early(s.r)))) {
       left.add(keyOf(s.r)); m.delete(keyOf(s.r)); continue; }
     const lot = old.oldSig ? (s.tier === "Top" ? HV_LOTS.top : s.tier === "Core" ? HV_LOTS.core : HV_LOTS.wide) : s.tier === "Top" && sw.htop ? HV_NEW.top33 : s.tier === "Top" && sw.hp1 ? HV_NEW.top : hvSigLot(s.r, s.tier, sw.hp4);

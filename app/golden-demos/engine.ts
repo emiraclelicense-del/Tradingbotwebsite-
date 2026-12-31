@@ -18,7 +18,7 @@ import { ppFigures } from "./paper-lines";
 import { mtPart, qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
 import { type QSw, type QZ } from "./quarter-switch";
 import { retraceAt } from "./retrace";
-import { booked, swAt, SW30_LIVE, tlAt, type SwChange, type SwTl } from "./switch-log";
+import { booked, RW31_LIVE, swAt, SW30_LIVE, tlAt, type SwChange, type SwTl } from "./switch-log";
 import { ptOf, type STrade } from "./planner";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
@@ -281,6 +281,8 @@ export const SWITCH_LOG: SwitchLogRow[] = [
   { at: MD28_LIVE, where: "Golden Grid + Harvest", sw: "Move-day targets 28 and 12", to: "on", note: "28 Dec (team note, part 1): first target $28 in place of $25, the stop to the entry once $12 in front in place of $9 (Strike, Run and Guard); line 0.2, entries before 18:00 PKT, the same trades, labels and lots; from the open of Mon 28 Dec 04:00 PKT" },
   { at: SETUP28_LIVE, where: "Harvest", sw: "Move-day targets", to: "on", note: "28 Dec (team note 1): with the Golden Grid's settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT) on Harvest's Golden Grid trades, as the switch card works it out; signals, tests, breakouts and every lot as they are; the demo account the same exits" },
   { at: SETUP28_LIVE, where: "Golden Grid", sw: "Move-day targets", to: "on", note: "28 Dec setup (3e): on with its settings (line 0.2, first target $25, stop to the entry at $9, entries before 18:00 PKT)" },
+  { at: RW31_LIVE, where: "Golden Grid + Harvest", sw: "Wait for the retracement", to: "on", note: "31 Dec (team): its point 3 goes out (the price less than 0.3 of a usual day above the low / under the high); the six other points stay. New: in Golden Harvest also its Top, Core and Wide signals; new trades from that minute, on the pages and the demo accounts" },
+  { at: RW31_LIVE, where: "Golden Signals", sw: "Wait for the retracement", to: "on", note: "31 Dec (team): the Top, Core and Wide signals, page and demo account: a skipped signal is not sent, no other one comes in its place and no count changes; the tests are not touched" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Wait for the retracement", to: "on", note: "30 Dec (team, 1): no new trade with the trend just after a fresh low (sell) or high (buy) while M30 has turned, 05:00-12:59 PKT; checked after every other rule and before the Side stop; new trades from that minute, on the pages and the demo accounts" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Market turn", to: "on", note: "30 Dec (team, 1b): in place of Double turn pause and Bull to Bear Asia only: tide 0-3 skipped with either sign, tide 4 only with both" },
   { at: SW30_LIVE, where: "Golden Grid + Harvest", sw: "Double turn pause · Bull to Bear Asia only", to: "off", note: "30 Dec (team, 1b): their two signs are read by Market turn" },
@@ -381,7 +383,7 @@ export const RULE_INFO: Record<Rule, [string, string, string]> = {   // play, wh
   "Tide 4 release": ["every play", "17 Dec: a row skipped with SKIP RANGING, New York first hour or SKIP (pot closed) at tide 4 is taken (its lot, its Golden Map exit) when no row of the same chart and order block was taken by the live rules before its entry or in the same minute (24 Dec; until then: at any time) and no on Fed switch is in its window (08:00 New York on the Fed day to 08:00 New York the next day); 24 Dec: decided at the entry, a row still running is taken and open from its entry minute", "page and connector: on by default"],
   "Double turn pause": ["every play", "18 Dec v2: H1 structure UP when an H1 close is above the highest high of the previous N closed H1 candles (N = 8, a setting), DOWN when below their lowest low, else as before (H1 candles from 1 Oct); a turn = a change at that H1 close; a turn within 6 hours of the one before (double turn) = no new entry until clear (the default: to the close of the first H1 candle after the double-turn candle whose dot has no arrow, at least 4 hours, at most 24 hours) or for 4 hours (a setting); a new double turn inside starts it again; open trades run on", "page and connector: on by default, until clear"],
   "Market turn": ["every play", "30 Dec (team): one switch in place of the Double turn pause and Bull to Bear Asia only. Sign 1 = the Double turn pause, sign 2 = the dot is Bull to Bear, 05:00 to 20:59 UTC. Tide 0 to 3: no new trade with one sign or both; tide 4: only with both", "page, connector and demo accounts: new trades from its go-live"],
-  "Wait for the retracement": ["every play", "30 Dec (team): no new trade with the H4 trend while the last fresh low (sell; a buy is the mirror) is less than 4 hours old, price came back less than 0.3 of a usual day from it, M30 has turned back and H1 not yet, from 05:00 to 12:59 PKT, and the dollar is not the reason (EURUSD M15); checked after every other rule and before the Side stop, a trade it leaves out does not count there", "page, connector and demo accounts: new trades from its go-live"],
+  "Wait for the retracement": ["every play", "30 Dec (team): no new trade with the H4 trend while the last fresh low (sell; a buy is the mirror) is less than 4 hours old, M30 has turned back and H1 not yet, from 05:00 to 12:59 PKT (until 31 Dec 14:00 PKT also only while price came back less than 0.3 of a usual day from it), and the dollar is not the reason (EURUSD M15); checked after every other rule and before the Side stop, a trade it leaves out does not count there", "page, connector and demo accounts: new trades from its go-live"],
   "Bull→Bear Asia only": ["every play", "18 Dec v2: while the dot (last H1 candle closed before the entry) is Bull→Bear, no new entry from 05:00 to 21:00 UTC (10:00 to 02:00 PKT); entries before 05:00 UTC stay", "page and connector: on by default"],
   "NY first hour release": ["Golden Reclaim M1-M6", "18 Dec v2: in the dot Bull→Range a Reclaim M1-M6 whose skip reason is New York first hour is taken (its lot, its Golden Map exit), also with other tags such as Golden Flow V1 released; other skip reasons, dots, plays and charts stay skipped", "page and connector: on by default"],
   "Give-back lock": ["every play", "18 Dec: the trading day's closed Golden Map result (lot used, after cost, trades taken that day and closed by the entry minute); its high starts at 0; when the high minus the present result is $3,000 or more at the base lot 0.1 (read before rounding the lots; was $30,000), no new entry until the next trading day", "page and connector: off by default (followed)"],
@@ -2188,7 +2190,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
         if ((qtOn ?? qt) && qtIn(r) && open.some((o) => o.dir === -dir && o.m < m0 && o.xm > m0)) { qS.add(e); continue; }
         // 30 Dec (team) Wait for the retracement (retrace.ts): after every other rule, before the Side stop; a trade it leaves out
         // counts neither for the Side stop nor as an open one
-        if (retraceAt(data.four?.rw, t, dir) === true) { rS.add(e); if (rw) continue; }
+        // (31 Dec: without its point 3 from RW31_LIVE on; a what-if for every trade reads the form of now for every minute)
+        if (retraceAt(data.four?.rw, t, dir, !tl?.rw) === true) { rS.add(e); if (rw) continue; }
         const k = `${tradingDayOf(t)}|${dir}`, list = ssDone.get(k) ?? [];
         if (!ssOut.has(k) && sum(list.filter((c) => c.e <= t).map((c) => c.v)) <= -SIDE_STOP_USD) ssOut.add(k);
         if (ssOut.has(k)) { sS.add(e); if (ss) continue; }
@@ -2206,7 +2209,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const qw = !qsQt.qS.has(e) && !(rw && qsQt.rS.has(e)) && !(ss && qsQt.sS.has(e));
       if (qsMain.qS.has(e)) { e.row = { ...r, qw, qtd: "hit", rl: { ...x, marks: [...x.marks, "Quiet Tide"], inR: false, inS: false, lh: false } }; continue; }
       if (qsMain.rS.has(e) && rw) { e.row = { ...r, qw, rwt: "hit", rl: { ...x, marks: [...x.marks, "Wait for the retracement"], inR: false, inS: false, lh: false } }; continue; }
-      const old = retraceAt(data.four?.rw, T0(r), dirOf(r)) === "old";
+      const old = retraceAt(data.four?.rw, T0(r), dirOf(r), !tl?.rw) === "old";
       const q0 = { ...r, qw, ...(qsMain.rS.has(e) ? { rwt: "would" as const } : old ? { rwt: "old" as const } : {}), ...(qsQt.qS.has(e) ? { qtd: "would" as const } : {}) };
       if (qsMain.sS.has(e)) e.row = ss ? { ...q0, ssd: "hit", rl: { ...x, marks: [...x.marks, "Side stop"], inR: false, inS: false, lh: false } } : { ...q0, ssd: "would" };
       else e.row = q0;

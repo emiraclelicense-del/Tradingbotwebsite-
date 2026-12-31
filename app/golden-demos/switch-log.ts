@@ -12,11 +12,14 @@ export type SwTl = Record<string, [number, boolean][]>;
 
 // the minute the switches of the note of 30 Dec count from (UTC)
 export const SW30_LIVE = "2026-12-30T13:30:00Z";
+// 31 Dec (team note): Wait for the retracement without its point 3, and on the signals of Golden Signals ("rws") and Golden Harvest too
+export const RW31_LIVE = "2026-12-31T09:00:00Z";
 const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
 export const SW_START: SwChange[] = [
   ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
   ...c30("harvest", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
   ...c30("signals", [], ["qc", "qd", "qe"]),
+  { at: RW31_LIVE, p: "signals", k: "rws", on: true },
 ];
 
 const okChange = (x: unknown): x is SwChange => { const c = x as SwChange; return !!c && Number.isFinite(Date.parse(c.at)) && (c.p === "grid" || c.p === "harvest" || c.p === "signals") && typeof c.k === "string" && /^[a-z0-9]{1,8}$/i.test(c.k) && typeof c.on === "boolean"; };

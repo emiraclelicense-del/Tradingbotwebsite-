@@ -9,6 +9,7 @@
 import { minutePx, type FourData } from "./four";
 import { kReader, type M1 } from "./kread";
 import type { BrRow, RrRow, ScriptZone } from "./engine";
+import { gateMin, reads, rrWhy, type Reads } from "./rr-rows";
 import { LIVE_FILL } from "../live-fill";
 import { MOVING, offAt, tpSteps } from "./site-rows";
 import { BREAK_TFS, closedAt, hours, lonHour, nyMin, pulseAt, pulseRule } from "./h1";
@@ -24,6 +25,9 @@ export type Due = { key: string; until: number };
 export type WaitRows = { px: number; due: Due[]; list: Wait[]; script: ScriptZone[]; skipped: ScriptZone[]; brk: BrRow[]; rb: RrRow[]; rc: RrRow[]; km: Record<string, (number | string)[]> };
 
 const RR_TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"]);
+// 31 Dec: Golden Rebound of H2, H3 and H4 too. Their gate alert comes only at the candle's close and tells the gate of the candle before:
+// the gate is read from the 1-minute candles, as the row the site writes itself (rr-rows.ts)
+const BIG_TFS = new Set(["120", "180", "240"]);
 const RR_WIN = 6900, H4 = 240, OLD_H = 72, REB_MIN_D = 4;
 const isoM = (m: number) => new Date(m * 60000).toISOString().replace(".000Z", "+00:00");
 const utcM = (m: number) => new Date(m * 60000).toISOString().slice(0, 19).replace("T", " ");
@@ -53,7 +57,7 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
   // to 4: since 22 Dec its M1 - M3 rows came as late as 3:04 after the candle (8 of 133 taken Reclaims over 2 minutes), then + the feed
   const barEnd = (m: number, tf: string, wait = 2) => { const f = Math.max(1, Number(tf) || 1); return (Math.floor(m / f) + 1) * f + wait; };
   const due = (key: string, m: number, until: number) => { if (m < now && until >= now && !has(key)) out.due.push({ key, until }); };
-  const t0 = isoM(now), pulse = pulseAt(px, H, now);
+  const t0 = isoM(now), pulse = pulseAt(px, H, now); let rd: Reads | null = null;
   for (const [tf, zid, dir, top, bottom, sl, marked, touched, gone, mit] of w.zones) {
     if (!(marked > 0) || marked > now || !Number.isFinite(sl)) continue;
     const e1 = dir === 1 ? top : bottom, d = Math.abs(e1 - sl), side = (x: number) => (x === 1 ? "buy" : "sell"), near = (v: number) => Math.abs(v - p0) <= R, id = `XAUUSD|${tf}|${zid}`, f3 = (v: number) => v.toFixed(3);
@@ -97,18 +101,21 @@ export function waitRows(w: Waits, four: FourData | null | undefined, has: (key:
         add(kb, { play: 1, tf, dir: -dir, type: "stop", level: lb, stop: lb + dir * 10 });
       }
     }
-    if (!RR_TFS.has(tf) || !g || g[0] === "BLOCK") continue;
-    for (const play of [2, 3]) {
+    const big = BIG_TFS.has(tf); if (!big && (!RR_TFS.has(tf) || !g || g[0] === "BLOCK")) continue;
+    for (const play of big ? [2] : [2, 3]) {
       const lvl = sl + dir * (play === 2 ? 1.25 : 0.75) * d, key = `${play === 2 ? "GRB" : "GRC"}|${id}`; if (!near(lvl) || has(key)) continue;
       const b = reach(tM, sl - dir * (play === 2 ? 0 : 0.5) * d, dir === 1, true); if (b == null || b - tM > RR_WIN || now - b > RR_WIN) continue;
-      const r = reach(b + 1, lvl, dir === -1); if (r != null) { due(key, r, barEnd(r, tf, 4)); continue; }
-      const td = play === 2 ? -dir : dir; let why = "";
-      if (play === 2) why = d < REB_MIN_D ? "DEPTH FLOOR" : g[0] !== "TRADE" ? `GATE SKIP: ${g[1]}` : nyNow >= 960 && nyNow < 1140 ? "PAUSE: LATE HOURS" : "";
-      else why = g[0] !== "SKIP" ? "GATE TRADE" : Number(gi[14]) < 20 && Number(gi[5]) === -td && opt.dTrend !== td ? "SKIP: GOLDEN FLOW" : pulse && pulseRule(pulse.eff, pulse.drr) ? `SKIP: GOLDEN PULSE eff ${pulse.eff.toFixed(3)} range ${pulse.drr.toFixed(2)}`
+      const r = reach(b + 1, lvl, dir === -1); if (r != null) { due(key, r, big ? gateMin(Number(tf), r) + Number(tf) + 4 : barEnd(r, tf, 4)); continue; }
+      const td = play === 2 ? -dir : dir, x = big ? rrWhy((rd ??= reads(px, H)), 2, Number(tf), dir, d, b, now, opt.dTrend ?? null) : null; let why = "";
+      if (big && (!x || x.dec === "BLOCK")) continue;   // too near a limit to say, or no entries now
+      const [dec, reason, ginp] = x ? [x.dec, "", x.ginp] : [g![0], g![1], g![2] ?? ""];
+      if (x) why = x.why;
+      else if (play === 2) why = d < REB_MIN_D ? "DEPTH FLOOR" : dec !== "TRADE" ? `GATE SKIP: ${reason}` : nyNow >= 960 && nyNow < 1140 ? "PAUSE: LATE HOURS" : "";
+      else why = dec !== "SKIP" ? "GATE TRADE" : Number(gi[14]) < 20 && Number(gi[5]) === -td && opt.dTrend !== td ? "SKIP: GOLDEN FLOW" : pulse && pulseRule(pulse.eff, pulse.drr) ? `SKIP: GOLDEN PULSE eff ${pulse.eff.toFixed(3)} range ${pulse.drr.toFixed(2)}`
         : now - b > OLD_H * 60 ? `SKIP: OLD TRIGGER ${((now - b) / 60).toFixed(1)} h` : nyNow >= 480 && nyNow < 540 ? "PAUSE: NEW YORK FIRST HOUR" : "";
       // m5 as the scripts write it: a Reclaim of M1 - M6 has the M5-close stop $10 against ($20 on touch) and the $7 target, not the zone's
-      (play === 2 ? out.rb : out.rc).push({ alone: true, key, tf, side: side(td), trig: t0, traded: !why, why, gate: g[0], lvl: f3(lvl), stp: f3(sl + dir * (play === 2 ? 2.25 : -0.25) * d), d: Math.round(d * 100) / 100, own: null, v: [null, null, null, null, null, null, null], mfe: null, mae: null,
-        brk: utcM(b), brkU: b * 60, touch: utcM(tM), m5: play === 3 && Number(tf) <= 6, beyond: "", ginp: g[2] ?? "", zid: String(zid), e1: f3(e1), sl0: f3(sl), strike: null, split: null, exitT: "", exitU: null, t1x: "", fl: why === "SKIP: GOLDEN FLOW", eff: pulse?.eff ?? null, drr: pulse?.drr ?? null, pu: why.startsWith("SKIP: GOLDEN PULSE"), fpSrc: "script", fed: false, nowWhy: "" } as RrRow);
+      (play === 2 ? out.rb : out.rc).push({ alone: true, key, tf, side: side(td), trig: t0, traded: !why, why, gate: dec, lvl: f3(lvl), stp: f3(sl + dir * (play === 2 ? 2.25 : -0.25) * d), d: Math.round(d * 100) / 100, own: null, v: [null, null, null, null, null, null, null], mfe: null, mae: null,
+        brk: utcM(b), brkU: b * 60, touch: utcM(tM), m5: play === 3 && Number(tf) <= 6, beyond: "", ginp, zid: String(zid), e1: f3(e1), sl0: f3(sl), strike: null, split: null, exitT: "", exitU: null, t1x: "", fl: why === "SKIP: GOLDEN FLOW", eff: pulse?.eff ?? null, drr: pulse?.drr ?? null, pu: why.startsWith("SKIP: GOLDEN PULSE"), fpSrc: "script", fed: false, nowWhy: "" } as RrRow);
       add(key, { play, tf, dir: td, type: play === 2 ? "limit" : "stop", level: lvl, stop: sl + dir * (play === 2 ? 2.25 : -0.25) * d });
     }
   }

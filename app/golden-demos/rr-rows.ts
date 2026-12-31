@@ -7,8 +7,10 @@
 import { closedAt, hours, nyMin, pulseAt, pulseRule, type H1, type Px } from "./h1";
 import { offAt, type SiteRow } from "./site-rows";
 import type { WZone } from "./waiting";
+import { tradingDayOf, tradingDayStart } from "../trading-day";
 
-const TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60"]), WIN = 6900, MIN_D = 4, OLD_H = 72;
+// 31 Dec: Golden Rebound of H2, H3 and H4 too (the script's row came up to 4 hours after the entry); Golden Reclaim stays M1 - H1
+const TFS = new Set(["1", "2", "3", "4", "5", "6", "10", "12", "15", "20", "30", "60", "120", "180", "240"]), WIN = 6900, MIN_D = 4, OLD_H = 72;
 
 type Bars = { k: number[]; h: number[]; l: number[]; c: number[] };
 /** the closed candles of n minutes (k = start / n); the last one only when its last minute is there */
@@ -78,9 +80,12 @@ function sessAt(px: Px, tf: number, m: number): number {
 }
 
 const isoM = (m: number) => new Date(m * 60000).toISOString(), f3 = (v: number) => v.toFixed(3);
+/** the minute whose closed candles the script's gate reads: H2, H3 and H4 charts read them once, at the start of their own candle (those start
+ *  at 17:00 New York, the trading day's start); up to H1 the minute itself */
+export const gateMin = (tf: number, m: number) => { if (tf <= 60) return m; const d = Math.floor(tradingDayStart(tradingDayOf(m * 60000)) / 60000); return d + Math.floor((m - d) / tf) * tf; };
 /** why the script takes no trade ("" = it does), with everything the row carries; null = too near a limit to say */
 export function rrWhy(R: Reads, play: 2 | 3, tf: number, zdir: number, d: number, brk: number, m: number, dTrend: number | null): { why: string; dec: string; ginp: string; fl: boolean; eff: number | null; drr: number | null; pu: boolean } | null {
-  const g = readAt(R, tf, m); if (!g) return null;
+  const g = readAt(R, tf, gateMin(tf, m)); if (!g) return null;
   const sess = sessAt(R.px, tf, m), n = nyMin(m), td = play === 2 ? -zdir : zdir, pulse = play === 3 ? pulseAt(R.px, R.H, m) : null, old = Math.round((m - brk) / 6) / 10; if (play === 3 && !pulse) return null;
   const one = (x: G, e: number, r: number) => {
     const [dec, gw, ginp] = gate(x, tf, -zdir, sess), fl = Number((Math.round(x.adx * 10 + 1e-7) / 10).toFixed(1)) < 20 && x.m15f === -td, pu = play === 3 && pulseRule(e, r);
@@ -109,7 +114,7 @@ export function rrRows(px: Px, zones: WZone[], from: number, to: number, dTrend:
     known.set(id, s);
     if (!s.touch) s.touch = first(a, e1, dir === 1);
     if (s.touch > 0 && gone > 0 && gone <= s.touch) s.touch = -1;   // left the script's list before its first touch: no trade
-    if (s.touch > 0) for (const p of [0, 1] as const) {
+    if (s.touch > 0) for (const p of Number(tf) > 60 ? [0] as const : [0, 1] as const) {
       const lvl = sl + dir * (p ? 0.75 : 1.25) * d;
       if (!s.brk[p]) { const m = first(Math.max(s.touch, a), sl - dir * (p ? 0.5 : 0) * d, dir === 1); if (m) s.brk[p] = count(s.touch, m) >= WIN ? -1 : m; }
       if (s.brk[p] > 0 && !s.trig[p]) { const m = first(Math.max(s.brk[p] + 1, a), lvl, dir === -1); if (m) s.trig[p] = count(s.brk[p] + 1, m) >= WIN ? -1 : m; }

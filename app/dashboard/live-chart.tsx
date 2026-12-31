@@ -244,14 +244,14 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     // the volume profile in TradingView's Up/Down colours (up candles cyan, down candles pink), drawn from the trading day's
     // start to the right as TradingView's session profile; the value area stronger, the rest faded
     const vp = { P: null as Profile | null, on: false, t0: 0 as number };
-    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number }; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) => void }) => {
+    cs.attachPrimitive({ attached() {}, detached() {}, updateAllViews() {}, paneViews: () => [{ zOrder: () => "bottom" as const, renderer: () => ({ draw: (tg: { useBitmapCoordinateSpace: (f: (s: { context: CanvasRenderingContext2D; bitmapSize: { width: number; height: number }; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) => void }) => {
       const P = vp.P; if (!vp.on || !P) return;
-      tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, horizontalPixelRatio: hr, verticalPixelRatio: r }) => { const Wd = Z.width * 0.3;
+      tg.useBitmapCoordinateSpace(({ context: c, bitmapSize: Z, horizontalPixelRatio: hr, verticalPixelRatio: r }) => { const Wd = Z.width * 0.3; c.save(); c.beginPath(); c.rect(0, headY() * r, Z.width, Z.height); c.clip();   // never behind the sessions
         const xs = chart.timeScale().timeToCoordinate(vp.t0 as LC.Time), x0 = xs == null ? 0 : Math.max(0, xs * hr);
         for (let b = 0; b < P.v.length; b++) { if (!P.v[b]) continue; const y1 = cs.priceToCoordinate(P.lo + (b + 1) * P.step), y0 = cs.priceToCoordinate(P.lo + b * P.step); if (y1 == null || y0 == null) continue;
           const len = (P.v[b] / P.mx) * Wd, lu = (P.vu[b] / P.mx) * Wd, inV = b >= P.dn && b <= P.up, y = Math.min(y0, y1) * r, h = Math.max(1, Math.abs(y0 - y1) * r - 1);
           c.globalAlpha = inV ? 0.75 : 0.3; c.fillStyle = "#26C6DA"; c.fillRect(x0, y, lu, h); c.fillStyle = "#F06292"; c.fillRect(x0 + lu, y, len - lu, h); }
-        c.globalAlpha = 1; }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+        c.restore(); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // the Golden Judge (only for a login that may see it): the zone of every hour, the newest one's 1 and 4 hours to the right of the price,
     // a red ring where an hour closed outside its zone, and the word of every hour as a line under the candles
     const jx = () => { const X = ib.current, n = X ? X.B.length - 1 : -1, x1 = n >= 0 ? chart.timeScale().timeToCoordinate(T(X!.B[n].m)) : null; if (!X || x1 == null) return null; const sp = chart.timeScale().options().barSpacing, B = X.B;
@@ -368,7 +368,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
       if (!ss.on || !ss.segs.length) return;
       const fill: Record<Session, string> = { asian: "rgba(212,167,44,0.30)", london: "rgba(41,98,255,0.26)", newyork: "rgba(171,71,188,0.26)" }, ink = css("--gd-text", "#e6edeb"), ts = chart.timeScale();
       tg.useMediaCoordinateSpace(({ context: c, mediaSize: Z }) => { const y = 1, half = ts.options().barSpacing / 2;
-        c.font = "10.5px sans-serif"; c.textBaseline = "middle"; let end = 0;   // end = where the last text ends
+        c.font = "10.5px sans-serif"; c.textBaseline = "middle";
         // 30 Dec: right of the last candle by the minutes the market is open: the session now to its end, then the next two
         const xl = ss.next.length ? ts.timeToCoordinate(T(ss.last)) : null, X = (o: number) => xl! - half + ((o + ss.o0) / ss.tf) * half * 2;
         for (const g of ss.segs) { const a0 = ts.timeToCoordinate(g.t0), b0 = g.t1 != null ? ts.timeToCoordinate(g.t1) : null, bl = ts.timeToCoordinate(g.tl);
@@ -376,16 +376,12 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
           if (b == null || b < 0 || a > Z.width) continue; const x = Math.max(0, a), w = Math.min(Z.width, b) - x - 1; if (w <= 0) continue;
           c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill();
           const t = w > c.measureText(g.lab).width + 8 ? g.lab : SESSION_LABELS[g.s];
-          if (w > c.measureText(t).width + 8) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } }
+          if (w > c.measureText(t).width + 8) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); } }
         if (xl == null || xl > Z.width) return;
-        const out: NextSess[] = [];   // the ones with no room for their name on the screen: named at the right edge
+        // 31 Dec (user): each session only where it runs; the next one's name and time stand over the chart, beside the candle's clock
         for (const g of ss.next.slice(1)) { const x = Math.max(0, X(g.oa)), w = Math.min(Z.width, X(g.ob)) - x - 1;
           if (w > 0) { c.globalAlpha = 0.6; c.fillStyle = fill[g.s]; c.beginPath(); c.roundRect(x, y, w, STRIP_H, 2); c.fill(); c.globalAlpha = 1; }
-          const t = [g.lab, g.short, SESSION_LABELS[g.s]].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); end = x + 4 + c.measureText(t).width; } else out.push(g); }
-        // 31 Dec (user): only as words with an arrow, inside the session that runs there: a box below them stands in that session, not in the next one
-        if (!out.length) return; const n = out[0], wait = inTime(Math.max(0, Math.ceil(n.a - Date.now() / 60000))), pre = n === ss.next[1] ? "Next" : "Then", xn = X(n.oa), R = xn > end + 20 && xn < Z.width ? xn : Z.width;
-        const t = [`${pre}: ${n.lab}, ${wait}${out[1] ? ` · then ${out[1].lab}` : ""} →`, `${pre}: ${n.lab}, ${wait} →`, `${pre}: ${n.short}, ${wait} →`, `${pre}: ${n.short} →`].find((v) => R - c.measureText(v).width - 6 > end + 10); if (!t) return;
-        c.fillStyle = ink; c.fillText(t, R - c.measureText(t).width - 6, y + STRIP_H / 2 + 0.5); }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
+          const t = [g.lab, g.short, SESSION_LABELS[g.s]].find((v) => w > c.measureText(v).width + 8); if (t) { c.fillStyle = ink; c.fillText(t, x + 4, y + STRIP_H / 2 + 0.5); } } }); } }) }] } as unknown as LC.ISeriesPrimitive<LC.Time>);
     // 31 Dec (user): the hours still to come as empty places after the last candle, so the foot of the chart carries their times
     const fs = { s: chart.addLineSeries({ priceScaleId: "asia", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }), key: "", day: 0 };
     api.current = { chart, cs, vs, ds, es, as, zs, rs, lines: [], vp, st, ss, fs };
@@ -665,6 +661,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     <div className="gd-live-bar">
       <div className="gd-live-tfs">{TFS.map(([n, m]) => <button key={n} type="button" className={tf === m ? "on" : ""} aria-pressed={tf === m} onClick={() => setTf(m)}>{n}</button>)}</div>
       <span className="gd-live-cd" title="The next M5 candle closes in">M5 close in <b>{cd}</b></span>
+      {L.sess && NS[1] && <span className="gd-live-cd gd-live-next" title="The next session and when it starts">Next: <b>{SESSION_LABELS[NS[1].s]}</b> {NS[1].lab.slice(SESSION_LABELS[NS[1].s].length + 1)}, {inTime(Math.max(0, Math.ceil(NS[1].a - (sec || Date.now()) / 60000)))}</span>}
       <span className="gd-live-ind" title={`ATR 14 and RSI 14 of the ${tfN} chart, as TradingView works them out (Wilder), the candle still forming included at the price now${indBad && !I ? `; not ready: the older candles could not be read (${indBad})` : ""}`}>{tfN} · ATR 14 <b>{indN?.atr == null ? (indBad ? "—" : "…") : `$${indN.atr.toFixed(2)}`}</b> · RSI 14 <b>{indN?.rsi == null ? (indBad ? "—" : "…") : indN.rsi.toFixed(2)}</b></span>
       <div className="gd-live-tools">
         <button type="button" className={tool === "ruler" ? "on" : ""} onClick={() => { setTool(tool === "ruler" ? "" : "ruler"); setRuler(null); }} title="$ ruler: click two points on the chart">📏 Ruler</button>

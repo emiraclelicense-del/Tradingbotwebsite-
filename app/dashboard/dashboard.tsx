@@ -58,8 +58,8 @@ const SECTIONS: Sec[] = [["results", "Results"], ["timeframes", "Timeframes"], [
 // user 21 Dec: these tabs are hidden, not removed (their code stays): Day view, Signals, Risk, Combinations. The 7 left match
 // the team's Today design. To show one again, take it out of this list (for Day view also put back the onDay line on Results below).
 const HIDDEN_TABS = ["day", "signals", "risk", "combinations"];
-const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
-const PERIOD_MORE: [DayMode, string][] = [["yesterday", "Yesterday"], ["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
+const PERIOD_MAIN: [DayMode, string][] = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Week"], ["month", "Month"], ["all", "All"], ["custom", "Custom"]];
+const PERIOD_MORE: [DayMode, string][] = [["lastweek", "Last week"], ["7", "7 days"], ["14", "14 days"], ["lastmonth", "Last month"], ["custom", "From - to"]];
 const CANDLE_DAYS = 3;
 // 30 Dec (speed): the sections whose figures need only the rows of the period chosen (and the week before it), not every row since October
 const PERIOD_SECS = new Set(["results", "timeframes", "time", "exits", "replay"]);
@@ -292,13 +292,13 @@ export default function GoldenDashboard() {
       <JudgeNotes j={judge} m1={candles} px={candles[candles.length - 1]?.c ?? null} open={marketOpen(Date.now())} />
       {!present && <>
         {/* 24 Dec (user): Golden Grid, Golden Signals and Golden Breakout in one row; Golden Harvest (made of the three) the full row under them */}
-        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}{judge !== null && <button type="button" disabled={!judge} style={judge ? undefined : { visibility: "hidden" }} className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}</div>
+        <div className="gd-products" role="group" aria-label="Product">{(["grid", "signals", "breakout", "harvest"] as Product[]).map((k) => PRODUCTS.find((x) => x[0] === k)!).map(([k, name, short]) => <button key={k} type="button" className={`${f.product === k && !showJudge ? "on" : ""}${k === "harvest" ? " gd-prod-all" : ""}`} aria-pressed={f.product === k && !showJudge} onClick={() => { setJudgeOn(false); set("product", k); }}><span className="gd-long">{name}</span><span className="gd-short">{short}</span></button>)}<div className="gd-prod-pair">{judge !== null && <button type="button" disabled={!judge} style={judge ? undefined : { visibility: "hidden" }} className={`gd-prod-judge ${showJudge ? "on" : ""}`} aria-pressed={showJudge} onClick={() => setJudgeOn(true)}>Golden Judge</button>}<a className="gd-prod-compass" href="/golden-compass">Golden Compass</a></div></div>
         {!showJudge && <>
         {/* 24 Dec (team, compounding option): Lots next to the product choice */}
         <LotsBar value={lotsM} onChange={setLotsM} acct={{ grid: 100000, signals: 50000, harvest: 50000, breakout: 50000 }[f.product]} name={PRODUCTS.find((p) => p[0] === f.product)![1]} skipped={prods[f.product]?.plan?.skip.size} start={lotsM === "ladder" && !loading ? startOf(data, f.product, per.from, per.to)?.b : undefined} className="gd-lotsbar" dash />
         {isGrid && <VersionRow ver={ver} setVer={setVer} src={src} setSrc={(x) => { setSrc(x); if (x === "bt" && sec !== "results" && sec !== "switches") setSec("results"); }} />}
         {bt ? <YearRow year={btYear} setYear={setBtYear} /> : <>
-        <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.slice(0, 4).some((p) => p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { pickDays(v); setMore(false); } }}>{l}</button>)}</div>
+        <div className="gd-period" role="group" aria-label="Period">{PERIOD_MAIN.map(([v, l]) => <button key={v} type="button" className={(v === "custom" ? more || !PERIOD_MAIN.some((p) => p[0] !== "custom" && p[0] === days) : days === v) ? "on" : ""} onClick={() => { if (v === "custom") setMore(!more); else { pickDays(v); setMore(false); } }}>{l}</button>)}</div>
         {more && <div className="gd-period-more">{PERIOD_MORE.map(([v, l]) => opt(days, v, l, pickDays))}
           {days === "custom" && <span className="gd-dates"><label>From <input type="date" value={dFrom} onChange={(e) => setDFrom(e.target.value)} /></label><label>To <input type="date" value={dTo} onChange={(e) => setDTo(e.target.value)} /></label></span>}</div>}
         </>}

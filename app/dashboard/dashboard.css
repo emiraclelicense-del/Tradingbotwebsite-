@@ -24,9 +24,11 @@ main.gd{max-width:none;margin:0;padding:0 20px 32px;display:block;overflow-x:cli
 .gd-products,.gd-period{display:grid;gap:8px}
 .gd-products{grid-template-columns:repeat(3,1fr)}
 .gd-products .gd-prod-all{grid-column:1/-1}
-.gd-period{grid-template-columns:repeat(5,1fr)}
-.gd-products button,.gd-period button,.gd-period-more button,.gd-box-body button,.gd-chips button,.gd-tabs button,.gd-bottom button,.gd-more,.gd-filters-btn,.gd-csv{min-height:44px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);padding:0 12px}
-.gd-products button{min-height:52px;font-size:16px;font-weight:650}
+/* the last row: the Golden Judge and the page Golden Compass side by side (the Compass alone where the Judge is not shown) */
+.gd-prod-pair{grid-column:1/-1;display:flex;gap:inherit}.gd-prod-pair>*{flex:1 1 0;min-width:0}.gd-prod-compass{display:flex;align-items:center;justify-content:center;text-align:center;color:var(--gd-text,inherit);text-decoration:none}
+.gd-period{grid-template-columns:repeat(6,1fr)}
+.gd-products button,.gd-products .gd-prod-compass,.gd-period button,.gd-period-more button,.gd-box-body button,.gd-chips button,.gd-tabs button,.gd-bottom button,.gd-more,.gd-filters-btn,.gd-csv{min-height:44px;border-radius:10px;border:1px solid var(--gd-border);background:var(--gd-card2);padding:0 12px}
+.gd-products button,.gd-products .gd-prod-compass{min-height:52px;font-size:16px;font-weight:650}
 .gd-products button.on,.gd-period button.on,.gd-period-more button.on,.gd-box-body button.on,.gd-chips button.on,.gd-tabs button.on,.gd-bottom button.on{background:var(--gd-accent);border-color:var(--gd-accent);color:#14110a;font-weight:650}
 .gd-short{display:none}
 .gd-period-more{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -328,7 +330,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 .gd-logo{height:86px}.gd-title-row h1{font-size:40px;font-weight:800}
 .gd-icon{min-height:52px;min-width:52px;border-radius:14px}
 .gd-tags>span,.gd-tag-btn{font-size:15px;padding:5px 12px}
-.gd-products button{min-height:56px;font-size:26px;font-weight:700;border-radius:14px}
+.gd-products button,.gd-products .gd-prod-compass{min-height:56px;font-size:26px;font-weight:700;border-radius:14px}
 .gd-period button{min-height:56px;font-size:20px;font-weight:700;border-radius:14px}
 .gd .gd-products button.on,.gd .gd-period button.on,.gd .gd-period-more button.on,.gd .gd-box-body button.on,.gd .gd-chips button.on,.gd .gd-tabs button.on{background:#D4A72C;border-color:var(--gd-gold-b);color:var(--gd-on-gold);font-weight:700}
 .gd .gd-tabs button.on small{color:var(--gd-on-gold)}
@@ -402,14 +404,14 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:900px){
   .gd-fig9{gap:0 22px}.gd-f9v{font-size:19px}.gd-f9l{font-size:14px}
   .gd-title-row h1{font-size:28px}.gd-logo{height:62px}.gd-today-h{font-size:30px}
-  .gd-products button{font-size:17px}.gd-period button{font-size:16px}.gd-tabs button{font-size:16px}.gd-box-v{font-size:15px}
+  .gd-products button,.gd-products .gd-prod-compass{font-size:17px}.gd-period button{font-size:16px}.gd-tabs button{font-size:16px}.gd-box-v{font-size:15px}
   .gd-card{padding:18px}}
-@media (max-width:640px){.gd .gd-tabs{display:grid}main.gd{padding-bottom:28px}}
+@media (max-width:640px){.gd-period{grid-template-columns:repeat(3,1fr)}.gd-products .gd-prod-pair>*{padding:0 4px}.gd .gd-tabs{display:grid}main.gd{padding-bottom:28px}}
 @media (max-width:620px){
   .gd-play4{grid-template-columns:1fr}.gd-fig9{grid-template-columns:1fr}.gd-fig9>div{flex-direction:row;align-items:baseline;padding:9px 0}.gd-f9v{font-size:19px;align-self:auto}.gd-f9n{flex-basis:100%}}
 @media (max-width:520px){
   .gd-today-h{font-size:26px}.gd-title-row h1{font-size:26px}.gd-logo{height:56px}
-  .gd-products button{font-size:16px}.gd-period button{font-size:14px;padding:0 2px}.gd-tabs{gap:6px}.gd-tabs button{font-size:13px;padding:4px 2px}
+  .gd-products button,.gd-products .gd-prod-compass{font-size:16px}.gd-period button{font-size:14px;padding:0 2px}.gd-tabs{gap:6px}.gd-tabs button{font-size:13px;padding:4px 2px}
   .gd-icon{min-height:44px;min-width:44px}.gd-tags>span,.gd-tag-btn{font-size:13px;padding:4px 10px}.gd-card{padding:14px}}
 @media (max-width:420px){.gd-card-h h3,.gd-ttl-row h3{font-size:20px}.gd-sbox{padding:12px}.gd-sl{font-size:14px}.gd-sv{font-size:23px}.gd-sn{font-size:12px}.gd-strip5 .full .gd-sv{font-size:30px}}
 @media (max-width:360px){.gd-f9v{font-size:17px}.gd-logo{height:44px}}
@@ -441,7 +443,7 @@ body[data-theme="light"]:has(.gd){background:#EEF3F2}body:has(.gd[data-gd="dark"
 @media (max-width:900px){.gd-vrow-vs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:520px){.gd .gd-vrow{padding:10px 8px}.gd .gd-vrow-vs,.gd .gd-vrow-src{gap:6px}.gd .gd-vrow button{min-height:56px;padding:6px 4px}
   .gd .gd-vrow button b{font-size:14px}.gd .gd-vrow-src button b{font-size:14px}.gd .gd-vrow button small{font-size:12px}}
-@media (max-width:360px){.gd .gd-vrow button b,.gd .gd-vrow-src button b{font-size:13px}.gd-period button{font-size:13px}.gd-products button{font-size:15px}main.gd{padding-left:8px;padding-right:8px}.gd-top{padding:12px}}
+@media (max-width:360px){.gd .gd-vrow button b,.gd .gd-vrow-src button b{font-size:13px}.gd-period button{font-size:13px}.gd-products button,.gd-products .gd-prod-compass{font-size:15px}main.gd{padding-left:8px;padding-right:8px}.gd-top{padding:12px}}
 /* the 4 boxes (21 Dec, second pack): 4 across, phone 2 x 2; "Open now" with a dot and its amount in bold */
 .gd-strip5.gd-strip4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .gd-strip4 .gd-sv{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}.gd-sv-p{font-size:max(13px,.56em);font-weight:700;letter-spacing:0}

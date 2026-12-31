@@ -16,6 +16,7 @@ import { addDay, tradingDayOf, tradingDayStart } from "./trading-day";
 import { qzOf } from "./golden-demos/quarter-switch";
 import { quarterSw, quarterTops, storeTops } from "./quarter-store";
 import { switchChanges } from "./switch-store";
+import { pageCloses } from "./page-closes";
 import { tvMark } from "./tv-mark";
 import { dayStarts } from "./day-starts";
 
@@ -66,7 +67,7 @@ export function gridPart(d: GoldenData, keep = whole, now = Date.now()): GridPar
   const add = (r: object) => { k++; for (const v of Object.values(r)) { const x = typeof v === "string" ? v : typeof v === "number" ? String(v) : ""; for (let i = 0; i < x.length; i++) h = (Math.imul(h, 31) + x.charCodeAt(i)) | 0; h = (Math.imul(h, 31) + 7) | 0; } };
   const sum = <T extends object>(L: T[], t: (x: T) => string) => { for (const x of L) if (Date.parse(t(x)) < a) add(x); };
   sum(d.script, (x) => x.touch); sum(d.skipped, (x) => x.touch); sum(d.brk, (x) => x.t); sum(d.rr.rb, (x) => x.trig); sum(d.rr.rc, (x) => x.trig);
-  const key = JSON.stringify([day, d.qsw ?? null, d.swl ?? null, k, h]);
+  const key = JSON.stringify([day, d.qsw ?? null, d.swl ?? null, d.pc ?? null, k, h]);
   if (key !== keep.key || now - keep.at > 6 * 3600000) { const part = gridRun(d); keep.key = key; keep.at = now; keep.part = part; return part; }
   const r = gridRun({ ...recentRows(d, day), qt: keep.part.qt }), s = a / 1000, qt: Record<string, number> = {};
   for (const [k, v] of Object.entries(keep.part.qt ?? {})) if (k < day) qt[k] = v;
@@ -88,7 +89,7 @@ async function build(v: string): Promise<Snap> {
   // 24 Dec Golden Breakout: the taken Golden Grid trades (Golden Grid as it runs) for the Golden Grid point, once here
   // 28 Dec note, part 2: with the position of the quarter switch (its money counts in the Side stop), and the day tops of that run
   let gt: [number, number][] | undefined, gb: [number, number][] | undefined;
-  d.qsw = quarterSw(); d.swl = switchChanges();
+  d.qsw = quarterSw(); d.swl = switchChanges(); d.pc = pageCloses();
   try {
     const g = gridPart(d);
     gt = d.bo?.length ? g.gt : undefined; gb = g.gb; d.qt = g.qt; storeTops(d.qt);
@@ -159,7 +160,7 @@ async function readLight(from: string, starts = false): Promise<{ t0: number; d:
   const all = await loadGolden(createClient(url, pub, o), { live: false, since, dayApi: () => dayRanges(createClient(url, svc, o), true).then((x) => { tDay = Date.now() - t0; return x; }) });
   if (all.error) throw new Error(all.error);
   if (!all.four || !all.d1 || !Object.keys(all.d1).length) throw new Error("no candles");
-  all.qsw = quarterSw(); all.swl = switchChanges(); all.qt = quarterTops();
+  all.qsw = quarterSw(); all.swl = switchChanges(); all.pc = pageCloses(); all.qt = quarterTops();
   const t1 = Date.now(), d = recentRows(all, from);
   const G = d.bo?.length ? gridOne(d, "demo").all : undefined, gt = G && gridTaken(G), gb = G && gridTaken(gridForBo(G));
   let bk: BoKeep | undefined;

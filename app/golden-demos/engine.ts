@@ -748,7 +748,9 @@ export type DayRange = { r: number; y: number | null; a: number | null; q: boole
 // copy with only the rows of the last days)
 // 30 Dec (app/day-starts.ts): product -> trading day -> the demo account line's closed balance at its start (b) and the highest before it (h)
 export type DayStarts = Partial<Record<"grid" | "signals" | "harvest" | "breakout", Record<string, { b: number; h: number }>>>;
-export type GoldenData = { starts?: DayStarts; swl?: SwChange[]; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; gb?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+export type GoldenData = { starts?: DayStarts; swl?: SwChange[]; pc?: PageClose[]; qsw?: QSw; qt?: Record<string, number>; qtOn?: boolean; seen?: Record<string, number>; readAt?: string; bo?: BoCand[]; gt?: [number, number][]; gb?: [number, number][]; bk?: BoKeep; four?: FourData; d1?: Record<string, [number, number, number, number]>; km?: Record<string, (number | string)[]>; h4?: Record<string, number>; c1?: Record<string, number>; sh?: Record<string, number>; script: ScriptZone[]; skipped: ScriptZone[]; live: Live[]; brk: BrRow[]; rr: { rb: RrRow[]; rc: RrRow[] }; hidden: string[]; quiet: Record<string, DayRange>; error: string };
+// a trade closed by hand on the page: its row's key, the time (unix ms) and the price
+export type PageClose = { key: string; at: number; px: number };
 export const EMPTY_GOLDEN: GoldenData = { script: [], skipped: [], live: [], brk: [], rr: { rb: [], rc: [] }, hidden: [], quiet: {}, error: "" };
 // the period of a "days" choice: [from, to) in ms on the trading day (shared by the Golden Grid page and the Golden Dashboard)
 export function periodRange(days: DayMode, dFrom = "", dTo = "") {
@@ -2060,6 +2062,15 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const xp = nt === t1 ? r.xp : { ...r.xp, t1: nt };
       e.row = end ? { ...r, er: true, mo: false, rl: { ...x, pl: end.v }, map: end.v, mx: { t: end.t, px: end.px, used, fix: true } as Row["mx"], xp }
         : { ...r, ...(r.mo ? { rl: { ...x, pl: null }, map: null, mx: undefined } : {}), ...(ls != null ? { ls } : {}), xp };
+    }
+    // 31 Dec (the user's wish): a trade closed by hand on the page (page-closes.json on the server, app/page-closes.ts): the demo accounts had
+    // left it by an exit the page took back, so it ends at that minute and price here too, unless its own exit came first
+    if (data.pc?.length) for (const e of rows) { atR(e.row);
+      const r = e.row, c = data.pc.find((x) => x.key === r.key), x = r.rl!, en = num(r.entry), t1 = r.xp?.t1; if (!c || !x.inR || en == null || c.at <= T0(r)) continue;
+      if (x.pl != null && !r.mo && r.mx && Date.parse(r.mx.t) <= c.at) continue;
+      const used = usedOf(r), dir = dirOf(r), hit = !!t1?.hit && t1.px != null && Date.parse(t1.t) <= c.at, p = !hit ? 0 : used === "Guard" ? 0.3 : 0.5;
+      const v = Math.round((p * ((t1?.px ?? en) - en) + (1 - p) * (c.px - en)) * dir * 10000) / 100;
+      e.row = { ...r, er: true, mo: false, rl: { ...x, pl: v }, map: v, mx: { t: new Date(c.at).toISOString(), px: c.px, used, fix: true } as Row["mx"], xp: hit || !t1 ? r.xp : { ...r.xp, t1: { ...t1, hit: false, t: "", fill: false } } };
     }
     // 24 Dec (team, message 3) early close days (app/early-close.ts): every trade still open 15 minutes before the end of trading
     // leaves at the open of that minute (the close of the minute before) in place of 16:45 New York; a part banked at the first target

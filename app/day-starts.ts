@@ -1,9 +1,10 @@
 // 30 Dec (user): the balance of each product's demo account line at the start of every trading day since the accounts began (28 December),
 // from the demo feed's own files (every closed trade of the line): the dashboard's one-day views start from it, so their 7% side limit, Ladder
 // step and account stop are those of the demo accounts. Before, "Today" started again at $50,000 / $100,000, and the page left out a trade the
-// demo account had taken. A file that is not there or is being written: no balance, the day starts at the account as before.
+// demo account had taken. 2 Jan 2027: after a fresh start of the accounts its days start from the new balances (one file a start, runs.ts). A file that is not there or is being written: no balance, the day starts at the account as before.
 import { readFile } from "node:fs/promises";
 import { FOLLOW, FOLLOW_FROM } from "./demo-accounts/follow";
+import { followRuns } from "./demo-accounts/runs";
 import { addDay, tradingDayOf, tradingDayStart } from "./trading-day";
 import type { DayStarts } from "./golden-demos/engine";
 
@@ -27,7 +28,12 @@ export function startsOf(text: string, acct: number, now: number, from = FOLLOW_
   return out;
 }
 export async function dayStarts(now = Date.now()): Promise<DayStarts> {
-  const out: DayStarts = {};
-  await Promise.all(FOLLOW.map(async ({ p }) => { const t = await readFile(`${DIR}/${p}_${FOLLOW_FROM}.txt`, "utf8").catch(() => ""), s = t ? startsOf(t, ACCT[p], now) : null; if (s) out[p] = s; }));
+  const out: DayStarts = {}, runs = await followRuns();
+  await Promise.all(FOLLOW.map(async ({ p }) => {
+    for (const [k, from] of runs.entries()) {
+      const t = await readFile(`${DIR}/${p}_${from}.txt`, "utf8").catch(() => ""), s = t ? startsOf(t, ACCT[p], now, from) : null, z = runs[k + 1]; if (!s) continue;
+      for (const d of Object.keys(s)) if (!z || d < z) (out[p] ??= {})[d] = s[d];
+    }
+  }));
   return out;
 }

@@ -8,9 +8,14 @@
 //          GF|product|page key|half A/B/Q|lot|in price|in ms|out price|out ms|page entry|page entry ms|page stop|page target|why
 // Every gap is demo minus page; for prices minus = worse for the demo. Page results are after the page's cost a lot, demo results are
 // what the broker booked (spread in the prices, commission and swap in the result).
-import { tradingDayOf } from "../trading-day";
+import { tradingDayOf, tradingDayStart } from "../trading-day";
 
-export const FOLLOW_FROM = "2026-12-28";   // the trading day the accounts started (the EA's InpFrom)
+export const FOLLOW_FROM = "2026-12-28";   // the trading day the accounts started first (the EA's InpFrom)
+// 2 Jan 2027 (team note, fresh start): the accounts can start again with their first balances. Every start is a run of its own (the start days stand
+// in runs.txt beside the feed's files, runs.ts): its trades are the ones entered from that trading day on until the next run. Money put in or taken
+// out at the broker is no trade and is in no result
+/** the time a run covers, unix ms: from its first trading day to the start of the next run */
+export const runSpan = (runs: string[], from: string): [number, number] => { const k = runs.indexOf(from), z = runs[k + 1]; return [k <= 0 ? -Infinity : tradingDayStart(from), k >= 0 && z ? tradingDayStart(z) : Infinity]; };
 export type FollowP = "grid" | "signals" | "harvest" | "breakout";
 export const FOLLOW: { p: FollowP; name: string; start: number; floor: number; pct: number }[] = [
   { p: "grid", name: "Golden Grid", start: 100000, floor: 85000, pct: 15 },
@@ -33,8 +38,11 @@ export type CmpT = { key: string; day: string; play: string; tf: string; dir: 1 
 export type CmpSum = { pageN: number; demoN: number; same: number; missed: number; extra: number; waiting: number; page: number; demo: number; gap: number;
   gPrice: number; gLot: number; gMissed: number; gExtra: number; gHalf: number };
 export type Compare = { p: FollowP; name: string; from: string; feed: boolean; feedAt: number | null; start: number; login: string; balance: number; stopLine: number; openN: number; openLots: number; atStops: number | null;
+  high: number; dayStart: number; step: number | null;   // highest closed balance, balance at the start of the trading day, the Ladder step of the page's line from it (null: Golden Breakout by its own rule)
   total: CmpSum; days: (CmpSum & { day: string })[]; trades: CmpT[] };
 
+// the Ladder rule (golden-demos/acct-lines.ts LADDER): balance / (1.2 x the start), down to 0.25, at least 0.75, at most 2
+export const ladderStep = (bal: number, acct: number) => Math.min(2, Math.max(0.75, Math.floor(bal / (1.2 * acct) / 0.25 + 1e-9) * 0.25));
 const PAGE_COST = 17;   // the page's cost a lot
 const num = (s: string | undefined) => { if (s == null || s === "") return null; const v = Number(s); return Number.isFinite(v) ? v : null; };
 const PLAY: Record<string, string> = { BGXI: "Bounce", GBRK: "Break", GRB: "Rebound", GRC: "Reclaim", GBO: "Breakout" };
@@ -123,8 +131,9 @@ function add(s: CmpSum, t: CmpT) {
   else s.gMissed -= pv ?? 0;
 }
 
-export function compare(p: FollowP, feed: Feed | null, rows: GfRow[], now: number, from = FOLLOW_FROM): Compare {
-  const A = FOLLOW.find((a) => a.p === p)!, demo = demoTrades(rows, p), pages = feed?.trades ?? new Map<string, PageT>(), used = new Set<string>(), trades: CmpT[] = [];
+export function compare(p: FollowP, feed: Feed | null, rows0: GfRow[], now: number, from = FOLLOW_FROM, runs: string[] = [from]): Compare {
+  const [ra, rz] = runSpan(runs, from), rows = runs.length < 2 ? rows0 : rows0.filter((r) => { const t = num((r.demo_info ?? "").split("|")[6]) ?? 0; return t >= ra && t < rz; });
+  const A = FOLLOW.find((a) => a.p === p)!, demo = demoTrades(rows, p), pages0 = feed?.trades ?? new Map<string, PageT>(), pages = rz === Infinity ? pages0 : new Map([...pages0].filter(([, t]) => t.t0 < rz)), used = new Set<string>(), trades: CmpT[] = [];
   const put = (pg: PageT | null, d: DemoT | null) => {
     const key = (pg ?? d)!.key, dir = (pg ?? d)!.dir, t0 = pg?.t0 ?? d!.pageT0 ?? d!.t;
     const pOpen = !!pg && pg.v == null, state: State = pg && d ? (pOpen ? (d.open ? "both open" : "page open") : d.open ? "demo open" : "same") : d ? "extra" : pOpen && now - pg!.t0 < WAIT_MS ? "waiting" : "missed";
@@ -140,10 +149,10 @@ export function compare(p: FollowP, feed: Feed | null, rows: GfRow[], now: numbe
   for (const t of trades) { add(total, t); let s = by.get(t.day); if (!s) by.set(t.day, (s = zero())); add(s, t); }
   // the account by its own record: the closed balance (every closed half), the highest closed balance, the account stop under it
   const halves = rows.filter((r) => (r.demo_info ?? "").startsWith(`GF|${p}|`) && r.result !== "open").map((r) => ({ t: num(r.demo_info!.split("|")[8]) ?? 0, v: Number(r.profit_usd ?? 0) })).sort((a, b) => a.t - b.t);
-  let bal = A.start, hi = A.start; for (const h of halves) { bal += h.v; hi = Math.max(hi, bal); }
+  const d0 = tradingDayStart(tradingDayOf(Math.min(now, rz - 1))); let bal = A.start, hi = A.start, dayStart = A.start; for (const h of halves) { bal += h.v; hi = Math.max(hi, bal); if (h.t < d0) dayStart = bal; }
   const open = trades.filter((t) => t.demo?.open);
   const stops = open.map((t) => { const st = t.page?.stop ?? t.demo!.stop; return st == null ? null : (st - t.demo!.e) * t.dir * t.demo!.openLot * 100; });
-  return { p, name: A.name, from, feed: !!feed, feedAt: feed?.at ?? null, start: A.start, login: [...new Set(demo.map((d) => d.login))].join(", "), balance: bal, stopLine: Math.max(A.floor, hi * (1 - A.pct / 100)),
+  return { p, name: A.name, from, feed: !!feed, feedAt: feed?.at ?? null, start: A.start, login: [...new Set(demo.map((d) => d.login))].join(", "), balance: bal, stopLine: Math.max(A.floor, hi * (1 - A.pct / 100)), high: hi, dayStart, step: p === "breakout" ? null : ladderStep(dayStart, A.start),
     openN: open.length, openLots: open.reduce((a, t) => a + t.demo!.openLot, 0), atStops: stops.some((x) => x == null) ? null : stops.reduce<number>((a, x) => a + x!, 0),
     total, days: [...by.entries()].map(([day, s]) => ({ day, ...s })).sort((a, b) => b.day.localeCompare(a.day)), trades };
 }
@@ -158,7 +167,7 @@ const qJson = (t: CmpT) => (t.page?.q || t.demo?.q ? { quarter: { page: t.page?.
 export const COMPARE_NOTE = "page = the product's Ladder line (the account card) since the start day, after the page's cost a lot; demo = the account's own trades with the broker's prices and costs, same lots; gap = demo - page; price gaps in dollars an ounce, minus = worse for the demo; missed = on the page, not in the account; waiting = a page trade under 10 minutes old the account does not hold yet. A trade that keeps a quarter past its first target (Golden Grid, from 30 December) is one trade here: open until its quarter has closed, its whole result on the trading day of its entry (the page books the quarter on the day it closes)";
 export function compareJson(c: Compare, o: { trades?: "none" | "all" | "differences"; day?: string; limit?: number } = {}) {
   const list = c.trades.filter((t) => (!o.day || t.day === o.day) && (o.trades !== "differences" || !["same", "both open", "waiting"].includes(t.state) || !!t.dLot)), n = o.limit ?? 200;
-  return { product: c.name, from: c.from, page_line_read: c.feed, page_line_at: iso(c.feedAt), mt5_login: c.login || null, start_balance: c.start, balance: r2(c.balance), account_stop_at: r2(c.stopLine), open_trades: c.openN, open_lots: r2(c.openLots),
+  return { product: c.name, from: c.from, page_line_read: c.feed, page_line_at: iso(c.feedAt), mt5_login: c.login || null, start_balance: c.start, balance: r2(c.balance), highest_closed_balance: r2(c.high), account_stop_at: r2(c.stopLine), balance_at_trading_day_start: r2(c.dayStart), ladder_step: c.step, open_trades: c.openN, open_lots: r2(c.openLots),
     if_every_open_trade_hit_its_stop: c.openN ? r2(c.atStops) : 0, total: sumJson(c.total), by_day: Object.fromEntries(c.days.filter((d) => !o.day || d.day === o.day).map((d) => [d.day, sumJson(d)])),
     ...(o.trades && o.trades !== "none" ? { trades_shown: Math.min(n, list.length), trades_in_all: list.length, trades: list.slice(0, n).map((t) => ({ day: t.day, play: t.play, chart: t.tf, side: t.dir === 1 ? "buy" : "sell", state: t.state,
       page: t.page ? { entry_utc: iso(t.page.t0), entry: r2(t.page.e), exit_utc: iso(t.page.x), exit: r2(t.page.px), lot: r2(t.page.lot), result: r2(t.page.v) } : null,

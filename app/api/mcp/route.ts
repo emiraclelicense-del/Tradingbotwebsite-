@@ -128,6 +128,7 @@ const TOOLS = [
         product: { type: "string", description: "The comparison: grid, signals, harvest or breakout (default all four)" },
         trades: { type: "string", description: "none (default), all or differences (missed, extra, closed on one side, another lot): the trades one by one" },
         day: { type: "string", description: "The comparison: one trading day, YYYY-MM-DD (default all since the start)" },
+        run: { type: "string", description: "The comparison: a start of the accounts, YYYY-MM-DD, one of starts_of_the_accounts. Default the one that goes on now; an older start stays readable and is never added to the totals of now" },
         from: { type: "string", description: "Start, ISO time or YYYY-MM-DD (UTC)" },
         to: { type: "string", description: "End (exclusive), ISO time or YYYY-MM-DD (UTC)" },
         limit: { type: "number", description: "Max events, default 500, max 5000" },
@@ -845,9 +846,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
     };
     const pq = String(a.product ?? "").toLowerCase().replace(/^golden[ _]/, ""), day = /^\d{4}-\d{2}-\d{2}$/.test(String(a.day ?? "")) ? String(a.day) : undefined, tr = a.trades === "all" || a.trades === "differences" ? a.trades : "none";
     if (pq && !FOLLOW.some((x) => x.p === pq)) throw new Error("product = grid, signals, harvest or breakout");
-    const [{ rows, more }, cmp] = await Promise.all([paged(build, lim(a.limit, 500, 5000)), loadCompare(pub, (pq || undefined) as FollowP | undefined)]);
+    const run = /^\d{4}-\d{2}-\d{2}$/.test(String(a.run ?? "")) ? String(a.run) : undefined;   // 2 Jan 2027: a start of the accounts
+    const [{ rows, more }, cmp] = await Promise.all([paged(build, lim(a.limit, 500, 5000)), loadCompare(pub, (pq || undefined) as FollowP | undefined, run)]);
     return { kill_switch: { on: !!c?.kill, note: c?.note ?? "", since: c?.updated_at ?? null }, account: acc || "all", count: rows.length, ...note(more), guard_events: rows,
-      accounts_note: COMPARE_NOTE, ...(cmp.error ? { accounts_error: cmp.error } : { accounts: cmp.list.map((x) => compareJson(x, { trades: tr, day, limit: lim(a.limit, 200, 2000) })) }) };
+      accounts_note: COMPARE_NOTE, starts_of_the_accounts: cmp.runs, ...(cmp.error ? { accounts_error: cmp.error } : { accounts: cmp.list.map((x) => compareJson(x, { trades: tr, day, limit: lim(a.limit, 200, 2000) })) }) };
   }
   if (name === "m1_candles") {
     const symbol = typeof a.symbol === "string" && a.symbol ? a.symbol.toUpperCase() : "XAUUSD";

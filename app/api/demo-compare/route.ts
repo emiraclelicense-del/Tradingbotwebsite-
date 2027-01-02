@@ -6,21 +6,23 @@ import { loadCompare } from "../../demo-accounts/follow-data";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-let last: { t: number; body: string } | null = null, busy: Promise<string> | null = null;
-async function make(): Promise<string> {
+const last = new Map<string, { t: number; body: string }>(), busy = new Map<string, Promise<string>>();
+async function make(run: string): Promise<string> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) throw new Error("the database address is not set on the server");
-  const { list, error } = await loadCompare(createClient(url, key, { auth: { persistSession: false } }));
+  const { list, error, runs } = await loadCompare(createClient(url, key, { auth: { persistSession: false } }), undefined, run);
   if (error) throw new Error(error);
-  return JSON.stringify({ at: Date.now(), list });
+  return JSON.stringify({ at: Date.now(), list, runs });
 }
-export async function GET() {
+// ?run=YYYY-MM-DD = an older start of the accounts (2 Jan 2027: a fresh start is a run of its own), without it the one that goes on now
+export async function GET(request: Request) {
   try {
-    if (!last || Date.now() - last.t > 10000) {
-      busy ??= make().finally(() => { busy = null; });
-      const body = await busy; last = { t: Date.now(), body };
+    const q = new URL(request.url).searchParams.get("run") ?? "", run = /^\d{4}-\d{2}-\d{2}$/.test(q) && q.startsWith("202") ? q : ""; let l = last.get(run);
+    if (!l || Date.now() - l.t > 10000) {
+      let b = busy.get(run); if (!b) { b = make(run).finally(() => { busy.delete(run); }); busy.set(run, b); }
+      l = { t: Date.now(), body: await b }; if (last.size > 20) last.clear(); last.set(run, l);
     }
-    return new Response(last.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    return new Response(l.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "could not read the demo record" }, { status: 500 });
   }

@@ -12,17 +12,19 @@ const hms = (ms: number | null) => (ms == null ? "—" : new Date(ms).toISOStrin
 const secs = (ms: number | null) => (ms == null ? "" : `${ms >= 0 ? "+" : "−"}${Math.abs(ms) < 120000 ? `${Math.round(Math.abs(ms) / 1000)} s` : `${(Math.abs(ms) / 60000).toFixed(1)} min`}`);
 const M = ({ v }: { v: number | null }) => <span className={cls(v)}>{sg(v)}</span>;
 
-export function useFollow(on = true): { list: Compare[] | null; error: string } {
-  const [st, set] = useState<{ list: Compare[] | null; error: string }>({ list: null, error: "" });
+// run = an older start of the accounts (2 Jan 2027: a fresh start is a run of its own), "" = the one that goes on now
+type Follow = { list: Compare[] | null; error: string; runs: string[]; run: string };
+export function useFollow(on = true, run = ""): Follow {
+  const [st, set] = useState<Follow>({ list: null, error: "", runs: [], run: "" });
   useEffect(() => {
     if (!on) return;
     let alive = true;
-    const go = () => fetch("/api/demo-compare").then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `error ${r.status}`); return j; })
-      .then((j) => { if (alive) set({ list: j.list, error: "" }); }).catch((e) => { if (alive) set((s) => ({ ...s, error: `Could not read the demo record: ${e instanceof Error ? e.message : e}` })); });
+    const go = () => fetch(`/api/demo-compare${run ? `?run=${run}` : ""}`).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `error ${r.status}`); return j; })
+      .then((j) => { if (alive) set({ list: j.list, error: "", runs: j.runs ?? [], run }); }).catch((e) => { if (alive) set((s) => ({ ...s, error: `Could not read the demo record: ${e instanceof Error ? e.message : e}` })); });
     go(); const id = setInterval(go, 15000);
     return () => { alive = false; clearInterval(id); };
-  }, [on]);
-  return st;
+  }, [on, run]);
+  return st.run === run ? st : { ...st, list: null };   // another run asked for: its figures only when they are here
 }
 
 export const SUM_HEAD = ["Trades page", "Trades demo", "Missed", "Extra", "Result page", "Result demo", "Gap", "from price and cost", "from lot", "from missed", "from extra", "closed on one side"];
@@ -34,10 +36,12 @@ export function SumCells({ s }: { s: CmpSum }) {
 
 const STATE: Record<CmpT["state"], string> = { same: "both closed", "both open": "both open", "page open": "demo closed, page open", "demo open": "page closed, demo open", waiting: "waiting for the demo", missed: "MISSED", extra: "EXTRA" };
 const two = (page: string, demo: string, gap?: string) => <>{page}<span className="entry-sub">demo {demo}{gap ? ` (${gap})` : ""}</span></>;
+const dLong = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const before = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
 const px = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
 
 export default function FollowSection() {
-  const { list, error } = useFollow();
+  const [run, setRun] = useState(""), { list, error, runs } = useFollow(true, run);
   const [p, setP] = useState<FollowP>("grid"), [diff, setDiff] = useState(false);
   const c = list?.find((x) => x.p === p) ?? null;
   const trades = (c?.trades ?? []).filter((t) => !diff || t.state === "missed" || t.state === "extra" || t.state === "page open" || t.state === "demo open" || (t.dLot ?? 0) !== 0), shown = trades.slice(0, 400);
@@ -48,15 +52,19 @@ export default function FollowSection() {
   // a block of its own: the page orders its cards (globals.css), here the order is the one written
   return <div className="demo-follow">
     {error && <p className="notice">{error}</p>}
+    {runs.length > 1 && <section className="history-filters" aria-label="Start of the accounts">
+      <fieldset className="time-filter"><legend>Accounts started · <b>{dLong(run || runs[runs.length - 1])}</b></legend><div className="time-filter-buttons">
+        {[...runs].reverse().map((r, i) => { const v = i ? r : "", on = run === v, next = runs[runs.length - i]; return <button key={r} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => setRun(v)}>{on ? "✓ " : ""}{i ? `Before: ${dLong(r)} to ${dLong(before(next))}` : `Now: since ${dLong(r)}`}</button>; })}</div></fieldset>
+    </section>}
     <section className="table-card">
-      <div className="table-title"><h2>Demo accounts against the pages</h2><span>from {list?.[0]?.from ?? "…"} · the page&apos;s Ladder line, same lots</span></div>
+      <div className="table-title"><h2>Demo accounts against the pages</h2><span>from {list?.[0]?.from ?? "…"}{run ? " · an older start, not in the totals of now" : ""} · the page&apos;s Ladder line, same lots</span></div>
       <div className="table-wrap"><table className="entries-table">
         <thead><tr><th>Account</th><th>Balance now</th><th>Open now</th>{SUM_HEAD.map((h) => <th key={h}>{h}</th>)}<th>If every open trade hit its stop</th><th>Account stop at</th></tr></thead>
-        <tbody>{list ? list.map((x) => <tr key={x.p}><td><b>{x.name}</b><span className="entry-sub">{x.login ? `MT5 ${x.login}` : "no trade yet"}{x.feed ? "" : " · the page's line could not be read"}</span></td><td>{us(x.balance)}<span className="entry-sub">start {us(x.start, 0)}</span></td>
-          <td>{x.openN}{x.openN ? <span className="entry-sub">{x.openLots.toFixed(2)} lots</span> : null}</td><SumCells s={x.total} /><td><M v={x.openN ? x.atStops : 0} /></td><td>{us(x.stopLine)}</td></tr>) : <tr><td colSpan={17}>Reading…</td></tr>}</tbody>
+        <tbody>{list ? list.map((x) => <tr key={x.p}><td><b>{x.name}</b><span className="entry-sub">{x.login ? `MT5 ${x.login}` : "no trade yet"}{x.feed ? "" : " · the page's line could not be read"}</span></td><td>{us(x.balance)}<span className="entry-sub">start {us(x.start, 0)} · highest {us(x.high)}</span></td>
+          <td>{x.openN}{x.openN ? <span className="entry-sub">{x.openLots.toFixed(2)} lots</span> : null}</td><SumCells s={x.total} /><td><M v={x.openN ? x.atStops : 0} /></td><td>{us(x.stopLine)}<span className="entry-sub">day start {us(x.dayStart)}{x.step == null ? "" : ` · step ${x.step}`}</span></td></tr>) : <tr><td colSpan={17}>Reading…</td></tr>}</tbody>
       </table></div>
       <p className="news-source">Page = the trades of the account card&apos;s Ladder line, results after the page&apos;s cost a lot. Demo = what the account really did, with the broker&apos;s prices and costs. Gap = demo minus page = price and cost (the same trades at the same lot) + lot + missed trades + extra trades + trades closed on one side only so far.
-        Missed = on the page but not in the account: the EA does not enter more than 5 minutes late, more than 5 dollars worse than the page, or past the stop or first target; a trade under 10 minutes old counts as waiting. Balance now = the start balance plus the closed demo trades.</p>
+        Missed = on the page but not in the account: the EA does not enter more than 5 minutes late, more than 5 dollars worse than the page, or past the stop or first target; a trade under 10 minutes old counts as waiting. Balance now = the start balance plus the closed demo trades; money put in or taken out at the broker is not a trade. Day start and step = the closed balance at the start of the trading day and the Ladder step it gives (Golden Breakout has a lot rule of its own).</p>
     </section>
     <section className="history-filters" aria-label="Product">
       <fieldset className="time-filter"><legend>Account · selected: <b>{FOLLOW.find((a) => a.p === p)!.name}</b></legend><div className="time-filter-buttons">

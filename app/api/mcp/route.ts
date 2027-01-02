@@ -78,6 +78,8 @@ import { MT5_TOOL, mt5Read } from "./mt5";
 import { loadTv, filterTv, tvStats, tfLabel as tTf, RESULT_LABELS, type TvSource, type DayMode as TDay } from "../../tv-history/engine";
 import { LIVE_FILL } from "../../live-fill";
 import { isSiteRow } from "../../golden-demos/site-rows";
+import { isMineKey } from "../../golden-mine/store";
+import { MINE_TOOLS, mineTool } from "./mine";
 // News: where a row came from / where its actual came from, in words (18 Dec)
 const ROW_FROM: Record<string, string> = { feed: "ForexFactory calendar", manual: "added by hand", import: "calendar file" };
 const ACTUAL_FROM: Record<string, string> = { fxstreet: "FXStreet", fxempire: "FXEmpire", manual: "by hand", import: "calendar file" };
@@ -100,11 +102,13 @@ function same(a: string, b: string) {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
-function authorized(request: Request, token: string) {
+// "team" = the connector's token; "mine" = the key of the private page Golden Mine (golden-mine/store.ts): the same connector with that page's two tools
+function access(request: Request, token: string): "team" | "mine" | null {
   const h = request.headers.get("authorization") ?? "";
   const bearer = h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : "";
   const q = new URL(request.url).searchParams.get("key") ?? "";
-  return (!!bearer && same(bearer, token)) || (!!q && same(q, token));
+  if ((!!bearer && same(bearer, token)) || (!!q && same(q, token))) return "team";
+  return isMineKey(bearer) || isMineKey(q) ? "mine" : null;
 }
 
 const iso = (v: unknown) => {
@@ -1246,7 +1250,7 @@ function inLine<T>(name: string, run: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-async function handle(db: Db, pub: Db, m: Msg) {
+async function handle(db: Db, pub: Db, m: Msg, mine: boolean) {
   const ok = (result: unknown) => ({ jsonrpc: "2.0", id: m.id, result });
   const err = (code: number, message: string) => ({ jsonrpc: "2.0", id: m.id ?? null, error: { code, message } });
   if (m.id === undefined) return null; // notification: nothing to answer
@@ -1259,10 +1263,12 @@ async function handle(db: Db, pub: Db, m: Msg) {
     case "ping":
       return ok({});
     case "tools/list":
-      return ok({ tools: TOOLS });
+      return ok({ tools: mine ? [...TOOLS, ...MINE_TOOLS] : TOOLS });
     case "tools/call": {
       const name = typeof m.params?.name === "string" ? m.params.name : "";
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
+      // the two tools of the private page: only with its own key, never kept, and nothing of them in the log. Every other connection does not know them
+      if (mine && MINE_TOOLS.some((t) => t.name === name)) { const r = mineTool(name, args); return ok({ content: [{ type: "text", text: r.text }], ...(r.error ? { isError: true } : {}) }); }
       // timing log (22 Dec, speed): site.log gets "[mcp] tool total: golden data / work / answer" for every call
       const timing = { dataMs: 0 }, t0 = performance.now();
       // the same question again within a minute, on the same kept Golden copy: the answer worked out then (22 Dec, speed);
@@ -1299,7 +1305,8 @@ async function handle(db: Db, pub: Db, m: Msg) {
 export async function POST(request: Request) {
   const token = process.env.MCP_TOKEN, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!token || !url || !key) return Response.json({ error: "MCP_TOKEN / SUPABASE_SERVICE_ROLE_KEY not set on the server" }, { status: 503 });
-  if (!authorized(request, token)) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  const who = access(request, token);
+  if (!who) return Response.json({ error: "unauthorized" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
 
   let body: Msg | Msg[];
   try { body = JSON.parse(await request.text()); } catch {
@@ -1309,10 +1316,10 @@ export async function POST(request: Request) {
   const pubKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const pub = pubKey ? createClient(url, pubKey, { auth: { persistSession: false } }) : db;
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handle(db, pub, m)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handle(db, pub, m, who === "mine")))).filter(Boolean);
     return out.length ? Response.json(out) : new Response(null, { status: 202 });
   }
-  const out = await handle(db, pub, body);
+  const out = await handle(db, pub, body, who === "mine");
   return out ? Response.json(out) : new Response(null, { status: 202 });
 }
 

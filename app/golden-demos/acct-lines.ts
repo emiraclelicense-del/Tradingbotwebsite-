@@ -16,6 +16,7 @@
 import { qMoney, splitQ } from "./quarter";
 import { COST, type LotPlan, type Row } from "./engine";
 import { lotDown, type FourData } from "./four";
+import { heldLots, lotSaid } from "./lot-cards";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
 import { seenMs } from "./seen";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
@@ -39,7 +40,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
   const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
   // the closed balance at a minute: the account + the trades placed so far that closed before it
   const balAt = (m: number) => { let b = B; for (const o of T) { const qm = o.qo ? qMoney(o, o.lotS).made : 0; if (o.x < m) b += o.v - qm; if (o.qo && o.qo.m < m) b += qm; } return b; };
-  let curDay = "", dayBal = B, curKey = "", keyBal = B, f = 1, capped = 0, cut = 0, open: STrade[] = [];
+  let curDay = "", dayBal = B, curKey = "", keyBal = B, f = 1, capped = 0, cut = 0, open: STrade[] = [], held: STrade[] = []; const guard = ts.some((t) => t.lk);
   for (const t of ts) {
     if (t.day !== curDay) { curDay = t.day; dayBal = balAt(minOf(t.day)); }
     const key = mode === "weekly" ? tradingWeekOf(t.day) : t.day;
@@ -49,13 +50,16 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       f = mode === "ladder" ? ladderStep(keyBal, A) : mode === "weekly" ? Math.max(0, keyBal / A) : 1;
       if (mode !== "fixed") steps.set(Math.round(f * 1e4) / 1e4, (steps.get(Math.round(f * 1e4) / 1e4) ?? 0) + 1);
     }
-    const plan = t.lot; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
+    // 2 Jan 2027: the lot cards of Golden Harvest with their guard: the balance of the Ladder step and the lots open on that side now
+    const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > at);
+    const ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf, planC = ls ? (t.lc ?? t.lot) : t.lc ?? null; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
     l = Math.max(0.01, lotDown(l));
-    // 28 Dec setup: the side limit reads the lot without the Afternoon lots (lc), at the same step
+    // 28 Dec setup: the side limit reads the lot without the Afternoon lots (lc), at the same step. 2 Jan 2027: also without the four lot cards
+    // (they change only the lot: no trade is left out or added because of them)
     let lC = l;
-    if (t.lc != null && t.lc !== plan) { let c = mode === "ladder" ? t.lc * f : t.lc * spec.x * f; if (mode === "weekly" && c > WEEKLY_MAX * t.lc) c = WEEKLY_MAX * t.lc;
+    if (planC != null && planC !== plan) { let c = mode === "ladder" ? planC * f : planC * spec.x * f; if (mode === "weekly" && c > WEEKLY_MAX * planC) c = WEEKLY_MAX * planC;
       if (spec.cap3 && t.stopD != null && t.stopD > 0) c = Math.min(c, 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100)); lC = Math.max(0.01, lotDown(c)); }
     if (limit != null) {
       if (t.rs == null) { noStop.push(t); continue; }
@@ -67,8 +71,8 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
-    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}) };
-    T.push(st); if (st.x > st.s0) open.push(st);
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}) };
+    T.push(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
   }
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
   const stopped: STrade[] = [];

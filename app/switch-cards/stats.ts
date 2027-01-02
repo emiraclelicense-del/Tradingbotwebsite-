@@ -35,13 +35,14 @@ export function planTrades(p: SwProduct, data: GoldenData, ov: Set1): PTrade[] {
   return [...Q, ...(x.acctOpen ?? [])];
 }
 
-export type Line = { T: Map<string, { v: number; lot: number; run: boolean }>; P: Map<string, PTrade>; day: Map<string, number>; side: Side };
+// f (2 Jan 2027) = what the lot cards of Golden Harvest made of the lot in the plan (lot-cards.ts)
+export type Line = { T: Map<string, { v: number; lot: number; run: boolean; f: number }>; P: Map<string, PTrade>; day: Map<string, number>; side: Side };
 const idOf = (t: PTrade) => `${t.key}|${t.s0}`;
 export function lineOf(p: SwProduct, P: PTrade[], data: GoldenData, from: number, to: number): Line {
   const X = P.filter((t) => t.s0 * 60000 >= from && t.s0 * 60000 < to), day = new Map<string, number>(), T: Line["T"] = new Map();
   if (!X.length) return { T, P: new Map(), day, side: { usd: 0, losing: 0, fall: 0, n: 0 } };
   const L = acctLine(X, { ...SPEC[p], start: startOf(data, p, from, to) }, "ladder", data.four);
-  for (const t of L.T) { T.set(idOf(t), { v: t.v, lot: t.lotS, run: !!t.run }); if (!t.run) for (const [d, v] of dayMoney(t)) day.set(d, (day.get(d) ?? 0) + v); }
+  for (const t of L.T) { T.set(idOf(t), { v: t.v, lot: t.lotS, run: !!t.run, f: t.ls?.all ?? 1 }); if (!t.run) for (const [d, v] of dayMoney(t)) day.set(d, (day.get(d) ?? 0) + v); }
   return { T, P: new Map(X.map((t) => [idOf(t), t])), day, side: { usd: L.profit, losing: L.losingDays, fall: L.eq.peak.usd, n: [...T.values()].filter((t) => !t.run).length } };
 }
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -54,7 +55,7 @@ export function compare(a: Line, b: Line): StatPer {
     if (!x && !y) continue;
     if (!o || (x && !y)) put(t, of(t, "taken", k));
     else if (!x && y) put(t, of(t, "skipped", k));
-    else if (Math.abs(o.lot - t.lot) > 1e-9 || Math.abs(o.v1 - t.v1) >= 0.5 || (o.qo?.px ?? 0) !== (t.qo?.px ?? 0)) put(t, of(t, "changed", k)); }
+    else if (Math.abs(o.lot * (b.T.get(k)?.f ?? 1) - t.lot * (a.T.get(k)?.f ?? 1)) > 1e-9 || Math.abs(o.v1 - t.v1) >= 0.5 || (o.qo?.px ?? 0) !== (t.qo?.px ?? 0)) put(t, of(t, "changed", k)); }
   for (const [k, t] of b.P) if (!a.P.has(k) && b.T.has(k)) put(t, of(t, "skipped", k));
   let helped = 0, hurt = 0, skipped = 0, taken = 0, changed = 0, won = 0, sum = 0;
   const days = [...D].sort((x, y) => y[0].localeCompare(x[0])).map(([day, trades]): StatDay => {

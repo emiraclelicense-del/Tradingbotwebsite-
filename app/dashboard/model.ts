@@ -3,12 +3,13 @@
 // every product the same way.
 import { BLANK, ONE_LOT, COST, gridSw, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
-import { ptOf, sizeTrades, type PTrade } from "../golden-demos/planner";
+import type { LotSaid } from "../golden-demos/lot-cards";
+import { sizeTrades, type PTrade } from "../golden-demos/planner";
 import { qAt } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, HV_BO_RISK, hvBoOn, hvGolden, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
+import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -88,7 +89,7 @@ export type G = ReturnType<typeof gridOf>;
 // one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
 // acct / acctNoTests (24 Dec, the account cards on the dashboard): the trades of the product's Fixed / Ladder / Weekly card, as on
 // its own page (Golden Signals: with and without the three tests; Golden Grid: worked out from g)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; acctOpen?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row>; bo?: BoRow[] };
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; acctOpen?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row>; bo?: BoRow[]; said?: Map<string, LotSaid> };   // said (2 Jan 2027): what the lot cards of Golden Harvest and their guard did with a trade
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "breakout") return breakoutProd(data, grid);
@@ -114,41 +115,34 @@ export function signalsProd(src: ReturnType<typeof planSources>, grid: G): Prod 
 // Golden Harvest with a set of switches (hs): the page's own (hvSw), or one of them another way for the figures on the switch cards
 export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = planSources(data)): Prod {
   const tier = new Map<string, string>(), lot = new Map<string, number>();
-  const hg = hvGolden(data, hs, "all", "", "", loading), rec0 = hvRecord(hg, src, hs), rec = sizeTrades(rec0, 1, HV_ACCT, "none", true).T;
+  const hg = hvGolden(data, hs, "all", "", "", loading), rec0 = hvRecord(hg, src, hs);
   const by = new Map<string, Row>(), mapNet = new Map<string, number>(), mapX = new Map<string, number>();
   for (const r of hg.all) by.set(keyOf(r), r);
   for (const { r, tier: t } of src.wide) { by.set(keyOf(r), r); tier.set(keyOf(r), t); }
   for (const { r } of src.tests) { by.set(keyOf(r), r); tier.set(keyOf(r), "Test"); }
-  // 24 Dec: the Golden Breakouts at $300 (Harvest switch hbo)
+  // 24 Dec: the Golden Breakouts (Harvest switch hbo), at $300 or $500 at the first stop (hbo5)
   const boT = src.bo().filter((b) => b.taken && hvBoOn(hs, b));
   for (const b of boT) { by.set(b.key, boRowOf(b)); tier.set(b.key, "Breakout"); }
   // 28 Dec: the row of a trade = the row the plan picked (its lot, result and exit), also for a signal's or test's trade that the
   // plan takes as a Golden Grid trade or on the Reclaim line: the other row of the same key has another exit
   const picks = hvPicks(hg, src, hs);
   for (const [k, p] of picks) by.set(k, p.r);
-  const rows: Row[] = [];
-  for (const t of rec) { const r = by.get(t.key); if (!r) continue; rows.push(r); lot.set(t.key, t.lotS); mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); if (!tier.has(t.key)) tier.set(t.key, "Grid"); }
   // the trades still open (not in the record yet): their plan lot (the Harvest page's lot plan, hvPicks) with the same 3 % cut; a
   // trade cut to 0 is not placed
   // 29 Dec: with its lot without the Afternoon lots for the 7% side limit (lc), as the closed trades have it (hvRecord): without it a
   // trade counted larger while it was open than once closed, and an earlier trade's place changed when others closed
-  const open = new Map<string, [Row, number, number | undefined]>(), acctOpen: PTrade[] = [];
-  for (const [k, p] of picks) if (p.r.rl && p.r.rl.pl == null) open.set(k, [p.r, p.lot, p.af]);
-  for (const [k, [r, l0, af]] of open) {
-    const pt = ptOf({ ...r, rl: { ...r.rl!, pl: 0 } } as Row, l0, 0), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : l0;
-    if (!(l > 0)) continue;
-    rows.push(r); lot.set(k, l); if (!tier.has(k)) tier.set(k, "Grid");
-    const t = openPT(r, l0); if (t) { if (af != null && af !== 1) t.lc = l0 / af; acctOpen.push(t); }
+  // 2 Jan 2027: the open trades are sized together with the closed ones (the guard of the lot cards counts the lots open on a side)
+  let acctOpen: PTrade[] = []; const openRow = new Map<string, Row>();
+  for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; openRow.set(k, p.r); acctOpen.push(t); }
+  for (const b of boT) { if (b.x != null) continue; const t = boPT(b, hvBoRisk(hs, b)); if (t) { openRow.set(b.key, by.get(b.key)!); acctOpen.push(t); } }
+  const rows: Row[] = [], said = new Map<string, LotSaid>();
+  for (const t of sizeTrades([...rec0, ...acctOpen], 1, HV_ACCT, "none", true).T) {
+    const o = t.run ? openRow.get(t.key) : undefined, r = o ?? by.get(t.key); if (!r) continue;
+    rows.push(r); lot.set(t.key, t.lotS); if (t.ls) said.set(t.key, t.ls); if (!o) { mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); } if (!tier.has(t.key)) tier.set(t.key, "Grid");
   }
-  for (const b of boT) {
-    if (b.x != null) continue;
-    const pt = boPT(b, HV_BO_RISK), l = pt ? sizeTrades([pt], 1, HV_ACCT, "none", true).T[0]?.lotS ?? 0 : 0;
-    if (!(l > 0)) continue;
-    rows.push(by.get(b.key)!); lot.set(b.key, l);
-    const t = boPT(b, HV_BO_RISK); if (t) acctOpen.push(t);
-  }
+  acctOpen = acctOpen.filter((t) => lot.has(t.key));
   // the account card: the record (its closed breakouts count in the 7% side limit while they were open, as every trade)
-  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, acctOpen, rowOf: by, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, acctOpen, rowOf: by, said, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)

@@ -8,6 +8,7 @@ import { waitRows, type Waits } from "../golden-demos/waiting";
 import { COST, GRID_SW, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
 import { nowSw } from "../golden-demos/switch-log";
 import { minutePx } from "../golden-demos/four";
+import { lotText } from "../golden-demos/lot-cards";
 import { HV_NEW, HV_SW, hvSw } from "../golden-harvest/harvest";
 import type { AcctMode } from "../golden-demos/acct-lines";
 import { boKey } from "../golden-breakout/breakout";
@@ -84,6 +85,8 @@ export function openBlock(data: GoldenData, now: number): (play: number, side: s
   return (play, side, t) => { const m = Math.floor(t / MIN) * MIN; return now - m < SETTLE && loose.some((l) => l.play === play && l.side === side.toLowerCase() && l.t <= m && m - l.t <= 5 * MIN); };
 }
 
+/** 2 Jan 2027: what the lot cards of Golden Harvest and their guard said for the trades of the last text, by key (kept by scripts/demo-feed.ts) */
+export const lotNotes = new Map<string, string>();
 /** given = the trades the last text had open: one the account already has is never held back */
 export const demoFeedText = (data: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string> = new Set()): string => feedOf(data, live, product, from, mode, given).text;
 function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: string, mode: AcctMode, given: Set<string>) {
@@ -99,6 +102,7 @@ function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: stri
   const out: string[] = [`H|1|${now}|${clean(data.readAt ?? "")}|${bk.pxT ? Date.parse(bk.pxT) : ""}|${f2(bk.px, 3)}|${product}|${mode}|${from}|${L?.n ?? 0}|${f2(L?.profit)}|${L?.fNow ?? ""}`];
   const form = product === "grid" ? qzOf(data, "demo", now)?.form(tradingDayOf(now)) ?? null : null, keep = p.g.quarter?.now?.keep ? "1" : "0";
   const key = (r: Row) => clean(r.tk ?? r.key), Q: string[] = [];
+  lotNotes.clear(); for (const t of L?.T ?? []) if (t.ls && Object.keys(t.ls.f).length) lotNotes.set(clean(t.key), lotText(t.ls));
   // 28 Dec: a signal is one trade of its minute (the higher chart first), so it is only known when that minute is over: M6 was the
   // signal at 11:03:18 and M12 at 11:03:26, and Golden Signals had already sold M6 (Golden Harvest at the signal's lot). A signal or a
   // test trade is given to the accounts once its entry minute has ended (and its rows had 3 seconds to arrive)

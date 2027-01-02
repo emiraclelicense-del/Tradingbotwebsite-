@@ -29,6 +29,8 @@ function bars(t: number[], h: number[], l: number[], c: number[], lastT: number,
   while (out.length && out[out.length - 1].end * 60 > lastT + 60) out.pop();   // the newest candle only once it is complete
   return out;
 }
+// the 4-hour candle of a minute, counted from 17:00 New York
+const ny4 = (m: number): [number, number] => { const s = tradingDayStart(tradingDayOf(m * 60000)) / 60000, a = s + Math.floor((m - s) / 240) * 240; return [a, a + 240]; };
 const fixed = (n: number) => (m: number): [number, number] => { const a = m - (m % n); return [a, a + n]; };
 const turned = (B: Bar[]): Ev[] => { let s = 0; return B.map((b, i) => { if (i >= RW.n) { let hi = -Infinity, lo = Infinity; for (let k = i - RW.n; k < i; k++) { if (B[k].h > hi) hi = B[k].h; if (B[k].l < lo) lo = B[k].l; } s = b.c > hi ? 1 : b.c < lo ? -1 : s; } return { end: b.end, s }; }); };
 
@@ -37,7 +39,7 @@ const turned = (B: Bar[]): Ev[] => { let s = 0; return B.map((b, i) => { if (i >
  *  the mean range of the 20 finished trading days before it (point 3) */
 export function buildRetrace(t: number[], h: number[], l: number[], c: number[], eur: { t: number[]; c: number[] } | null, usual: (day: string) => number | null | undefined, from: number, lastT: number): { base: number; s: string; eurT: number } {
   const base = Math.floor(from / 60), end = Math.floor(lastT / 60) + 1, eurT = eur?.t.length ? eur.t[eur.t.length - 1] : 0;
-  const h4 = bars(t, h, l, c, lastT, (m) => { const s = tradingDayStart(tradingDayOf(m * 60000)) / 60000, a = s + Math.floor((m - s) / 240) * 240; return [a, a + 240]; });
+  const h4 = bars(t, h, l, c, lastT, ny4);
   const h1 = bars(t, h, l, c, lastT, fixed(60)), t30 = turned(bars(t, h, l, c, lastT, fixed(30))), t60 = turned(h1);
   let e20 = NaN, e50 = NaN;
   const tr = h4.map((b) => { if (Number.isNaN(e20)) { e20 = b.c; e50 = b.c; } else { e20 += (2 / 21) * (b.c - e20); e50 += (2 / 51) * (b.c - e50); } return { end: b.end, s: b.c < e50 && e20 < e50 ? -1 : b.c > e50 && e20 > e50 ? 1 : 0 }; });
@@ -69,6 +71,22 @@ export function buildRetrace(t: number[], h: number[], l: number[], c: number[],
   return { base, s: out, eurT };
 }
 export type RetraceData = ReturnType<typeof buildRetrace>;
+
+/** 2 Jan 2027 (team note, Golden Harvest's card "4-hour MACD lot"): the turns of the MACD 12, 26, 9 on the closes of the closed 4-hour candles
+ *  from 17:00 New York: [the minute the candle closed (unix), the side from there on: 1 up = the MACD line above its signal line, -1 down].
+ *  The averages start with the first candle (1 September); a candle with the two lines equal keeps the side before it */
+export function buildMacd(t: number[], h: number[], l: number[], c: number[], lastT: number): [number, number][] {
+  return macdTurns(bars(t, h, l, c, lastT, ny4).map((b) => [b.end, b.c]));
+}
+export function macdTurns(closes: [number, number][]): [number, number][] {
+  const out: [number, number][] = []; let a = NaN, b = NaN, g = NaN, side = 0;
+  for (const [end, c] of closes) {
+    if (Number.isNaN(a)) { a = c; b = c; g = 0; continue; }
+    a += (2 / 13) * (c - a); b += (2 / 27) * (c - b); const m = a - b; g += (2 / 10) * (m - g);
+    const s = m > g ? 1 : m < g ? -1 : side; if (s !== side) { side = s; out.push([end, s]); }
+  }
+  return out;
+}
 
 const RW31_MS = Date.parse(RW31_LIVE);
 /** the reading at an entry (unix ms) for a side (1 buy, -1 sell): true = left out, "old" = the EURUSD candles are too old, false = no.

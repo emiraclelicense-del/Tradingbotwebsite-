@@ -4,7 +4,7 @@
 // only the last days are read each time: the same candles, the same answer.
 import { beforeDayOpen, tradingDayOf } from "./trading-day";
 import { buildFour } from "./golden-demos/four";
-import { buildRetrace } from "./golden-demos/retrace";
+import { buildMacd, buildRetrace } from "./golden-demos/retrace";
 import { buildBreakouts } from "./golden-breakout/breakout";
 
 const FROM = "2026-09-01T00:00:00Z";
@@ -157,6 +157,7 @@ export async function dayRanges(db: any, keep = false) {
   // 17 Dec four switches: aligned charts (switch 2) and the day's move / stall (switch 3), see golden-demos/four.ts
   const four = buildFour(T, O, H, L, C, Date.parse("2026-10-01T00:00:00Z") / 1000, lastT);
   four.rw = buildRetrace(T, H, L, C, eur.length ? { t: eur.map((x) => Math.floor(Date.parse(x.t) / 1000)), c: eur.map((x) => Number(x.c)) } : null, (d) => days[d]?.a, Date.parse("2026-10-20T00:00:00Z") / 1000, lastT);
+  four.mc = buildMacd(T, H, L, C, lastT);   // 2 Jan 2027: Golden Harvest's 4-hour MACD lot
   const sh: Record<string, number> = Object.fromEntries([...shV].map(([k, v]) => [k, Math.sign(v)]));
   // 20 Dec versions pack (R1 trend side, R5 ATR 14): the daily candles of the trading days (17:00 to 17:00 New York, Monday to
   // Friday) from the same 1-minute candles: d1[day] = [open, high, low, close]; the day still running is the last

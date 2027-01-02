@@ -3,6 +3,7 @@
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
+import { heldLots, lotSaid, type LotCards, type LotSaid } from "./lot-cards";
 import { dayMoney, qMoney, splitQ } from "./quarter";
 import { stopOf } from "./stop-of";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
@@ -28,7 +29,9 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   // the quarter held on (paper, quarter.ts): the minute and the price it leaves at, t1 = the first target's minute
   qo?: { m: number; px: number; t1: number; open?: boolean };
   // 28 Dec setup: the plan lot the 7% side limit reads when it differs from lot (Golden Grid: without the Afternoon lots)
-  lc?: number };
+  lc?: number;
+  // 2 Jan 2027: what the four lot cards of Golden Harvest read at the entry (lot-cards.ts); their factors are not in lot / lc, and the 7% side limit does not read them
+  lk?: LotCards };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -50,19 +53,20 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : (r.map0 ??
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
 // starting lot); harvest: rounded down to 0.01 and cut to the 3 % risk of the balance; a trade at 0 lots is not placed
 export type Comp = "none" | "daily" | "weekly";
-export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number };
+export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number; ls?: LotSaid };
 export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp = "none", harvest = false, capX = PLAN.capX) {
   const ts = [...T].sort((a, b) => a.s0 - b.s0), out: STrade[] = [];
   const keyOf = (t: PTrade) => (comp === "weekly" ? tradingWeekOf(t.day) : t.day);
   const startOf = (k: string) => Math.floor(tradingDayStart(k) / 60000);
-  let i = 0, capped = 0, cut = 0, skipped = 0;
+  let i = 0, capped = 0, cut = 0, skipped = 0, held: STrade[] = [];   // held = the trades still open (the guard of Golden Harvest's lot cards)
   while (i < ts.length) {
     const k = keyOf(ts[i]), s = startOf(k);
     // the balance at the start of the day / week: the account + every trade closed before it
     let bal = account; for (const o of out) if (o.x < s) bal += o.v;
     const fct = comp === "none" ? 1 : Math.max(0, bal / account);
     for (; i < ts.length && keyOf(ts[i]) === k; i++) {
-      const t = ts[i], base = m * t.lot; let l = base * fct, cp = false, ct = false;
+      const t = ts[i]; held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > t.s0);
+      const ls = t.lk ? lotSaid(t.lk, t.dir, bal, heldLots(held, t.dir, t.s0)) : undefined, base = m * t.lot * (ls?.all ?? 1); let l = base * fct, cp = false, ct = false;
       if (comp !== "none" && l > capX * base) { l = capX * base; cp = true; }
       if (harvest) {
         if (t.stopD != null && t.stopD > 0) { const mx = (PLAN.riskPct / 100) * (comp === "none" ? account : bal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
@@ -70,7 +74,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
         if (l <= 0) { skipped++; continue; }
       }
       if (cp) capped++; if (ct) cut++;
-      out.push({ ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct });
+      const st: STrade = { ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct, ...(ls ? { ls } : {}) }; out.push(st); held.push(st);
     }
   }
   return { T: out, capped, cut, skipped };

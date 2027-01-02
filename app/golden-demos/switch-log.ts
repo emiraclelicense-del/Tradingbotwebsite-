@@ -19,12 +19,16 @@ export const RW31_LIVE = "2026-12-31T09:00:00Z";
 // 31 Dec (team note): NY first hour release lets a Reclaim through in the dot Bear→Range too, as before in Bull→Range. The pages count it on
 // every day since 26 October; the demo accounts (asBooked) for the trades entered from this minute on
 export const NYR31_LIVE = "2026-12-31T11:30:00Z";
+// 2 Jan 2027 (team note): Golden Harvest's Reclaim M5-M6 line at 0.45, its Golden Breakouts at $500 and the four lot cards with a guard: for the
+// trades entered from Monday 4 January 04:00 PKT on
+export const JAN4_LIVE = "2027-01-03T23:00:00Z";
 const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
 export const SW_START: SwChange[] = [
   ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
   ...c30("harvest", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
   ...c30("signals", [], ["qc", "qd", "qe"]),
   { at: RW31_LIVE, p: "signals", k: "rws", on: true },
+  ...["hrm45", "hbo5", "r24", "bo3", "m4l", "gx"].map((k): SwChange => ({ at: JAN4_LIVE, p: "harvest", k, on: true })),
 ];
 
 const okChange = (x: unknown): x is SwChange => { const c = x as SwChange; return !!c && Number.isFinite(Date.parse(c.at)) && (c.p === "grid" || c.p === "harvest" || c.p === "signals") && typeof c.k === "string" && /^[a-z0-9]{1,8}$/i.test(c.k) && typeof c.on === "boolean"; };

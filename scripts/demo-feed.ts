@@ -19,7 +19,7 @@
 // usage: node demo-feed.mjs <grid|signals|harvest|breakout> <out dir> <from,from,...> [data url] [check|wait]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { addKm, type GoldenData } from "../app/golden-demos/engine";
-import { demoFeedText, keepMissing, recentRows, rowKeys, waitList } from "../app/dashboard/demo-feed";
+import { demoFeedText, keepMissing, lotNotes, recentRows, rowKeys, waitList } from "../app/dashboard/demo-feed";
 import type { Product } from "../app/dashboard/model";
 import type { Waits } from "../app/golden-demos/waiting";
 import { tradingDayOf } from "../app/trading-day";
@@ -107,6 +107,12 @@ for (const from of froms) {
   const { text, kept } = keepMissing(last, demoFeedText(full ? data : recentRows(data, from), [], p, from, "ladder", given), rowKeys(data), Date.now());
   if (kept.length) { const keys = kept.map((l) => l.split("|").slice(0, 2).join(" ")).join(", "), kf = `${out}/kept_${p}.txt`; if (text0(kf).trimEnd().split("\n").at(-1)?.slice(25) !== keys) appendFileSync(kf, `${new Date().toISOString()} ${keys}\n`); }
   putFile(file, text);
+  // 2 Jan 2027: what the lot cards and their guard said for each new trade of Golden Harvest, kept one line a trade (again when its lot changes)
+  if (lotNotes.size) {
+    const lf = `${out}/lots_${p}.txt`, was = new Map(text0(lf).split("\n").filter(Boolean).map((l) => [l.split("|")[1], l.slice(l.indexOf("|") + 1)])), add: string[] = [];
+    for (const l of text.split("\n")) { const f = l.split("|"); if (f[0] !== "O" || !lotNotes.has(f[1])) continue; const s = `${f[1]}|${f[3]}|${lotNotes.get(f[1])}`; if (was.get(f[1]) !== s) add.push(`${new Date().toISOString()}|${s}`); }
+    if (add.length) appendFileSync(lf, `${add.join("\n")}\n`);
+  }
   done.push(`${from}: ${text.split("\n").filter((l) => l.startsWith("O|")).length} open`);
 }
 console.log(`${new Date().toISOString()} ${p}: ${done.join(", ")}, data ${data.readAt ?? ""} mark ${res.headers.get("x-mark") || "-"}${full ? " all rows" : ""}${res.headers.get("x-ms") ? ` (${res.headers.get("x-ms")} ms)` : ""}, ${Math.round((Date.now() - t0) / 100) / 10} s`);

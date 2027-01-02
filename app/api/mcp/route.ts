@@ -67,6 +67,7 @@ import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day"
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
+import { LOT_KEYS, LOT_NAME, LOT_SET, lotRows } from "../../golden-demos/lot-cards";
 import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, hvSw, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
@@ -406,6 +407,7 @@ const TOOLS = [
         from: { type: "string", description: "custom period: first trading day YYYY-MM-DD" },
         to: { type: "string", description: "custom period: last trading day YYYY-MM-DD" },
         switches: { type: "string", description: "change Harvest switches from their default, e.g. 's2=off,dtp=off'. Keys: " + Object.keys(HV_SW).join(", ") + " (hp1-hp4 = the 24 Dec new lot plan items 1-4)" },
+        lot_cards: { type: "boolean", description: "2 Jan 2027 team note, part A: the trades on which one of the four lot cards acted (Reclaim 24-hour lot, Three breakouts double lot, 4-hour MACD lot, Grid lots x 1.25 with room), newest first, at the lots asked for with 'lots': place, breakouts open, side and age of the 4-hour turn, lots open on that side, limit, factor of each card, lot (at most 400; trades = booked: the demo account's own decisions)" },
         paper_lines: { type: "string", description: "yes = also work out the 24 Dec item 7 lines beside it since 26 Oct (the plan as before, Bounces at tide 0 at half lot, tide 0/1 with no same-side trade in the 60 minutes before at half lot, the Rebound two-close stop); a few seconds" },
       },
     },
@@ -1096,7 +1098,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       basis: "Golden Map exit, after $17 a lot round trip; trades by entry; equity = closed balance + open trades at every 1-minute close and at the worst price inside the minute; the part out at the first target (Run / Split 50 %, Guard 30 %) closed at that minute",
       lot_plan: { golden_grid_base: HV_LOTS.gate, top: sw.hp1 ? HV_NEW.top : HV_LOTS.top, core: HV_LOTS.core, wide: HV_LOTS.wide, test: HV_LOTS.test, max_risk_a_trade_pct: 3,
         new_plan_24dec: { item1_top_at_0_25: sw.hp1, item2_reclaim_m5_m6_line_at_0_3: sw.hp2, item3_reclaim_new_york_no_extra_lot: sw.hp3, item4_signal_steers_120_min: sw.hp4, hour_lots_24dec: sw.hl,
-          rules: `item 1: Top at ${HV_NEW.top} (was ${HV_LOTS.top}); item 2: the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${HV_NEW.rm} or the trade's Golden Grid lot on Harvest if larger, result = the Golden Map of the Golden Grid row, the Reclaim M5-M6 list dropped (its other trades at the Golden Grid lot); item 3: the Reclaim New York test dropped (taken only as a Golden Grid trade); item 4: a Community view signal (Top or the Reclaim M5-M6 line) steers every trade but Top for ${HV_NEW.steerMin} minutes after its entry minute, same side x${HV_NEW.same}, against x${HV_NEW.against}, the latest signal only, a trade in the signal's own minute not changed by it; item 5: the factors multiplied, rounded down once to 0.01 (at least 0.01), 3% cap on the starting balance, Core 0.2 at 05:00-08:59 PKT and Break M5 at 0.1 stay`,
+          rules: `item 1: Top at ${HV_NEW.top} (was ${HV_LOTS.top}); item 2: the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${sw.hrm45 ? HV_NEW.rm45 : HV_NEW.rm} or the trade's Golden Grid lot on Harvest if larger, result = the Golden Map of the Golden Grid row, the Reclaim M5-M6 list dropped (its other trades at the Golden Grid lot); item 3: the Reclaim New York test dropped (taken only as a Golden Grid trade); item 4: a Community view signal (Top or the Reclaim M5-M6 line) steers every trade but Top for ${HV_NEW.steerMin} minutes after its entry minute, same side x${HV_NEW.same}, against x${HV_NEW.against}, the latest signal only, a trade in the signal's own minute not changed by it; item 5: the factors multiplied, rounded down once to 0.01 (at least 0.01), 3% cap on the starting balance, Core 0.2 at 05:00-08:59 PKT and Break M5 at 0.1 stay`,
           item4_since_26_oct: hvSteerCount(g, src, sw) } },
       switch_board: Object.fromEntries(HV_FAMILIES.map(([fam, , l]) => [fam, Object.fromEntries(l.map(([k, n]) => [n, sw[k] ? "on" : "off"]))])),
       // 28 Dec (team note 1): Move-day targets on Harvest's Golden Grid trades, its settings, and with / without by day on request
@@ -1116,6 +1118,10 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
           lowest_equity: m2(hv.stop.lowest), lowest_equity_utc: hv.stop.lowestT || null, closest_to_ten_pct_stop: { usd_above: m2(hv.stop.near10.usd), utc: hv.stop.near10.t || null, highest_closed_then: m2(hv.stop.near10.hi) }, touched: hv.stop.touched } } : null,
       // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start
       account_lines: per.length ? acctLinesJson(per, HV_SPEC, data.four) : null,
+      // 2 Jan 2027 (team note, part A): the lot cards with their guard
+      lot_cards: { on: Object.fromEntries(LOT_KEYS.map((k) => [LOT_NAME[k], sw[k]])), settings: { limits_by_balance: LOT_SET.limits.map(([b, n]) => ({ balance_from: b, lots: n })), grid_lots: LOT_SET.gx, reclaim_24h: LOT_SET.r24, three_breakouts: LOT_SET.bo3, macd: LOT_SET.m4l },
+        rule: "on its Golden Grid trades only; a raise counts only while fewer lots than the limit are open on that side (closed balance at the trading-day start); factors multiplied with all others and the Ladder step, rounded down once; the 7% side limit reads the lot without them",
+        ...(asked(a.lot_cards) && hv ? { trades: lotRows(hv.T).slice(0, 400).map((r) => ({ key: r.key, entry_utc: new Date(r.s0 * 60000).toISOString(), side: r.dir === 1 ? "buy" : "sell", place_24h: r.p == null ? null : Math.round(r.p * 1e4) / 1e4, breakouts_open: r.n, turn_4h: r.s ? { side: r.s > 0 ? "up" : "down", age_minutes: r.age } : null, lots_open_side: r.open, limit: r.limit, factors: Object.fromEntries(LOT_KEYS.filter((k) => r.f[k] != null).map((k) => [LOT_NAME[k], Math.round(r.f[k]! * 1e4) / 1e4])), lot: r.lot, ...(r.run ? { open: true } : {}) })) } : { trades: "ask with lot_cards: true" }) },
       // 24 Dec new lot plan, item 7: on paper since 26 Oct (no trade changes): the plan as before, two half-lot lines, the Rebound two-close stop
       paper_lines_since_26_oct: a.paper_lines === "yes" ? HV_PAPER.map((q) => { const h = hvStats(hvPaperRun(data, src, sw, q.k, hvGolden(data, sw, "all", "2026-10-26", "")), data.four, tier); return { line: q.label, ...(h ? sum(h.st) : {}) }; }) : "ask with paper_lines: yes (an engine run, a few seconds)"
     };

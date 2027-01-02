@@ -18,8 +18,9 @@ import { ppFigures } from "./paper-lines";
 import { mtPart, qAt, qAdd, quarterRun, qTagOf, withT1, type QNow, type QTag, type Quarter } from "./quarter";
 import { type QSw, type QZ } from "./quarter-switch";
 import { retraceAt } from "./retrace";
-import { NYR31_LIVE, RW31_LIVE, swAt, SW30_LIVE, swOf, tlAt, type SwChange, type SwData, type SwTl } from "./switch-log";
+import { JAN4_LIVE, NYR31_LIVE, RW31_LIVE, swAt, SW30_LIVE, swOf, tlAt, type SwChange, type SwData, type SwTl } from "./switch-log";
 import { ptOf, type STrade } from "./planner";
+import { turnAt, type LotCards } from "./lot-cards";
 import { alignedAt, atrAt, h4EmaAt, hourBars, lotDown, minutePx, stallAt, t1BeforeStop, tideAt, type FourData } from "./four";
 import { RECALC, recalcNote, low6, no1min, bounceOld, bounceRecalc, bounceGuard, olderVersion, bounceSource } from "./recalc-data";
 export { recalcNote, low6, no1min, bounceOld, bounceSource };
@@ -275,6 +276,8 @@ export const mdPre28 = (r: Row) => { const t = Date.parse(r.rl?.t0 ?? ""); retur
 export const SIG_M15_LIVE = "2026-12-22T21:55:00Z";
 export type SwitchLogRow = { at: string; where: "Golden Grid" | "Harvest" | "Golden Grid + Harvest" | "Golden Signals"; sw: string; to: "on" | "off" | "merged"; note: string };
 export const SWITCH_LOG: SwitchLogRow[] = [
+  { at: JAN4_LIVE, where: "Harvest", sw: "Reclaim M5-M6 line at 0.45 · Golden Breakouts at $500", to: "on", note: "2 Jan (team): in place of 0.3 and of $300 at the first stop; the demo account from Mon 4 Jan 04:00 PKT, the page on every day since 26 October" },
+  { at: JAN4_LIVE, where: "Harvest", sw: "Reclaim 24-hour lot · Three breakouts, double lot · 4-hour MACD lot · Grid lots x 1.25 with room", to: "on", note: "2 Jan (team, part A): four lot cards with one guard on the Golden Grid trades of Golden Harvest; a lot is raised only while fewer than 2 lots (balance of the morning under $60,000), 3 (under $75,000) or 4 are open on that side; only the lot changes: the 7% side limit reads the lot without them; the demo account from Mon 4 Jan 04:00 PKT" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Reclaim lot by zone size", to: "off", note: "28 Dec setup (3a / 4a): off on the page and the demo accounts; worked out and shown (switch card)" },
   { at: SETUP28_LIVE, where: "Golden Grid", sw: "3 · Pause after a stalled move", to: "off", note: "28 Dec setup (3b): off on the Golden Grid (stays on in Golden Harvest, 4g); worked out and shown" },
   { at: SETUP28_LIVE, where: "Golden Grid + Harvest", sw: "Bounce target at tide 4 · the $7 lock", to: "off", note: "28 Dec setup (3c / 4b): the $12 target stays on, its $7 lock off" },
@@ -1200,6 +1203,15 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   const boRaw = (r: Row) => { if (!r.rl) return 1; const t = Date.parse(r.rl.t0); if (!Number.isFinite(t)) return 1; const m = Math.floor(t / 60000), d = r.side.toLowerCase() === "buy" ? 1 : -1;
     let n = 0; for (const [s0, x, s] of boOpen()) if (s === d && s0 < m && x > m && ++n >= 2) return 1.25; return 1; };
   const boF = (r: Row) => (on1("bo2", bo2, r.rl?.t0) ? boRaw(r) : 1);
+  // 2 Jan 2027 (team note): what the lot cards of Golden Harvest read at a trade's entry (lot-cards.ts): the place of a Reclaim in the last 1,440
+  // 1-minute candles before the entry minute (the last closed price; the newest candle may still be on its way, at most 5 minutes), the
+  // Golden Breakouts open on its side, the newest turn of the 4-hour MACD
+  const lotRead = (r: Row): Omit<LotCards, "b2"> | null => { const t = Date.parse(r.rl?.t0 ?? ""); if (!Number.isFinite(t)) return null; const m = Math.floor(t / 60000), d = r.side.toLowerCase() === "buy" ? 1 : -1;
+    let n = 0, p: number | null = null; for (const [s0, x, s] of boOpen()) if (s === d && s0 < m && x > m) n++;
+    if (r.play === 3 && PX0) { let i = m - PX0.pb - 1, k = 0, hi = -Infinity, lo = Infinity, c = NaN; if (i >= PX0.c.length && i < PX0.c.length + 5) i = PX0.c.length - 1;
+      if (i < PX0.c.length) for (; i >= 0 && k < 1440; i--) { if (Number.isNaN(PX0.c[i])) continue; if (!k++) c = PX0.c[i]; if (PX0.h[i] > hi) hi = PX0.h[i]; if (PX0.l[i] < lo) lo = PX0.l[i]; }
+      if (k === 1440 && hi > lo) p = d === 1 ? (c - lo) / (hi - lo) : (hi - c) / (hi - lo); }
+    return { p, n, ...turnAt(data.four?.mc, m) }; };
   const afMap = new Map<string, AfDay>();
   // reading 5 counts the Golden Grid's taken trades: the server's list (data.gt, the same for every product and switch what-if),
   // else this run's own taken rows
@@ -2927,5 +2939,5 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // 17 Dec (B4): when these figures were worked out (UTC); a new time on every switch / filter change
   // Golden Dashboard: the dot of every H1 candle that closed in (from, to] (e = its close time, ms)
   const h1Dots = (from: number, to: number) => h1Turns(dtN).st.filter((x) => x.e > from && x.e <= to).map((x) => ({ e: x.e, dot: x.dot }));
-  return { quarter, qtSc, paperLines, ppDays, moveDay, goodMorning, mdLine: mdLn, mdU, mdS, mdE, gmU, gmS, rbTwo, nyLock, calculatedAt: new Date().toISOString(), book, h1Dots, exVal, exMs, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, lotFull, lotLc, boF, afF, boRaw, afRaw, afDayOf, bo2On: bo2, afOn: afl, baseLot: GRID_BASE_LOT, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
+  return { quarter, qtSc, paperLines, ppDays, moveDay, goodMorning, mdLine: mdLn, mdU, mdS, mdE, gmU, gmS, rbTwo, nyLock, calculatedAt: new Date().toISOString(), book, h1Dots, exVal, exMs, recRows, exDD, gdAll, spAll, s1, s2, s3, s4, s5a, s5b, s6a, s6b, lot6, ddStat, stDD, ddAll, ddWeeks, fourTable, lotBase, c1On, c1Stat, zlOn, lotOf, lotFull, lotLc, boF, afF, boRaw, afRaw, lotRead, afDayOf, bo2On: bo2, afOn: afl, baseLot: GRID_BASE_LOT, zlStat, swOn, h4At, h4Show, span, stMap, mapStat, v1, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS };
 }

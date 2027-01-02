@@ -14,6 +14,7 @@ import LotsBar, { LotsCtx, pctOf, type LotsMode } from "../golden-demos/lots-bar
 import AcctLinesCard from "../golden-demos/acct-lines-card";
 import { acctLine, HV_SPEC } from "../golden-demos/acct-lines";
 import QuarterCard from "../golden-demos/quarter-card";
+import LotList from "./lot-list";
 import { Q_FORMS, Q_NO_BO, qInPeriod } from "../golden-demos/quarter";
 import { planSources } from "../golden-signals/report";
 import SwitchBoard from "../switch-cards/switch-board";
@@ -102,7 +103,7 @@ export default function GoldenHarvestPage() {
     <SiteNav />
     <section className="hero"><div className="hero-copy"><p className="eyebrow">GOLDEN HARVEST · THE HARVEST DEMO ACCOUNT</p><h1>Golden <span>Harvest</span></h1>
       <AllDaysLine />
-      <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance), x1.3 aligned), a signal once at its signal lot (Top {sw.hp1 ? HV_NEW.top : HV_LOTS.top}; Core {HV_LOTS.core} when entered 05:00-08:59 PKT, else the base {HV_LOTS.gate} x1.3 when aligned; Wide the base {HV_LOTS.gate} x1.3 when aligned), {sw.hp2 ? `the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${HV_NEW.rm} or its Golden Grid lot if larger` : "the Reclaim M5-M6 list at 0.2"}, {sw.hp3 ? "Reclaim New York only as a Golden Grid trade" : `Reclaim New York at ${HV_LOTS.test}`}, Break M5 at {HV_LOTS.test}{sw.hp4 ? `; a Community view signal (Top or the Reclaim M5-M6 line) steers every other trade for ${HV_NEW.steerMin} minutes after its entry minute: same side x${HV_NEW.same}, against x${HV_NEW.against} (the latest signal only)` : ""}; no trade twice; the factors multiplied, lots rounded down once to 0.01 (at least 0.01) and cut to 3% of the starting balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
+      <p className="subhead">Every Golden Grid trade at the base lot {HV_LOTS.gate} (a Reclaim x min(3, 5.42 / stop distance), x1.3 aligned), a signal once at its signal lot (Top {sw.hp1 ? HV_NEW.top : HV_LOTS.top}; Core {HV_LOTS.core} when entered 05:00-08:59 PKT, else the base {HV_LOTS.gate} x1.3 when aligned; Wide the base {HV_LOTS.gate} x1.3 when aligned), {sw.hp2 ? `the Community view's Reclaim M5-M6 line (10:00-17:59 PKT) at ${sw.hrm45 ? HV_NEW.rm45 : HV_NEW.rm} or its Golden Grid lot if larger` : "the Reclaim M5-M6 list at 0.2"}, {sw.hp3 ? "Reclaim New York only as a Golden Grid trade" : `Reclaim New York at ${HV_LOTS.test}`}, Break M5 at {HV_LOTS.test}{sw.hp4 ? `; a Community view signal (Top or the Reclaim M5-M6 line) steers every other trade for ${HV_NEW.steerMin} minutes after its entry minute: same side x${HV_NEW.same}, against x${HV_NEW.against} (the latest signal only)` : ""}; no trade twice; the factors multiplied, lots rounded down once to 0.01 (at least 0.01) and cut to 3% of the starting balance at the stop. Golden Map exit, after the $17 cost. The switches on this page act on Harvest&apos;s trades only; the Golden Grid page and Golden Signals keep their own.</p></div></section>
 
     <LotsBar value={lots} onChange={setLots} acct={ACCT} name="Golden Harvest" skipped={hv?.line ? hv.line.refused.length + hv.line.noStop.length + hv.line.stopped.length : undefined} />
     <fieldset className="time-filter gm-timebar" aria-label="Period"><legend>Period</legend><div className="time-filter-buttons gm-time-buttons">
@@ -194,6 +195,8 @@ export default function GoldenHarvestPage() {
 
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
+
+    {hv && <LotList T={hv.T} on={sw} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
 
     {full && <section className="table-card"><div className="table-title"><h2>New lot plan (24 Dec) · signals steering and the lines beside it</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · the lines beside it change nothing on the board{pap.key === woKey ? <> · <button type="button" onClick={runPap} disabled={!src}>Work out again</button></> : null}</span></div>
       <p className="gm-plan-note">{steer ? <>Item 4: <b>{steer.signals}</b> Community view signals (Top and the Reclaim M5-M6 line, 10:00-17:59 PKT) · <b>{steer.up.toLocaleString("en-US")}</b> trades at x{HV_NEW.same} (same side) · <b>{steer.down}</b> at x{HV_NEW.against} (against), in the {HV_NEW.steerMin} minutes after a signal&apos;s entry minute (the latest signal only; Top keeps its lot).</> : "Item 4 (a signal steers the lots) is off on the board."}</p>

@@ -209,7 +209,7 @@ export function keepMissing(before: string, text: string, have: Set<string>, now
 
 // 28 Dec (waiting orders, on PAPER; scripts/demo-feed.ts "wait"): the levels near the price as the page would take them now, each with
 // its lot, stop and target ("wait"), or why the line refuses it. A level the rules skip is not in the list
-export type WaitLine = { key: string; st: string; play: number; tf: string; side: string; type: string; level: string; stop: string; lot: string; target: string; part: string; q: string; keep: string };
+export type WaitLine = { key: string; st: string; play: number; tf: string; side: string; type: string; level: string; stop: string; lot: string; target: string; part: string; q: string; keep: string; raw?: string; cap?: string; rs?: string };   // raw, cap, rs (2 Jan 2027, Room rule) = as in the Z line of an open trade
 export function waitList(data: GoldenData, w: Waits, product: Product, from: string, mode: AcctMode): { px: number; near: number; list: WaitLine[]; due: { key: string; until: number }[]; have: Set<string>; young: Set<string> } {
   const rows = recentRows(data, from), now = Date.now(), all = [...rows.script, ...rows.skipped, ...rows.brk, ...rows.rr.rb, ...rows.rr.rc], have = new Set<string>(all.map((x) => x.key));
   // 29 Dec: the rows whose entry minute is not over (+ 3 seconds): a signal's trade is not among the open trades yet (demoFeedText), so its row
@@ -229,14 +229,15 @@ export function waitList(data: GoldenData, w: Waits, product: Product, from: str
   const side = product === "grid" && nowSw("grid", data.swl, GRID_SW).ss ? sideAt(grid, book, now) : null;   // 31 Dec: only while Side stop is on
   const line = new Map(text.split("\n").filter((l) => /^[OS]\|/.test(l)).map((l) => [l.split("|")[1], l.split("|")]));
   const quarter = new Map(text.split("\n").filter((l) => l.startsWith("Q|")).map((l) => [l.split("|")[1], l.split("|")]));
+  const room = new Map(text.split("\n").filter((l) => l.startsWith("Z|")).map((l) => [l.split("|")[1], l.split("|")]));
   // 29 Dec: a Rebound waits in two halves, also for the 3-zone target (the whole lot at one target): when its row comes the account sets
   // both halves as the page has it, the whole lot at that target, or one half at the first target and the other running
   for (const x of o.list) {
     const l = line.get(x.key.replace(/\|/g, " ")); if (!l) continue;
     // the price at the order: its level, or the price now when that is worse for the side
     if (side && l[0] === "O" && side(x.dir, x.dir === 1 ? Math.min(o.px, x.level) : Math.max(o.px, x.level)) <= -SIDE_STOP_USD) l.splice(0, 5, "S", l[1], l[2], "", "Side stop near");
-    const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined;
-    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? (x.play === 2 ? "0.5" : l[7]) : "", q: q?.[3] ?? "", keep: q?.[4] ?? "" });
+    const on = l[0] === "O", q = on ? quarter.get(l[1]) : undefined, z = on ? room.get(l[1]) : undefined;
+    list.push({ key: x.key, st: on ? "wait" : l[4], play: x.play, tf: x.tf, side: x.dir === 1 ? "buy" : "sell", type: x.type, level: x.level.toFixed(3), stop: on ? l[5] : x.stop.toFixed(3), lot: on ? l[3] : "", target: on ? l[6] : "", part: on ? (x.play === 2 ? "0.5" : l[7]) : "", q: q?.[3] ?? "", keep: q?.[4] ?? "", ...(z ? { raw: z[2], cap: z[3], rs: z[4] } : {}) });
   }
   return { px: o.px, near: o.list.length, list, due: o.due, have, young };
 }

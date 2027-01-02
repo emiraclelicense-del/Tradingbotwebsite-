@@ -91,7 +91,7 @@ if (mode === "wait") {
   for (const y of old) if (!N.has(y.key)) ev.push(`${T}|-|${show(y)}|${px}|${have.has(y.key) ? "a row now" : "gone"}`);
   putFile(file, JSON.stringify({ at: now, px, list, seen, hold }));
   const sp = (k: string) => k.replace(/\|/g, " "), txt = [`WH|${now}|${px}|${from}|${data.readAt ?? ""}`];
-  for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf].join("|"));
+  for (const x of list) if (x.st === "wait") txt.push(["W", sp(x.key), x.side[0], x.lot, x.level, x.type[0], x.stop, x.target, x.part, x.q, x.keep, String(x.play), x.tf, ...(x.raw ? [x.raw, x.cap ?? "", x.rs ?? ""] : [])].join("|"));
   for (const [k, h] of Object.entries(hold)) txt.push(["D", sp(k), String(h.got ? h.got + 90000 : h.until)].join("|"));
   // 31 Dec: a row of the last moments: neither waiting nor known to the trades' text yet, so what is filled is held until the next lists
   for (const k of new Set([...Object.keys(seen), ...Object.keys(hold)])) if (have.has(k)) { if (!young.has(k)) txt.push(`N|${sp(k)}`); else if (!hold[k]) txt.push(`D|${sp(k)}|${now + 90000}`); }

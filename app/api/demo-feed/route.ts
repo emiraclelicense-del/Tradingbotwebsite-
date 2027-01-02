@@ -32,7 +32,8 @@ import { waitText } from "../../demo-accounts/wait-text";
 // 28 Dec (waiting orders, GoldenFollow v1.15; only with &wait=1 and only for a product named in <folder>/wait_on.txt, no file = off): the
 // orders that can wait at the broker now, before the E line (golden-demos/waiting.ts), from a list at most WAIT_OLD seconds old (demo-accounts/wait-text.ts):
 //   WH|seconds since the list was worked out|last price
-//   W|key|b/s|lot|level|l/s limit or stop order|stop|target|part at target|quarter lot|quarter kept 1/0|play|chart
+//   W|key|b/s|lot|level|l/s limit or stop order|stop|target|part at target|quarter lot|quarter kept 1/0|play|chart|lot before the room factor|3% limit in lots|distance of the stop
+//     (the last three only while the Room rule is on, as in the Z line; bots before v1.21 skip them)
 //   D|key|until ms   (the page's candles have reached the level, its row is expected until then; 31 Dec: also every level of a list too old
 //                    for orders, and a row the trades text does not know yet: a filled trade is held, no order waits)
 //   N|key            (the row is there: the O, C and S lines say what the page did with it, none of them = the rules skip it)

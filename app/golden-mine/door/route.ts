@@ -1,14 +1,15 @@
 // the door of the private page Golden Mine: GET = may this browser see it, with the saves and the connector address for its owner;
 // POST {do: "in" | "setup" | "out" | "back" | "key"}. The cookie goes only to /golden-mine
-import { cookieOut, goBack, hasLogin, isOwner, mineKey, newKey, pageReady, saves, setUp, setupOpen, signInMine, tooMany } from "../store";
+import { cookieOut, goBack, hasLogin, isOwner, mineKey, newKey, openToAll, pageReady, saves, setUp, setupOpen, signInMine, tooMany } from "../store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO = { "Cache-Control": "no-store" };
 const say = (x: unknown, status = 200, cookie?: string) => Response.json(x, { status, headers: cookie ? { ...NO, "Set-Cookie": cookie } : NO });
+const outside = () => ({ in: false, login: hasLogin(), ...(openToAll() ? { open: true, ready: pageReady() } : {}) });
 const inside = () => ({ in: true, ready: pageReady(), saves: saves(), key: mineKey() });
 
-export async function GET(request: Request) { return say(isOwner(request) ? inside() : { in: false, login: hasLogin() }); }
+export async function GET(request: Request) { return say(isOwner(request) ? inside() : outside()); }
 
 export async function POST(request: Request) {
   // only from this site's own pages
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
       if (tooMany(ip)) return say({ error: "Too many tries. Please try again in 15 minutes." }, 429);
       const c = await signInMine(b.password, ip, secure); return c ? say(inside(), 200, c) : say({ error: "This password is not right." }, 401);
     }
-    if (b?.do === "out") return say({ in: false, login: true }, 200, cookieOut(secure));
+    if (b?.do === "out") return say(outside(), 200, cookieOut(secure));
     if (!isOwner(request)) return say({ error: "Please sign in." }, 401);
     if (b?.do === "back") { goBack(b.id); return say(inside()); }
     if (b?.do === "key") { newKey(); return say(inside()); }

@@ -2,6 +2,8 @@
 // C:\sites\data\golden-mine\files, never in this repository. Server only.
 //  - files\          what the page reads: index.html, logo.webp, page.json, switches.json, log.json, notes.json, weeks_<year>.json
 //  - saves\          the versions before, one file each; saves.json = the list, newest first, the last 50; now.json = time and note of the files in use
+//  - open.txt        when this file is there, every visitor sees the page, without a password (as the Golden Judge); without it only the owner.
+//                    The saves, going back and the connector address are the owner's in both cases
 //  - login.json      the password (scrypt) and the secret of the page's cookie. setup.json = a set-up link not used yet (only its hash)
 //  - key.txt         the key of the page's own connector address: with it the connector (api/mcp) has the two tools weeks_page_read / _write
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
@@ -62,6 +64,7 @@ export function goBack(id: unknown) {
 
 // ---- the page as it is served: index.html stays as it is on the server, only the site's font is put in front of it ----
 const FONT = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"><style>body{font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif}</style>`;
+export const openToAll = () => existsSync(join(DIR, "open.txt"));
 export const pageReady = () => existsSync(join(FILES, "index.html"));
 /** a file of the page with its headers, null = no such file. Only the page's own script may run (by its hash): a text of a data file never can */
 export function pageFile(name: string): { body: Uint8Array<ArrayBuffer>; headers: Record<string, string> } | null {

@@ -15,7 +15,7 @@ export default function AcctCards({ prods, four, from, to, label, loading, start
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b;
   const S = useMemo(() => { const w = (k: Product, x: typeof GRID_SPEC) => ({ ...x, start: startOf({ starts }, k, from, to) }); return { grid: w("grid", GRID_SPEC), signals: w("signals", SG_SPEC), harvest: w("harvest", HV_SPEC), breakout: w("breakout", BO_SPEC) }; }, [starts, from, to]);
   const g = prods.grid, s = prods.signals, h = prods.harvest;
-  const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotOf, g.g.lotLc).filter(inP) : []), [g, loading, a, b]);
+  const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotPre, g.g.lotLc, g.g.fdF).filter(inP) : []), [g, loading, a, b]);
   const sigT = useMemo(() => ((tests ? s?.acct : s?.acctNoTests) ?? []).filter(inP), [s, tests, a, b]);
   const hvT = useMemo(() => (h?.acct ?? []).filter(inP), [h, a, b]);
   const bo = prods.breakout, boT = useMemo(() => (bo?.acct ?? []).filter(inP), [bo, a, b]);

@@ -4,6 +4,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import SiteNav from "../site-nav";
 import PlanBox from "./plan-box";
 import AcctLinesCard from "./acct-lines-card";
+import FourthDayCard from "./fourth-day-card";
+import { atPageLots } from "./fourth-day";
 import { acctLine, GRID_SPEC, gridAcctTrades, gridPlanTrades, lotPlan } from "./acct-lines";
 import QuarterCard from "./quarter-card";
 import { PartsCard, QuarterSwitch } from "./parts-card";
@@ -89,24 +91,24 @@ export default function GoldenDemosPage() {
   // 30 Dec (team note): the switches as they stand on the server (the code's board with the changes made on the board below, by the owner's
   // login). 31 Dec (team note): they count for every trading day since 26 October, not from the minute they were turned
   const board = useMemo(() => gridSw(data), [data.swl]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const { v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl } = board;
-  const g0 = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl, qz: qzOf(data) }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl]);
+  const { v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt, tl } = board;
+  const g0 = useMemo(() => computeGolden(data, { days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt, tl, qz: qzOf(data) }), [data, days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, s1, s2, s3, s4, s5a, s5b, s6a, s6b, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt, tl]);
   // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every figure at that account line's lots (the page's
   // own trades of the period at their lot = the plan; the account card below keeps the page lots)
   const [lots, setLots] = useState<LotsMode>("page");
-  const plan = useMemo(() => (lots === "page" || demo || loading ? null : lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc), GRID_SPEC, lots, data.four, `${lots}|${Math.random().toString(36).slice(2)}`)), [g0, lots, demo, loading, data.four]);
-  const g = useMemo(() => (plan ? computeGolden(data, { ...{ days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt, tl, qz: qzOf(data) }, lp: plan }) : g0), [g0, plan]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => (lots === "page" || demo || loading ? null : lotPlan(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF), GRID_SPEC, lots, data.four, `${lots}|${Math.random().toString(36).slice(2)}`)), [g0, lots, demo, loading, data.four]);
+  const g = useMemo(() => (plan ? computeGolden(data, { ...{ days, dFrom, dTo, tf, session, side, res, strat, demo, loading, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt, tl, qz: qzOf(data) }, lp: plan }) : g0), [g0, plan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { calculatedAt, exDD, ddStat, stDD, ddAll, ddWeeks, fourTable, lotOf, lotBase, c1On, c1Stat, zlOn, zlStat, h4At, h4Show, span, stMap, mapStat, goldenMap, exitWeeks, quiet, today, from, to, dayLabel, pass, demoTf, sShown, skShown, lShown, brShown, rrOf, sum, sRun, gShown, sGuard, weeks, rrSum, rbS, brT, brS, r1Yes, mdLive, mdOf, oldH, rlMake, per, mv, fx, isoUtc, money, gin, rrTps, trendOf, bounceRow, bounceSkRow, breakRow, rrRow, rowsBy, scriptRows, demoInfo, demoBy, demoOf, demoRows, rowsOf, statOf, all, shown, st, ruleStat, cellOf, stR, lab, labelOf, passNT, thisWeek, rulesFor, rulesTable, byDay, tfTable, sStrike, sSplit, rcS } = g;
   const bk = useMemo(() => g.book(g.all, live), [g, live]);
   // 18 Dec (D4): the equity drawdowns of these results (open trades marked each minute) and the most lots open at once
   const geq = useMemo(() => (demo || loading ? null : gridEquity(g.shown, g.lotOf, data.four)), [g, data.four, demo, loading]);
   // 24 Dec: the trades of the Fixed / Ladder / Weekly account card (the period shown, at the lot used)
-  const acctT = useMemo(() => (demo || loading ? [] : gridAcctTrades(g0.shown, g0.lotOf, g0.lotLc)), [g0, demo, loading]);
-  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt]);
+  const acctT = useMemo(() => (demo || loading ? [] : gridAcctTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF)), [g0, demo, loading]);
+  const fKey = JSON.stringify([data.readAt, days, dFrom, dTo, tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt]);
   // 23 Dec note 6: each switch the other way, worked out in a worker (the page stays usable; kept when the newest rows come
   // in, so the cards fill on a phone too); the period is a cut of one run with every day
   const swKey = JSON.stringify(JSON.parse(fKey).slice(1));
-  const swF = useMemo(() => ({ tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, rw, mt }),
+  const swF = useMemo(() => ({ tf, session, side, res, strat, v1, sw, zl, c1, s1, s2, s3, s4, s5a, s5b, s6a, s6b, s6c, t4r, v1s, n1, q1, dtp, dtN, gbl, dtm, bba, nyr, a1s, b24, d2, qa, qa4, qb, qc, qd, qe, sc, scT, scN, sc15, scF, bt, btU, btT, btL, rt, rtU, rtL, wsw, na11, nyl, nylD, nylK, rtc, rtcN, rtcE, md, mdP, mdLn, mdU, mdS, mdE, gm, gmP, gmU, gmS, t2, rm, tg, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4, rw, mt }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [swKey]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
@@ -465,6 +467,7 @@ export default function GoldenDemosPage() {
         place of the compounding view) */}
     {!demo && <FixedAccountCard rows={g.shown} lotOf={g.lotOf} four={data.four} ddStat={g.ddStat} whole={geq} period={g.dayLabel} loading={loading} />}
     {!demo && <AcctLinesCard spec={GRID_SPEC} trades={acctT} four={data.four} period={g.dayLabel} loading={loading} planTxt="Plan = each Golden Grid trade at its lot (base lot 0.1)." />}
+    {!demo && !loading && <FourthDayCard T={plan ? plan.line.T : atPageLots(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF))} d1={data.d1} on={day4 !== false} label={g.dayLabel} line={lots === "page" ? "the page's lots" : `the ${lots} line`} />}
     {!demo && <section className="tv-hero" aria-label="Golden Map at the lot used, after cost">
       <span className="tv-hero-label">Golden Map P/L · at the lot used · after $17 cost</span>
       <strong className={`tv-hero-value ${cls(stMap.mapLotCost)}`}>{stMap.n ? usd0(stMap.mapLotCost) : "—"}</strong>
@@ -667,10 +670,10 @@ export default function GoldenDemosPage() {
     {!demo && <section className="table-card" id="switches"><SwitchBoard p="grid" eurOld={eurOldOf(data)} onChanged={() => setAgain((n) => n + 1)} />
       <DayStateBar days={g.ppDays} />{afCard()}{mgCard("md")}{mgCard("gm")}</section>}
     {!demo && <QuarterSwitch data={data} />}
-    {!demo && <PartsCard data={data} ready={!loading} k={swKey} label={dayLabel} f={{ ...swF, days, dFrom, dTo, demo, loading: false, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af } as GoldenFilters} />}
+    {!demo && <PartsCard data={data} ready={!loading} k={swKey} label={dayLabel} f={{ ...swF, days, dFrom, dTo, demo, loading: false, hl, ss, qt, qtP, sch, schP, schH, schO, bo2, af, day4 } as GoldenFilters} />}
 
     {!demo && <QuarterCard name="Golden Grid" k={String(data.readAt)} data={data} ready={!loading} forms={Q_FORMS} lots="the lot used"
-      make={() => { const x = computeGolden(data, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(data), lp: null, qz: null }), P = qInPeriod(gridAcctTrades(x.shown, x.lotOf, x.lotLc)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }; }}
+      make={() => { const x = computeGolden(data, { days: "all", dFrom: "", dTo: "", tf: [], session: "all", side: "all", res: "all", strat: -1, demo: false, loading: false, ...gridSw(data), lp: null, qz: null }), P = qInPeriod(gridAcctTrades(x.shown, x.lotPre, x.lotLc, x.fdF)); return { P, T: sizeTrades(P, 1, 0, "none").T, line: (p) => acctLine(p, GRID_SPEC, "ladder", data.four) }; }}
       position={<>Every form worked out beside the page without a quarter; the form that is <b>on</b> is the one of the switch above.</>}
       note="A form worked out beside leaves the skips as they are without a quarter (what it changes in the Side stop is in the page and in the lines above). Worked out with the switch settings the demo account and the connector use, whatever is chosen on this page." />}
 

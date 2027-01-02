@@ -27,7 +27,7 @@ const gridRun = (data: GoldenData, { quarter, ...sw }: Set1) => computeGolden(da
 export const dayTopsNow = (data: GoldenData) => gridRun(data, {}).quarter?.tops;
 export function planTrades(p: SwProduct, data: GoldenData, ov: Set1): PTrade[] {
   const { quarter, ...sw } = ov;
-  if (p === "grid") { const g = gridRun(data, ov); return gridPlanTrades(g.shown, g.lotOf, g.lotLc); }
+  if (p === "grid") { const g = gridRun(data, ov); return gridPlanTrades(g.shown, g.lotPre, g.lotLc, g.fdF); }
   // (Wait for the retracement as it is now for every signal, also those of the days before it came)
   if (p === "signals") { const x = signalsProd(planSourcesWith(data, { rws: rwsOn(data, Infinity), ...sw }), null as unknown as G); return [...(x.acctNoTests ?? []), ...(x.acctOpen ?? [])]; }
   const x = harvestProd(data, { ...hvSw(data, sw), tl: null }), P = x.acct ?? [];

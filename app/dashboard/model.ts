@@ -67,7 +67,7 @@ function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
 export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean, qHow: "page" | "demo" = "page"): Partial<Record<Product, Prod>> {
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
   const out: Partial<Record<Product, Prod>> = {}, sp = (k: Product) => ({ ...ACC_SPEC[k], start: startOf(data, k, from, to) });
-  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotOf, g0.lotLc).filter(inP), sp("grid"), mode, data.four, id());
+  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF).filter(inP), sp("grid"), mode, data.four, id());
     out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp, qHow), loading), plan: lp }; }
   // 24 Dec (demo accounts): the open trades too (acctOpen, at their plan lot, open to the minute now), as Golden Grid's
   if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), sp("signals"), mode, data.four, id()));
@@ -79,7 +79,7 @@ export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, m
 // entered that day, as the page's period Today has it. Golden Grid without a second engine run: a trade's result does not depend on
 // its lot, so the line only sets the lots and leaves out the trades it does not place (the same figures as planProds)
 export function planDay(product: Product, p: Prod, data: GoldenData, mode: AcctMode, from: number, to: number): Prod {
-  const P = product === "grid" ? gridPlanTrades(p.g.shown, p.g.lotOf, p.g.lotLc) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
+  const P = product === "grid" ? gridPlanTrades(p.g.shown, p.g.lotPre, p.g.lotLc, p.g.fdF) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
   return withPlan(p, lotPlan(P.filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), { ...ACC_SPEC[product], start: startOf(data, product, from, to) }, mode, data.four, `${mode}|${from}|${to}|${++planN}`));
 }
 export type G = ReturnType<typeof gridOf>;
@@ -133,7 +133,7 @@ export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = p
   // trade counted larger while it was open than once closed, and an earlier trade's place changed when others closed
   // 2 Jan 2027: the open trades are sized together with the closed ones (the guard of the lot cards counts the lots open on a side)
   let acctOpen: PTrade[] = []; const openRow = new Map<string, Row>();
-  for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; openRow.set(k, p.r); acctOpen.push(t); }
+  for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; if (p.fd) t.fd = p.fd; openRow.set(k, p.r); acctOpen.push(t); }
   for (const b of boT) { if (b.x != null) continue; const t = boPT(b, hvBoRisk(hs, b)); if (t) { openRow.set(b.key, by.get(b.key)!); acctOpen.push(t); } }
   const rows: Row[] = [], said = new Map<string, LotSaid>();
   for (const t of sizeTrades([...rec0, ...acctOpen], 1, HV_ACCT, "none", true).T) {

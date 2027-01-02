@@ -31,7 +31,9 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   // 28 Dec setup: the plan lot the 7% side limit reads when it differs from lot (Golden Grid: without the Afternoon lots)
   lc?: number;
   // 2 Jan 2027: what the four lot cards of Golden Harvest read at the entry (lot-cards.ts); their factors are not in lot / lc, and the 7% side limit does not read them
-  lk?: LotCards };
+  lk?: LotCards;
+  // 2 Jan 2027: the factor of the lot card "Fourth day" (fourth-day.ts), not in lot / lc; the limits read the lot with it
+  fd?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -53,7 +55,7 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : (r.map0 ??
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
 // starting lot); harvest: rounded down to 0.01 and cut to the 3 % risk of the balance; a trade at 0 lots is not placed
 export type Comp = "none" | "daily" | "weekly";
-export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number; ls?: LotSaid };
+export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number; ls?: LotSaid; fdWas?: number };   // fdWas = the lot without the Fourth day
 export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp = "none", harvest = false, capX = PLAN.capX) {
   const ts = [...T].sort((a, b) => a.s0 - b.s0), out: STrade[] = [];
   const keyOf = (t: PTrade) => (comp === "weekly" ? tradingWeekOf(t.day) : t.day);
@@ -66,7 +68,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
     const fct = comp === "none" ? 1 : Math.max(0, bal / account);
     for (; i < ts.length && keyOf(ts[i]) === k; i++) {
       const t = ts[i]; held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > t.s0);
-      const ls = t.lk ? lotSaid(t.lk, t.dir, bal, heldLots(held, t.dir, t.s0)) : undefined, base = m * t.lot * (ls?.all ?? 1); let l = base * fct, cp = false, ct = false;
+      const ls = t.lk ? lotSaid(t.lk, t.dir, bal, heldLots(held, t.dir, t.s0)) : undefined, base = m * t.lot * (ls?.all ?? 1) * (t.fd ?? 1); let l = base * fct, cp = false, ct = false;
       if (comp !== "none" && l > capX * base) { l = capX * base; cp = true; }
       if (harvest) {
         if (t.stopD != null && t.stopD > 0) { const mx = (PLAN.riskPct / 100) * (comp === "none" ? account : bal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
@@ -74,7 +76,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
         if (l <= 0) { skipped++; continue; }
       }
       if (cp) capped++; if (ct) cut++;
-      const st: STrade = { ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct, ...(ls ? { ls } : {}) }; out.push(st); held.push(st);
+      const st: STrade = { ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct, ...(ls ? { ls } : {}), ...(t.fd != null && t.fd !== 1 ? { fdWas: harvest ? Math.max(l, lotDown(Math.min(l / t.fd, t.stopD != null && t.stopD > 0 ? (PLAN.riskPct / 100) * (comp === "none" ? account : bal) / (t.stopD * 100) : Infinity))) : l / t.fd } : {}) }; out.push(st); held.push(st);
     }
   }
   return { T: out, capped, cut, skipped };

@@ -15,6 +15,7 @@ import AcctLinesCard from "../golden-demos/acct-lines-card";
 import { acctLine, HV_SPEC } from "../golden-demos/acct-lines";
 import QuarterCard from "../golden-demos/quarter-card";
 import LotList from "./lot-list";
+import FourthDayCard from "../golden-demos/fourth-day-card";
 import { Q_FORMS, Q_NO_BO, qInPeriod } from "../golden-demos/quarter";
 import { planSources } from "../golden-signals/report";
 import SwitchBoard from "../switch-cards/switch-board";
@@ -196,6 +197,7 @@ export default function GoldenHarvestPage() {
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
 
+    {hv && <FourthDayCard T={hv.T} d1={data.d1} on={!!sw.day4} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <LotList T={hv.T} on={sw} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
 
     {full && <section className="table-card"><div className="table-title"><h2>New lot plan (24 Dec) · signals steering and the lines beside it</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · the lines beside it change nothing on the board{pap.key === woKey ? <> · <button type="button" onClick={runPap} disabled={!src}>Work out again</button></> : null}</span></div>

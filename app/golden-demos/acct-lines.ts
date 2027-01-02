@@ -52,15 +52,16 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     }
     // 2 Jan 2027: the lot cards of Golden Harvest with their guard: the balance of the Ladder step and the lots open on that side now
     const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > at);
-    const ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf, planC = ls ? (t.lc ?? t.lot) : t.lc ?? null; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
+    const fd = t.fd ?? 1, ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf * fd, pC = ls ? (t.lc ?? t.lot) : t.lc ?? null, planC = pC == null ? null : pC * fd; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
     l = Math.max(0.01, lotDown(l));
     // 28 Dec setup: the side limit reads the lot without the Afternoon lots (lc), at the same step. 2 Jan 2027: also without the four lot cards
     // (they change only the lot: no trade is left out or added because of them)
     let lC = l;
-    if (planC != null && planC !== plan) { let c = mode === "ladder" ? planC * f : planC * spec.x * f; if (mode === "weekly" && c > WEEKLY_MAX * planC) c = WEEKLY_MAX * planC;
-      if (spec.cap3 && t.stopD != null && t.stopD > 0) c = Math.min(c, 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100)); lC = Math.max(0.01, lotDown(c)); }
+    const lotAt = (q: number) => { let c = mode === "ladder" ? q * f : q * spec.x * f; if (mode === "weekly" && c > WEEKLY_MAX * q) c = WEEKLY_MAX * q;
+      if (spec.cap3 && t.stopD != null && t.stopD > 0) c = Math.min(c, 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100)); return Math.max(0.01, lotDown(c)); };
+    if (planC != null && planC !== plan) lC = lotAt(planC);
     if (limit != null) {
       if (t.rs == null) { noStop.push(t); continue; }
       const m = Math.floor(seenMs(t.key, t.s0) / 60000), line = limit * dayBal;
@@ -71,7 +72,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
-    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}) };
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}), ...(fd !== 1 ? { fdWas: lotAt(plan / fd) } : {}) };
     T.push(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
   }
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
@@ -117,9 +118,9 @@ export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 600
   return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined, qo: undefined, run: true } : null;
 }
 // the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
-export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {
-  const T = gridAcctTrades(rows, lot, lc);
-  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } T.push(t); } }
+export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number) {
+  const T = gridAcctTrades(rows, lot, lc, fd);
+  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); T.push(t); } }
   return T;
 }
 // the connector's lots choice (24 Dec): page (null) / fixed / ladder / weekly
@@ -150,9 +151,11 @@ export const SG_LOTS = { top: 0.5, core: 0.25, wide: 0.12, rm56: 0.25, test: 0.1
 
 // Golden Grid: every trade taken with the rules that has a Golden Map result, at its lot (base lot 0.1)
 // lc (28 Dec setup): the lot the 7% side limit reads (Golden Grid: without the Afternoon lots)
-export function gridAcctTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number) {
+// fd (2 Jan 2027): the factor of the lot card "Fourth day", multiplied by the line that sizes the trades
+const addFd = (t: PTrade, r: Row, fd?: (r: Row) => number) => { const x = fd?.(r) ?? 1; if (x !== 1) t.fd = x; };
+export function gridAcctTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number) {
   const T: PTrade[] = [];
-  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } T.push(t); } }
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); T.push(t); } }
   return T;
 }
 // Golden Signals: the Wide list (Top / Core / Wide, each signal once at its tier lot) and, with tests, the three test lists

@@ -6,6 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { FourData } from "./four";
 import type { PTrade } from "./planner";
 import { acctLines, ACCT_MODES, LADDER, SIDE_LIMIT, WEEKLY_MAX, type AcctOut, type AcctSpec } from "./acct-lines";
+import { roomWord } from "./room";
 
 const usd0 = (v: number) => `${v < 0 ? "−" : ""}$${Math.round(Math.abs(v)).toLocaleString("en-US")}`;
 const sg0 = (v: number) => `${v > 0 ? "+" : ""}${usd0(v)}`;
@@ -40,12 +41,13 @@ export default function AcctLinesCard({ spec, trades, four, period, loading, pla
     ["Equity from its high to its low", (a) => <span className="negative">{a.eq.priced ? fall(a.eq.peakIn) : "—"}</span>],
     ["Worst day", (a) => (a.worstDay ? <span className="negative"><b>{usd0(a.worstDay.usd)}</b><small className="gm-wd"> {dayTxt(a.worstDay.day)}</small></span> : <>none</>)],
     ["Losing days · losing weeks", (a) => <>{a.losingDays} of {a.days} · {a.losingWeeks} of {a.weeks.length}</>],
+    ...(L?.some((a) => a.room) ? [["Room now · lot factor", (a: AcctOut) => (a.room ? <><b>{a.room.room.toFixed(2)}%</b> · {a.room.f.toFixed(3)}<small className="gm-wd"> {usd0(a.room.usd)} above the stop line{a.room.f < 1 ? ` · ${roomWord(a.room.f)}` : ""}</small></> : <>—</>)] as [string, (a: AcctOut) => ReactNode]] : []),
     [lim == null ? "Side limit" : `Not placed: side limit ${(lim * 100).toFixed(0)}% · no stop`, (a) => lim == null ? <>off</> : <>{a.refused.length} · {a.noStop.length}</>],
     ...(spec.cap3 ? [["Cut to 3% at the stop", (a: AcctOut) => <>{a.cut}</>] as [string, (a: AcctOut) => ReactNode]] : []),
   ];
   const wkAll = L ? [...new Set(L.flatMap((a) => a.weeks.map((w) => w.week)))].sort((a, b) => b.localeCompare(a)) : [];
   const wkOf = L ? L.map((a) => new Map(a.weeks.map((w) => [w.week, w]))) : [];
-  const skipped = L ? L.flatMap((a) => [...a.refused.map((x) => ({ mode: a.mode, t: x.t, why: `side ${usd0(x.atStops)} at the stops over ${usd0(x.line)}`, lot: x.lot })), ...a.noStop.map((t) => ({ mode: a.mode, t, why: "no stop", lot: 0 }))]) : [];
+  const skipped = L ? L.flatMap((a) => [...a.refused.map((x) => ({ mode: a.mode, t: x.t, why: x.why ? `${x.why}${x.why === "Room: limit" ? `, ${usd0(x.atStops)} at the stops over ${usd0(x.line)}` : ""}` : `side ${usd0(x.atStops)} at the stops over ${usd0(x.line)}`, lot: x.lot })), ...a.noStop.map((t) => ({ mode: a.mode, t, why: "no stop", lot: 0 }))]) : [];
   return <section className="table-card gm-acct">
     <div className="table-title"><h2>{spec.name} · {usd0(A)} account · Fixed, Ladder and Weekly</h2>
       <button type="button" className="gm-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "▴ Hide" : "▾ Show"}</button>
@@ -54,7 +56,7 @@ export default function AcctLinesCard({ spec, trades, four, period, loading, pla
       <p className="gm-plan-note">{planTxt} <b>Fixed</b> = the account&apos;s lots. <b>Ladder</b> = the plan lots x the day&apos;s step: at each trading-day start, closed balance / ({LADDER.div} x {usd0(A)}), rounded down to {LADDER.step}, at least {LADDER.min}, at most {LADDER.max}. <b>Weekly</b> = at each week start (Sunday 17:00 New York) Fixed x closed balance / {usd0(A)}, at most {WEEKLY_MAX} x the plan. Lots rounded down to 0.01, at least 0.01{spec.cap3 ? "; 3% of the balance at most at the stop of a trade" : ""}. Account stop on equity: the higher of {usd0(spec.floor)} and {(spec.stopPct * 100).toFixed(0)}% under the highest closed balance (a check: the figures run on).</p>
       <p className="gm-plan-note">Side limit: before each new trade, lot x (|entry − stop| x 100 + $17) over the open trades of the same side not yet at their first target, plus the new trade, at most{" "}
         {LIMITS.map(([v, l], i) => <span key={l}>{i ? " · " : ""}<button type="button" className={`gm-link${lim === v ? " positive" : ""}`} aria-pressed={lim === v} onClick={() => setLim(v)}>{l}</button></span>)}{" "}
-        of the closed balance at the start of the trading day (the stop of the Open now card&apos;s Risk at stops; trades of the same minute in order). Over it, the trade is not placed; a trade with no stop is never placed.{extra ? <> {extra}</> : null}</p>
+        of the closed balance at the start of the trading day (the stop of the Open now card&apos;s Risk at stops; trades of the same minute in order). Over it, the trade is not placed; a trade with no stop is never placed.{L?.some((a) => a.room) ? <> On the <b>Ladder</b> line the Room rule (4 Jan) stands in place of this limit: see its card on the Golden Harvest page.</> : null}{extra ? <> {extra}</> : null}</p>
       {!L ? <p className="gm-plan-note">{loading ? "Loading…" : "No trades in the period."}</p> : <>
         <div className="table-wrap"><table className="entries-table gm-book"><thead><tr><th></th>{ACCT_MODES.map(([m, l]) => <th key={m}>{l}</th>)}</tr></thead>
           <tbody>{rowsOf.map(([k, f]) => <tr key={k}><td><b>{k}</b></td>{L.map((a) => <td key={a.mode}>{f(a)}</td>)}</tr>)}</tbody></table></div>

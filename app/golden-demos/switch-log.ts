@@ -24,6 +24,8 @@ export const NYR31_LIVE = "2026-12-31T11:30:00Z";
 export const JAN4_LIVE = "2027-01-03T23:00:00Z";
 // 2 Jan 2027 (team note, part B): Golden Harvest's "One more day for strong trades": a trade open at a 16:45 New York from this minute on
 export const OMD_LIVE = "2027-01-03T23:00:00Z";
+// 2 Jan 2027 (team note, file 2): the Room rule of Golden Harvest and its lots x 1.2
+export const ROOM_LIVE = "2027-01-03T23:00:00Z";
 const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
 export const SW_START: SwChange[] = [
   ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
@@ -33,6 +35,7 @@ export const SW_START: SwChange[] = [
   ...(["grid", "harvest"] as const).map((p): SwChange => ({ at: JAN4_LIVE, p, k: "day4", on: true })),
   ...["hrm45", "hbo5", "r24", "bo3", "m4l", "gx"].map((k): SwChange => ({ at: JAN4_LIVE, p: "harvest", k, on: true })),
   { at: OMD_LIVE, p: "harvest", k: "omd", on: true },
+  ...["room", "size"].map((k): SwChange => ({ at: ROOM_LIVE, p: "harvest", k, on: true })),
 ];
 
 const okChange = (x: unknown): x is SwChange => { const c = x as SwChange; return !!c && Number.isFinite(Date.parse(c.at)) && (c.p === "grid" || c.p === "harvest" || c.p === "signals") && typeof c.k === "string" && /^[a-z0-9]{1,8}$/i.test(c.k) && typeof c.on === "boolean"; };

@@ -10,6 +10,7 @@ import { nowSw, swAt } from "../golden-demos/switch-log";
 import { minutePx } from "../golden-demos/four";
 import { lotText } from "../golden-demos/lot-cards";
 import { fdText } from "../golden-demos/fourth-day";
+import { ROOM_SET, roomText } from "../golden-demos/room";
 import { keepDay, keptLot, OMD_SET, type Kept } from "../golden-demos/one-more-day";
 import { dayCutMs } from "../early-close";
 import { HV_NEW, HV_SW, hvSw } from "../golden-harvest/harvest";
@@ -105,7 +106,7 @@ function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: stri
   const out: string[] = [`H|1|${now}|${clean(data.readAt ?? "")}|${bk.pxT ? Date.parse(bk.pxT) : ""}|${f2(bk.px, 3)}|${product}|${mode}|${from}|${L?.n ?? 0}|${f2(L?.profit)}|${L?.fNow ?? ""}`];
   const form = product === "grid" ? qzOf(data, "demo", now)?.form(tradingDayOf(now)) ?? null : null, keep = p.g.quarter?.now?.keep ? "1" : "0";
   const key = (r: Row) => clean(r.tk ?? r.key), Q: string[] = [];
-  lotNotes.clear(); for (const t of L?.T ?? []) { const o = [...(t.ls && Object.keys(t.ls.f).length ? [lotText(t.ls)] : []), ...(t.fdWas != null ? [fdText(t.fdWas, t.lotS)] : [])]; if (o.length) lotNotes.set(clean(t.key), o.join("; ")); }
+  lotNotes.clear(); for (const t of L?.T ?? []) { const o = [...(t.ls && Object.keys(t.ls.f).length ? [lotText(t.ls)] : []), ...(t.fdWas != null ? [fdText(t.fdWas, t.lotS)] : []), ...(t.rmS && t.rmS.f < 1 ? [roomText(t.rmS)] : [])]; if (o.length) lotNotes.set(clean(t.key), o.join("; ")); }
   // 28 Dec: a signal is one trade of its minute (the higher chart first), so it is only known when that minute is over: M6 was the
   // signal at 11:03:18 and M12 at 11:03:26, and Golden Signals had already sold M6 (Golden Harvest at the signal's lot). A signal or a
   // test trade is given to the accounts once its entry minute has ended (and its rows had 3 seconds to arrive)
@@ -147,11 +148,18 @@ function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: stri
     const q = qAt(r.q, e, dir, lot, COST); out.push(["R", key(r), sd(dir), f2(q.l), String(r.q.t1 * 60000), f2(e, 3), String(r.q.m * 60000), f2(r.q.px, 3), f2(q.made)].join("|"));
   }
   out.push(...Q);
+  // 2 Jan 2027 (Room rule): the settings, and for each open trade what its lot is made of: the account works out the factor and the limit with its
+  // own balance, equity and highest closed balance. A lot the page does not hold is not offered: the account takes the trades of the page only
+  if (L?.T.some((t) => t.rmS) || (product === "harvest" && swAt(hs, hs.tl, now).room)) {
+    out.push(["RM", ROOM_SET.floor, ROOM_SET.pct * 100, ROOM_SET.full, ROOM_SET.pow, ROOM_SET.keep].join("|"));
+    const T = new Map((L?.T ?? []).map((t) => [clean(t.key), t])), held = new Set(out.filter((l) => l.startsWith("O|")).map((l) => l.split("|")[1]));
+    for (const k of held) { const t = T.get(k), q = t?.rmS; if (t && q) out.push(["Z", k, q.raw.toFixed(6), Number.isFinite(q.cap) ? q.cap.toFixed(6) : "", f2(t.rs, 3), t.play === 4 ? "b" : "g", q.f.toFixed(4)].join("|")); }
+  }
   // what the bot needs to know before 16:45 New York: the side that can be kept this evening and how far a trade has to be in front (the list of the
   // kept trades comes some seconds after that minute; without it the bot decides with these figures)
   if (product === "harvest") { const day = tradingDayOf(now), D = keepDay(data.d1, day), cut = dayCutMs(day); if (D && swAt(hs, hs.tl, Math.max(cut, now)).omd) out.push(["KD", day, String(cut), D.opens && D.trend ? sd(D.trend) : "-", f2(OMD_SET.profit * D.dr, 3), f2(OMD_SET.trail * D.dr, 3), String(OMD_SET.boPart), String(dayCutMs(addDay(day, 1)))].join("|")); }
   if (L) {
-    for (const x of L.refused) out.push(["S", clean(x.t.key), sd(x.t.dir), String(x.t.s0 * 60000), "7% side limit"].join("|"));
+    for (const x of L.refused) out.push(["S", clean(x.t.key), sd(x.t.dir), String(x.t.s0 * 60000), x.why ?? "7% side limit"].join("|"));
     for (const t of L.noStop) out.push(["S", clean(t.key), sd(t.dir), String(t.s0 * 60000), "no stop"].join("|"));
     for (const t of L.stopped) out.push(["S", clean(t.key), sd(t.dir), String(t.s0 * 60000), "Account stop"].join("|"));
   }

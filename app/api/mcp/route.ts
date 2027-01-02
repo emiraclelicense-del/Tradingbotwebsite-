@@ -69,6 +69,7 @@ import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/
 import { planSources } from "../../golden-signals/report";
 import { LOT_KEYS, LOT_NAME, LOT_SET, lotRows } from "../../golden-demos/lot-cards";
 import { omdJson } from "../../golden-demos/one-more-day";
+import { roomRows, ROOM_SET } from "../../golden-demos/room";
 import { atPageLots, cardDay, fdJson } from "../../golden-demos/fourth-day";
 import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, hvSw, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
@@ -1126,6 +1127,8 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start
       account_lines: per.length ? acctLinesJson(per, HV_SPEC, data.four) : null,
       fourth_day: hv ? fdJson(hv.T, data.d1, !!sw.day4) : null,
+      room_rule: { on: !!sw.room, size_x1_2: !!sw.room && !!sw.size, rule: "on the Ladder line of the $50,000 account card and on the demo account only: account_lines.lines[ladder] has room_now and the trades not placed with their reason", settings: { stop_line_at_least: ROOM_SET.floor, stop_line_pct_under_highest_closed_balance: ROOM_SET.pct * 100, full_lots_from_room_pct: ROOM_SET.full, power: ROOM_SET.pow, limit_keeps_free_pct: ROOM_SET.keep, size: ROOM_SET.size },
+        ...(() => { if (!per.some((t) => t.rm)) return {}; const R = roomRows(acctLine(per, HV_SPEC, "ladder", data.four)), m2 = (v: number) => Math.round(v * 100) / 100; return { smaller_lots: R.filter((r) => !r.why).length, not_placed: R.filter((r) => r.why).length, trades: R.slice(0, 200).map((r) => ({ key: r.key, entry_utc: new Date(r.s0 * 60000).toISOString(), side: r.dir === 1 ? "buy" : "sell", room_pct: m2(r.room), room_usd: m2(r.usd), factor: Math.round(r.f * 1e4) / 1e4, lot_before: r.was, lot: r.why ? 0 : r.lot, open_trades_at_stops_usd: m2(r.open), this_trade_at_stop_usd: m2(r.own), limit_usd: m2(r.limit), ...(r.why ? { not_placed: r.why } : {}) })) }; })() },
       one_more_day: hv ? omdJson(hv.T, data.d1, !!sw.omd, cardDay(Date.now())) : null,
       // 2 Jan 2027 (team note, part A): the lot cards with their guard
       lot_cards: { on: Object.fromEntries(LOT_KEYS.map((k) => [LOT_NAME[k], sw[k]])), settings: { limits_by_balance: LOT_SET.limits.map(([b, n]) => ({ balance_from: b, lots: n })), grid_lots: LOT_SET.gx, reclaim_24h: LOT_SET.r24, three_breakouts: LOT_SET.bo3, macd: LOT_SET.m4l },

@@ -25,6 +25,7 @@ import { DayStateBar } from "../golden-demos/paper-lines-view";
 import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvSw, hvTier, hvWithout, type HvSw } from "./harvest";
 import { nowSw } from "../golden-demos/switch-log";
 import OneMoreDayCard from "../golden-demos/one-more-day-card";
+import RoomCard from "../golden-demos/room-card";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -198,6 +199,7 @@ export default function GoldenHarvestPage() {
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
 
+    {src && <RoomCard trades={per} four={data.four} on={!!sw.room} sized={!!sw.size} label={g.dayLabel} />}
     {hv && <FourthDayCard T={hv.T} d1={data.d1} on={!!sw.day4} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <OneMoreDayCard T={hv.T} d1={data.d1} on={!!sw.omd} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <LotList T={hv.T} on={sw} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
@@ -209,7 +211,7 @@ export default function GoldenHarvestPage() {
           <tbody>{[{ k: "now", label: "Now (the plan on the board)", h: full }, ...HV_PAPER.map((q) => ({ k: q.k, label: `Beside · ${q.label}`, h: pap.v[q.k] }))].map(({ k, label, h }) => <tr key={k}><td><b>{label}</b></td>
             {k in pap.v || k === "now" ? (h ? <><td>{h.st.n.toLocaleString("en-US")}</td><td>{h.st.lots.toFixed(2)}</td><td className={cls(h.st.profit)}>{usd0(h.st.profit)}{k !== "now" && <small className="gm-wd"> {sg0(h.st.profit - full.st.profit)}</small>}</td><td>{h.st.losingDays} of {h.st.days}</td>
               <td className={h.st.worstDay ? "negative" : ""}>{h.st.worstDay ? `${usd0(h.st.worstDay.usd)} ${h.st.worstDay.day.slice(5)}` : "none"}</td><td className="negative">{usd0(h.st.eq.peak.usd)}</td><td className="negative">{usd0(h.st.eq.peakIn.usd)}</td></> : <td colSpan={7}>—</td>) : <td colSpan={7}>working out…</td>}</tr>)}</tbody></table></div>}
-      <p className="gm-plan-note gm-hv-note">The account card above has the side limit at 7% (item 6) with 8%, 6% and no limit to compare.</p>
+      <p className="gm-plan-note gm-hv-note">The account card above has the side limit at 7% (item 6) with 8%, 6% and no limit to compare; its Ladder line goes by the Room rule while that card is on.</p>
     </section>}
 
     {full && <section className="table-card"><div className="table-title"><h2>With / without each change (22 Dec items 14-16, 24 Dec lot plan items 1-4)</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · one change undone at a time, the rest as on the board{wo.key === woKey ? <> · <button type="button" onClick={runWo} disabled={!src}>Work out again</button></> : null}</span></div>

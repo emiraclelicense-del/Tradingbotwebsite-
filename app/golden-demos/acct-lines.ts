@@ -15,10 +15,11 @@
 // trades of the same minute are checked in order. A trade over the limit is not placed; a trade with no stop is never placed.
 import { qMoney, splitQ } from "./quarter";
 import { COST, type LotPlan, type Row } from "./engine";
-import { lotDown, type FourData } from "./four";
+import { lotDown, minutePx, type FourData } from "./four";
 import { kpMoney, openTo } from "./one-more-day";
 import { heldLots, lotSaid } from "./lot-cards";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
+import { RoomBook, roomLot, ROOM_SET, roomWord, type RoomSaid } from "./room";
 import { seenMs } from "./seen";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -36,8 +37,11 @@ const ladderStep = (bal: number, acct: number) => Math.min(LADDER.max, Math.max(
 // limit: the side limit in parts of the balance (0.07; null = no limit)
 export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
   // 28 Dec: in the order the trades arrived (seen.ts; before that date and without an arrival time = the entry minute, as before)
-  const ts = P.map((t) => ({ t, k: seenMs(t.key, t.s0) })).sort((a, b) => a.k - b.k).map((x) => x.t), T: STrade[] = [], A = spec.acct, S0 = mode === "ladder" ? spec.start : undefined, B = S0?.b ?? A, eqStop = { floor: spec.floor, pct: spec.stopPct, hi: S0?.h };
-  const refused: { t: PTrade; lot: number; atStops: number; line: number }[] = [], noStop: PTrade[] = [];
+  const ts = P.map((t) => ({ t, k: seenMs(t.key, t.s0) })).sort((a, b) => a.k - b.k).map((x) => x.t), T: STrade[] = [], A = spec.acct, S0 = mode === "ladder" ? spec.start : undefined, B = S0?.b ?? A, eqStop = { floor: spec.floor, pct: spec.stopPct, hi: S0?.h, at: [] as [number, number][] };
+  // 2 Jan 2027 (team note): the Room rule, on the Ladder line only, for the trades that carry its mark: it takes the place of the side limit, and
+  // the account stop stands 12% under the highest closed balance from the first of them on
+  const RB = mode === "ladder" && P.some((t) => t.rm) ? new RoomBook(B, S0?.h, four, splitQ) : null; let pctNow = spec.stopPct;
+  const refused: { t: PTrade; lot: number; atStops: number; line: number; why?: string; rm?: RoomSaid }[] = [], noStop: PTrade[] = [];
   const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
   // the closed balance at a minute: the account + the trades placed so far that closed before it
   const balAt = (m: number) => { let b = B; for (const o of T) { const qm = o.qo ? qMoney(o, o.lotS).made : 0; const km = kpMoney(o, o.lotS); if (o.x < m) b += o.v - qm - km; if (o.qo && o.qo.m < m) b += qm; if (km && o.kp!.m < m) b += km; } return b; };
@@ -53,9 +57,21 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     }
     // 2 Jan 2027: the lot cards of Golden Harvest with their guard: the balance of the Ladder step and the lots open on that side now
     const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => openTo(o) > at);
+    const RM = RB ? t.rm : undefined; if (RB) { const p = RM ? ROOM_SET.pct : spec.stopPct; if (p !== pctNow) { pctNow = p; eqStop.at.push([at, p]); } }
     const fd = t.fd ?? 1, ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf * fd, pC = ls ? (t.lc ?? t.lot) : t.lc ?? null, planC = pC == null ? null : pC * fd; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
+    if (RB && RM) {
+      // every factor, the Ladder step and the size once, the room factor; rounded down once; the 3% limit; then the limit on all open trades
+      if (t.rs == null) { noStop.push(t); continue; }
+      RB.to(at - 1); const R = RB.read(at - 1), raw = plan * f * RM.sz, mx = spec.cap3 && t.stopD != null && t.stopD > 0 ? 0.03 * keyBal / (t.stopD * 100) : Infinity, { lot, cut: c3 } = roomLot(raw, mx, t.play, R), was = Math.max(0.01, lotDown(Math.min(raw, mx)));
+      const open$ = RB.atStops(at - 1), own = (lot ?? 0) * (t.rs * 100 + COST), limit$ = Math.max(0, ((R.room - ROOM_SET.keep) / 100) * R.hi), rmS: RoomSaid = { ...R, was, lot: lot ?? 0, open: open$, own, limit: limit$, raw, cap: mx };
+      const why = lot == null ? "Room: lot under 0.01" as const : open$ + own > limit$ + 1e-9 ? "Room: limit" as const : null;
+      if (why) { refused.push({ t, lot: lot ?? 0, atStops: open$ + own, line: limit$, why, rm: { ...rmS, why } }); continue; }
+      if (c3) cut++;
+      const st: STrade = { ...t, lotS: lot!, v: t.v1 * lot! + qMoney(t, lot!).add + kpMoney(t, lot!), capped: false, cut: c3, rmS, ...(ls ? { ls } : {}), ...(fd !== 1 ? { fdWas: Math.max(0.01, lotDown(Math.min((raw / fd) * R.f, mx))) } : {}) };
+      T.push(st); RB.add(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); } continue;
+    }
     l = Math.max(0.01, lotDown(l));
     // 28 Dec setup: the side limit reads the lot without the Afternoon lots (lc), at the same step. 2 Jan 2027: also without the four lot cards
     // (they change only the lot: no trade is left out or added because of them)
@@ -74,8 +90,10 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     }
     if (cp) capped++; if (ct) cut++;
     const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add + kpMoney(t, l), capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}), ...(fd !== 1 ? { fdWas: lotAt(plan / fd) } : {}) };
-    T.push(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
+    T.push(st); RB?.add(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
   }
+  // the room now: for a trade entered in the minute after the newest candle
+  const room = (() => { if (!RB || pctNow !== ROOM_SET.pct) return null; const X = minutePx(four), m = X ? X.pb + X.c.length - 1 : Math.floor(Date.now() / 60000); RB.to(m); return { ...RB.read(m), open: RB.atStops(m) }; })();
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
   const stopped: STrade[] = [];
   { const e0 = equityOf(splitQ(T), four, B, eqStop);
@@ -100,14 +118,14 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
   const end = B + profit, fNow = mode === "ladder" ? ladderStep(end, A) : mode === "weekly" ? end / A : 1;
   return { mode, spec, T, stopped, n: T.length, lots, profit, end, fNow, steps: [...steps].sort((a, b) => a[0] - b[0]), weeks, capped, cut, refused, noStop,
     worstDay: wd && wd[1] < 0 ? { day: wd[0], usd: wd[1] } : null, losingDays: [...day.values()].filter((v) => v < 0).length, days: day.size,
-    losingWeeks: weeks.filter((w) => w.usd < 0).length, eq, stopLine: Math.max(spec.floor, (1 - spec.stopPct) * Math.max(B + eq.cHi, S0?.h ?? 0)) };
+    losingWeeks: weeks.filter((w) => w.usd < 0).length, eq, room, stopLine: Math.max(spec.floor, (1 - pctNow) * Math.max(B + eq.cHi, S0?.h ?? 0)) };
 }
 // 24 Dec (compounding option): the lots of one line for the whole page - the line's lot of every placed trade, and the trades it
 // does not place with their reason. P = the page's trades at the plan lot (closed, and the open ones with x = now and no result)
 export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, id: string): LotPlan & { line: AcctOut } {
   const L = acctLine(P, spec, mode, four), lot = new Map<string, number>(), skip = new Map<string, string>();
   for (const t of L.T) lot.set(t.key, t.lotS);
-  for (const x of L.refused) skip.set(x.t.key, "7% side limit");
+  for (const x of L.refused) skip.set(x.t.key, x.why ?? "7% side limit");
   for (const t of L.noStop) skip.set(t.key, "7% side limit");
   for (const t of L.stopped) skip.set(t.key, "Account stop");
   return { id, mode, acct: spec.acct, lot, skip, line: L };
@@ -135,7 +153,7 @@ export function lotsJson(lp: (LotPlan & { line: AcctOut }) | null | undefined) {
   return { line: lp.mode, account: A, trades: L.n, lots: m2(L.lots), total_usd: m2(L.profit), total_pct_of_account: pc(L.profit), end_balance: m2(L.end),
     deepest_fall_with_open_trades: L.eq.peak.usd < 0 ? { usd: m2(L.eq.peak.usd), pct_of_account: pc(L.eq.peak.usd), utc: L.eq.peak.t } : null,
     worst_day: L.worstDay ? { day: L.worstDay.day, usd: m2(L.worstDay.usd), pct_of_account: pc(L.worstDay.usd) } : null, account_stop_reached_utc: L.eq.stopHit || null,
-    not_placed: [...L.refused.map((x) => np(x.t, "7% side limit")), ...L.noStop.map((t) => np(t, "7% side limit (no stop)")), ...L.stopped.map((t) => np(t, "Account stop"))],
+    not_placed: [...L.refused.map((x) => np(x.t, x.why ?? "7% side limit")), ...L.noStop.map((t) => np(t, "7% side limit (no stop)")), ...L.stopped.map((t) => np(t, "Account stop"))],
     note: "every figure of this answer is at the line's lots; dollar figures / account = their part of the account" };
 }
 // a short id of a plan's inputs (for the engine's cache)
@@ -186,6 +204,9 @@ export function signalsAcctTrades(src: Src, withTests: boolean, rule: SgRule = S
   return [...m.values()];
 }
 
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+/** the room now, for the connector */
+export const roomJson = (R: NonNullable<AcctOut["room"]>) => ({ stop_line: r3(R.line), room_pct: r3(R.room), room_usd: r3(R.usd), lot_factor: r3(R.f), state: roomWord(R.f), closed_balance: r3(R.bal), equity: r3(R.eq), highest_closed_balance: r3(R.hi), at_the_stops_usd: r3(R.open), limit_usd: r3(Math.max(0, ((R.room - ROOM_SET.keep) / 100) * R.hi)) });
 // the connector's figures of the three lines (the same as the card)
 export function acctLinesJson(P: PTrade[], spec: AcctSpec, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
   const m2 = (v: number) => Math.round(v * 100) / 100, pc = (v: number, b: number) => (b > 0 ? Math.round((v / b) * 10000) / 100 : null);
@@ -197,7 +218,8 @@ export function acctLinesJson(P: PTrade[], spec: AcctSpec, four: FourData | null
       closest_to_stop: Number.isFinite(a.eq.stopNear.usd) ? { usd_above: m2(a.eq.stopNear.usd), line: m2(a.eq.stopNear.line), utc: a.eq.stopNear.t } : null, stop_reached_utc: a.eq.stopHit || null, stop_line_now: m2(a.stopLine),
       closed_fall: fall(a.eq.closed, spec.acct + a.eq.closed.hi), equity_under_best_closed_balance_inside_minute: a.eq.priced ? fall(a.eq.belowInPct, a.eq.belowInPct.hi) : null, equity_high_to_low_inside_minute: a.eq.priced ? fall(a.eq.peakIn, spec.acct + a.eq.peakIn.hi) : null,
       worst_day: a.worstDay ? { day: a.worstDay.day, usd: m2(a.worstDay.usd) } : null, losing_days: a.losingDays, trading_days: a.days, losing_weeks: a.losingWeeks,
-      not_placed_side_limit: a.refused.map((x) => ({ entry_utc: new Date(x.t.s0 * 60000).toISOString(), side: x.t.dir === 1 ? "buy" : "sell", lot: x.lot, at_stops_usd: m2(x.atStops), limit_usd: m2(x.line), would_have_made: m2(x.t.v1 * x.lot) })),
+      not_placed_side_limit: a.refused.map((x) => ({ entry_utc: new Date(x.t.s0 * 60000).toISOString(), side: x.t.dir === 1 ? "buy" : "sell", lot: x.lot, at_stops_usd: m2(x.atStops), limit_usd: m2(x.line), ...(x.why ? { reason: x.why } : {}), would_have_made: m2(x.t.v1 * x.lot) })),
+      room_now: a.room ? roomJson(a.room) : undefined,
       not_placed_no_stop: a.noStop.map((t) => ({ entry_utc: new Date(t.s0 * 60000).toISOString(), side: t.dir === 1 ? "buy" : "sell" })), cut_to_3pct: a.cut, held_at_2x_plan: a.capped,
       weeks: a.weeks.map((w) => ({ week_of: w.week, balance_at_start: m2(w.start), factor: w.fLo === w.fHi ? Math.round(w.f * 1e4) / 1e4 : `${w.fLo}-${w.fHi}`, trades: w.n, lots: m2(w.lots), profit_usd: m2(w.usd), profit_pct_of_start: pc(w.usd, w.start), worst_day: w.worstDay ? { day: w.worstDay, usd: m2(w.worst) } : null })) })) };
 }

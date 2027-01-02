@@ -206,7 +206,7 @@ export function splitQ(T: STrade[]): STrade[] {
     if (!t.qo || t.t1p == null || t.bk == null || t.qo.m <= t.qo.t1) { out.push(t.qo ? { ...t, qo: undefined } : t); continue; }
     const q = qLotOf(t.lotS, t.bk), l = t.lotS - q, made = qMoney(t, t.lotS).made, R: STrade = { ...t, qo: undefined, lotS: l, v: t.v - made };
     if (t.p) R.p = { ...t.p, f: l > 1e-9 ? (t.p.f * t.lotS - q) / l : 0 };
-    out.push(R, { ...t, qo: undefined, p: undefined, lotS: q, x: t.qo.m, v: made });
+    out.push(R, { ...t, qo: undefined, p: undefined, ft: undefined, nq: t.qo.t1, lotS: q, x: t.qo.m, v: made });
   }
   return out;
 }

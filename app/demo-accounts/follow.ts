@@ -59,7 +59,7 @@ export function labelOf(key: string): { play: string; tf: string } {
 // page's last exit against the average of the demo's two halves ($2.74 apart on a trade whose exits were $0.03 apart)
 const avgOut = (dir: number, lot: number | null, e: number | null, v: number | null) => (lot && e != null && v != null ? Math.round((e + (dir * (v / lot + PAGE_COST)) / 100) * 1000) / 1000 : null);
 
-export type Feed = { at: number | null; trades: Map<string, PageT>; notPlaced: Map<string, string> };
+export type Feed = { at: number | null; trades: Map<string, PageT>; notPlaced: Map<string, string>; stopPct?: number };   // stopPct = the Room rule is on (4 Jan 2027): the account stop is that many % under the highest closed balance
 export function parseFeed(text: string): Feed | null {
   const out: Feed = { at: null, trades: new Map(), notPlaced: new Map() };
   const Q = new Map<string, NonNullable<PageT["q"]>>();
@@ -74,6 +74,7 @@ export function parseFeed(text: string): Feed | null {
     else if (f[0] === "R" && f.length >= 9) Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]) });
     else if (f[0] === "K" && f.length >= 10) K.set(f[1], { lot: num(f[3]) ?? 0, from: num(f[7]) ?? 0, x: null, px: null, v: null, stop: num(f[4]) });
     else if (f[0] === "L" && f.length >= 9) K.set(f[1], { lot: num(f[3]) ?? 0, from: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]), stop: null });
+    else if (f[0] === "RM") out.stopPct = num(f[2]) ?? undefined;
     else if (f[0] === "S") out.notPlaced.set(f[1], f[4] ?? "");
     else if (f[0] === "E") end = true;
   }
@@ -163,7 +164,7 @@ export function compare(p: FollowP, feed: Feed | null, rows0: GfRow[], now: numb
   const d0 = tradingDayStart(tradingDayOf(Math.min(now, rz - 1))); let bal = A.start, hi = A.start, dayStart = A.start; for (const h of halves) { bal += h.v; hi = Math.max(hi, bal); if (h.t < d0) dayStart = bal; }
   const open = trades.filter((t) => t.demo?.open);
   const stops = open.map((t) => { const st = t.page?.stop ?? t.demo!.stop; return st == null ? null : (st - t.demo!.e) * t.dir * t.demo!.openLot * 100; });
-  return { p, name: A.name, from, feed: !!feed, feedAt: feed?.at ?? null, start: A.start, login: [...new Set(demo.map((d) => d.login))].join(", "), balance: bal, stopLine: Math.max(A.floor, hi * (1 - A.pct / 100)), high: hi, dayStart, step: p === "breakout" ? null : ladderStep(dayStart, A.start),
+  return { p, name: A.name, from, feed: !!feed, feedAt: feed?.at ?? null, start: A.start, login: [...new Set(demo.map((d) => d.login))].join(", "), balance: bal, stopLine: Math.max(A.floor, hi * (1 - (feed?.stopPct ?? A.pct) / 100)), high: hi, dayStart, step: p === "breakout" ? null : ladderStep(dayStart, A.start),
     openN: open.length, openLots: open.reduce((a, t) => a + t.demo!.openLot, 0), atStops: stops.some((x) => x == null) ? null : stops.reduce<number>((a, x) => a + x!, 0),
     total, days: [...by.entries()].map(([day, s]) => ({ day, ...s })).sort((a, b) => b.day.localeCompare(a.day)), trades };
 }

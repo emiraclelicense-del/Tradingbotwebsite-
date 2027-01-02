@@ -1,11 +1,12 @@
 // 17 Dec: the account planner ("Plan your account") for Golden Gate (Golden Grid), Golden Signals and Golden Harvest.
 // Each strategy gives a list of closed trades (entry / exit minute, entry price, side, its own lot, the Golden Map result of one
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
-import { COST, num, rowMapExitMs, type Row } from "./engine";
+import { COST, num, rowMapExitMs, usedOf, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
 import { kpMoney, openTo, type Kept } from "./one-more-day";
 import { heldLots, lotSaid, type LotCards, type LotSaid } from "./lot-cards";
 import { dayMoney, qMoney, splitQ } from "./quarter";
+import type { RoomMark, RoomSaid } from "./room";
 import { stopOf } from "./stop-of";
 import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
@@ -36,7 +37,10 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   // 2 Jan 2027: the factor of the lot card "Fourth day" (fourth-day.ts), not in lot / lc; the limits read the lot with it
   fd?: number;
   // 2 Jan 2027: the extra time of a trade kept over 16:45 New York (one-more-day.ts); nc = such a part as a trade of its own: no second cost
-  kp?: Kept; nc?: boolean };
+  kp?: Kept; nc?: boolean;
+  // 2 Jan 2027, for the Room rule (room.ts): rm = the trade is sized with it; ft = the part out at its first target, also of an open trade; tr = a Golden
+  // Breakout's trailing distance; nq = a quarter held from that minute on (its stop at the entry)
+  rm?: RoomMark; ft?: { m: number; f: number; px: number }; tr?: number; nq?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -48,8 +52,10 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : (r.map0 ??
   const x = Math.max(s0, Math.floor(rowMapExitMs(r) / 60000)), dir = r.side.toLowerCase() === "buy" ? 1 : -1;
   const t1 = r.xp?.t1, u = r.mx?.used ?? "Run", f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0, pm = t1?.hit && t1.t && t1.px != null ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   const m5 = (r.play === 2 || r.play === 3) && (r.exit === "M5 close 100p stop" || r.exitSub.includes("Stop: 100p on M5 close (M1-M6)")), st = leadNum(r.stop);
+  const u2 = usedOf(r), f2 = u2 === "Guard" ? 0.3 : u2 === "Run" || u2 === "Split" ? 0.5 : u2 === "Strike" ? 1 : 0;
   const so = stopOf(r), t1m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN;
   return { key: r.tk ?? r.key, play: r.play, s0, x, e, dir, lot, v1, stopD: r.es ?? (m5 ? 10 : st == null ? null : Math.abs(st - e)), day: tradingDayOf(s0 * 60000),
+    ...(f2 && pm >= s0 && pm < x ? { ft: { m: pm, f: f2, px: t1!.px! } } : {}),
     ...(f && pm > s0 && pm < x ? { p: { m: pm, f, px: t1!.px! } } : {}), rs: so == null ? null : Math.abs(so - e), ...(Number.isFinite(t1m) ? { t1m } : {}),
     ...(t1?.px != null ? { t1p: t1.px, bk: u === "Strike" ? 1 : u === "Guard" ? 0.3 : 0.5 } : {}),
     ...(r.q ? { t1p: r.q.t1p, bk: r.q.bk, qo: { m: r.q.m, px: r.q.px, t1: r.q.t1, ...(r.q.why === "open" ? { open: true } : {}) } } : {}) };
@@ -58,7 +64,7 @@ export function ptOf(r: Row, lot: number, v1 = r.map == null ? null : (r.map0 ??
 // the trades at a size: lot = m x factor x own lot (factor = the compounding factor of the trade's day / week, capped at capX x the
 // starting lot); harvest: rounded down to 0.01 and cut to the 3 % risk of the balance; a trade at 0 lots is not placed
 export type Comp = "none" | "daily" | "weekly";
-export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number; ls?: LotSaid; fdWas?: number };   // fdWas = the lot without the Fourth day
+export type STrade = PTrade & { lotS: number; v: number; capped: boolean; cut: boolean; lotC?: number; ls?: LotSaid; fdWas?: number; rmS?: RoomSaid };   // fdWas = the lot without the Fourth day
 export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp = "none", harvest = false, capX = PLAN.capX) {
   const ts = [...T].sort((a, b) => a.s0 - b.s0), out: STrade[] = [];
   const keyOf = (t: PTrade) => (comp === "weekly" ? tradingWeekOf(t.day) : t.day);
@@ -96,7 +102,7 @@ export type EqDD = { usd: number; t: string; from: string; hi: number };
 // stop (optional, 18 Dec reply item 5): the account stop on equity (worst price inside the minute) at the higher of the floor
 // and (1 - pct) x the highest closed balance; hit = the first minute it is reached (the figures here do not stop there)
 // a trade that keeps a quarter counts as two: the rest and the quarter (quarter.ts)
-export function equityOf(T0: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number; hi?: number }) {
+export function equityOf(T0: STrade[], four: FourData | null | undefined, acct = 0, stop?: { floor: number; pct: number; hi?: number; at?: [number, number][] }) {   // at (2 Jan 2027, Room rule): the pct from a minute on, [minute, pct]
   const T = splitQ(T0);
   const PX = minutePx(four), z = (): EqDD => ({ usd: 0, t: "", from: "", hi: 0 });
   const out = { closed: z(), below: z(), belowIn: z(), peak: z(), peakIn: z(), mostLots: 0, mostLotsT: "", lowest: 0, lowestT: "", near10: { usd: Infinity, t: "", hi: 0 }, cHi: 0, priced: !!PX,
@@ -114,7 +120,7 @@ export function equityOf(T0: STrade[], four: FourData | null | undefined, acct =
   const iso = (m: number) => new Date(m * 60000).toISOString();
   const cst = (t: STrade) => (t.nc ? 0 : COST * t.lotS);
   const sub = (t: STrade, q: number, cost: number) => { if (t.dir === 1) aB -= q * 100; else aS -= q * 100; B -= t.e * t.dir * q * 100 + cost; lots -= q; };
-  let dEnd = -Infinity, dCur = "";
+  let dEnd = -Infinity, dCur = "", sk = 0, sp = stop?.pct ?? 0;
   const lowAt = (v: number) => { const x = out.dayLow.get(dCur); if (x == null || v < x) out.dayLow.set(dCur, v); };
   for (let m = m0; m <= m1; m++) {
     if (m * 60000 >= dEnd) { dCur = tradingDayOf(m * 60000); dEnd = tradingDayStart(dCur) + 86400000; }
@@ -142,7 +148,8 @@ export function equityOf(T0: STrade[], four: FourData | null | undefined, acct =
       const p = (E - cHi) / (acct + cHi), pIn = (Ew - cHi) / (acct + cHi);
       if (p < out.belowPct.pct) out.belowPct = { pct: p, usd: E - cHi, t: iso(m), hi: acct + cHi };
       if (pIn < out.belowInPct.pct) out.belowInPct = { pct: pIn, usd: Ew - cHi, t: iso(m), hi: acct + cHi };
-      if (stop) { const line = Math.max(stop.floor, (1 - stop.pct) * Math.max(acct + cHi, stop.hi ?? 0)), gap = acct + Ew - line;
+      if (stop) { if (stop.at) for (; sk < stop.at.length && stop.at[sk][0] <= m; sk++) sp = stop.at[sk][1];
+        const line = Math.max(stop.floor, (1 - sp) * Math.max(acct + cHi, stop.hi ?? 0)), gap = acct + Ew - line;
         if (gap < out.stopNear.usd) out.stopNear = { usd: gap, t: iso(m), line };
         if (gap <= 0 && !out.stopHit) out.stopHit = iso(m); }
     }

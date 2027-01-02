@@ -74,7 +74,7 @@ export function keptStops(k: Kept, dir: number, X: ReturnType<typeof minutePx>):
   return out;
 }
 /** the kept part as a trade of its own for the equity curve: from 16:45 at that price, without a second cost */
-export const keptPart = (t: STrade): STrade => ({ ...t, kp: undefined, qo: undefined, p: undefined, s0: t.kp!.from, e: t.kp!.p0, x: t.kp!.m, lotS: t.lotS * t.kp!.part, v: kpMoney(t, t.lotS), nc: true });
+export const keptPart = (t: STrade): STrade => ({ ...t, kp: undefined, qo: undefined, p: undefined, s0: t.kp!.from, e: t.kp!.p0, x: t.kp!.m, lotS: t.lotS * t.kp!.part, v: kpMoney(t, t.lotS), nc: true, ft: undefined, tr: undefined, run: !!t.kp!.open });
 /** the kept trades of a line for the pages and the connector, the newest first */
 export type OmdRow = { key: string; s0: number; play: number; dir: number; whole: number; lot: number; e: number; p0: number; from: number; stop: number; m: number; px: number; why: Kept["why"]; open: boolean; extra: number | null; dr: number };
 export const omdRows = (T: STrade[]): OmdRow[] => T.filter((t) => t.kp).map((t) => { const k = t.kp!; return { key: t.key, s0: t.s0, play: t.play, dir: t.dir, whole: t.lotS, lot: keptLot(k, t.lotS), e: t.e, p0: k.p0, from: k.from, stop: k.stop, m: k.m, px: k.px, why: k.why, open: !!k.open, extra: k.open ? null : kpMoney(t, t.lotS), dr: k.dr }; })

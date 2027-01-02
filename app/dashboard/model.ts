@@ -10,7 +10,7 @@ import { qzOf } from "../golden-demos/quarter-switch";
 import type { Kept } from "../golden-demos/one-more-day";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvKeep, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
+import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvKeep, hvPicks, hvRecord, hvRoom, hvSw, type HvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -136,7 +136,7 @@ export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = p
   let acctOpen: PTrade[] = []; const openRow = new Map<string, Row>();
   for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; if (p.fd) t.fd = p.fd; openRow.set(k, p.r); acctOpen.push(t); }
   for (const b of boT) { if (b.x != null) continue; const t = boPT(b, hvBoRisk(hs, b)); if (t) { openRow.set(b.key, by.get(b.key)!); acctOpen.push(t); } }
-  acctOpen = hvKeep(acctOpen, src, hs);
+  acctOpen = hvKeep(hvRoom(acctOpen, hs), src, hs);
   const rows: Row[] = [], said = new Map<string, LotSaid>(), kp = new Map<string, Kept>();   // kp (2 Jan 2027): the trades kept over 16:45 New York
   for (const t of sizeTrades([...rec0, ...acctOpen], 1, HV_ACCT, "none", true).T) {
     const o = t.run ? openRow.get(t.key) : undefined, r = o ?? by.get(t.key); if (!r) continue;

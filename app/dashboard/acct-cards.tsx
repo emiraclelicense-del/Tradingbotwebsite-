@@ -3,19 +3,19 @@
 // cards), the same cards and trades as on each product's own page, for the period of the dashboard; closed at first (user 24 Dec)
 import { useMemo, useState } from "react";
 import AcctLinesCard from "../golden-demos/acct-lines-card";
-import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_RULE, SG_SPEC, gridAcctTrades } from "../golden-demos/acct-lines";
+import { GRID_SPEC, HV_SPEC, SG_LOTS, SG_RULE, SG_SPEC, gridAcct } from "../golden-demos/acct-lines";
 import type { FourData } from "../golden-demos/four";
 import type { PTrade } from "../golden-demos/planner";
 import { BO_SPEC, startOf, type Prod, type Product } from "./model";
 import type { GoldenData } from "../golden-demos/engine";
 
 // tests0: the Golden Signals card with the three tests at first (the dashboard: without, as its Golden Signals product)
-export default function AcctCards({ prods, four, from, to, label, loading, starts, tests0 = false }: { starts?: GoldenData["starts"]; prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; from: number; to: number; label: string; loading: boolean; tests0?: boolean }) {
+export default function AcctCards({ prods, four, d1, from, to, label, loading, starts, tests0 = false }: { starts?: GoldenData["starts"]; prods: Partial<Record<Product, Prod>>; four: FourData | null | undefined; d1: GoldenData["d1"]; from: number; to: number; label: string; loading: boolean; tests0?: boolean }) {
   const [tests, setTests] = useState(tests0);
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b;
   const S = useMemo(() => { const w = (k: Product, x: typeof GRID_SPEC) => ({ ...x, start: startOf({ starts }, k, from, to) }); return { grid: w("grid", GRID_SPEC), signals: w("signals", SG_SPEC), harvest: w("harvest", HV_SPEC), breakout: w("breakout", BO_SPEC) }; }, [starts, from, to]);
   const g = prods.grid, s = prods.signals, h = prods.harvest;
-  const gridT = useMemo(() => (g && !loading ? gridAcctTrades(g.g.shown, g.g.lotPre, g.g.lotLc, g.g.fdF).filter(inP) : []), [g, loading, a, b]);
+  const gridT = useMemo(() => (g && !loading ? gridAcct(g.g, { four: four ?? undefined, d1 }).filter(inP) : []), [g, loading, a, b]);
   const sigT = useMemo(() => ((tests ? s?.acct : s?.acctNoTests) ?? []).filter(inP), [s, tests, a, b]);
   const hvT = useMemo(() => (h?.acct ?? []).filter(inP), [h, a, b]);
   const bo = prods.breakout, boT = useMemo(() => (bo?.acct ?? []).filter(inP), [bo, a, b]);

@@ -15,17 +15,19 @@ import { openTo } from "./one-more-day";
 
 /** the settings of the cards: the limits with the balance each one counts from, and the factors */
 export const LOT_SET = { limits: [[0, 2], [60000, 3], [75000, 4]] as [number, number][], gx: 1.25, r24: { at: 0.5, up: 1.25, down: 0.75 }, bo3: { n: 3, x: 2 }, m4l: { up: 1.25, upH: 24, down: 0.75, downH: 12 } };
+/** Golden Grid (2 Jan 2027, file 3): the same four cards on the Ladder line of its $100,000 account card and on its demo account, the guard with the balances of that account */
+export const GRID_LIMITS: [number, number][] = [[0, 2], [120000, 3], [150000, 4]];
 export const LOT_KEYS = ["r24", "bo3", "m4l", "gx"] as const;
 export type LotKey = (typeof LOT_KEYS)[number];
 /** what the cards read at the entry: p = the place (Reclaims only; null = no reading), n = Golden Breakouts open on that side, s / age = the side of
  *  the newest 4-hour turn (1 up, -1 down, 0 = none yet) and its age in minutes, b2 = the factor of "Two breakouts open" that is in the lot already */
-export type LotCards = Partial<Record<LotKey, boolean>> & { p: number | null; n: number; s: number; age: number; b2: number };
+export type LotCards = Partial<Record<LotKey, boolean>> & { p: number | null; n: number; s: number; age: number; b2: number; grid?: boolean };   // grid = with the limits of the Golden Grid account
 /** what the guard said and what each card did: open = lots open on that side just before the trade, limit = the limit of the day */
 export type LotSaid = { p: number | null; n: number; s: number; age: number; open: number; limit: number; f: Partial<Record<LotKey, number>>; all: number };
 
-export const lotLimit = (bal: number) => { let l = LOT_SET.limits[0][1]; for (const [b, n] of LOT_SET.limits) if (bal >= b) l = n; return l; };
+export const lotLimit = (bal: number, L = LOT_SET.limits) => { let l = L[0][1]; for (const [b, n] of L) if (bal >= b) l = n; return l; };
 export function lotSaid(c: LotCards, dir: number, bal: number, open: number): LotSaid {
-  const limit = lotLimit(bal), room = open < limit - 1e-9, up = (x: number) => (room ? x : 1), f: LotSaid["f"] = {}, S = LOT_SET;
+  const limit = lotLimit(bal, c.grid ? GRID_LIMITS : LOT_SET.limits), room = open < limit - 1e-9, up = (x: number) => (room ? x : 1), f: LotSaid["f"] = {}, S = LOT_SET;
   if (c.r24 && c.p != null) f.r24 = c.p >= S.r24.at ? up(S.r24.up) : S.r24.down;
   if (c.bo3 && c.n >= S.bo3.n) f.bo3 = room ? S.bo3.x / c.b2 : 1;
   if (c.m4l && c.s) { if (c.s === dir && c.age <= S.m4l.upH * 60) f.m4l = up(S.m4l.up); else if (c.s === -dir && c.age <= S.m4l.downH * 60) f.m4l = S.m4l.down; }

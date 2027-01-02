@@ -40,7 +40,9 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   kp?: Kept; nc?: boolean;
   // 2 Jan 2027, for the Room rule (room.ts): rm = the trade is sized with it; ft = the part out at its first target, also of an open trade; tr = a Golden
   // Breakout's trailing distance; nq = a quarter held from that minute on (its stop at the entry)
-  rm?: RoomMark; ft?: { m: number; f: number; px: number }; tr?: number; nq?: number };
+  // bc (file 5) = the most the page lot of a Bounce may be on the Ladder line; lad = these marks count on the Ladder line only (Golden Grid), qo0 = the
+  // quarter's own way out when a kept trade took it over
+  rm?: RoomMark; bc?: number; lad?: boolean; qo0?: PTrade["qo"]; ft?: { m: number; f: number; px: number }; tr?: number; nq?: number };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when

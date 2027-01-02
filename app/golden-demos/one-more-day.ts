@@ -14,7 +14,7 @@
 import { addDay } from "../trading-day";
 import { dayCutMs, EARLY_CLOSE } from "../early-close";
 import { minutePx, type FourData } from "./four";
-import { mtPart } from "./quarter";
+import { mtPart, qLotOf } from "./quarter";
 import type { PTrade, STrade } from "./planner";
 
 /** the settings: the profit a trade needs and the distance of its stop (parts of a usual day), the days of the average close, what stays of a breakout */
@@ -23,7 +23,10 @@ export const OMD_SET = { profit: 0.75, trail: 0.5, days: 20, boPart: 0.5 };
 const SHUT = new Set(["2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-11-26", "2027-12-24", "2027-12-31"]);
 /** the extra time of a trade: from = the minute of 16:45 and the price then, m / px = when and where it left, part = the part of its lot that stayed,
  *  dr = the usual day, stop / best = now; open = still held (m = the minute now, px = the last price) */
-export type Kept = { from: number; p0: number; m: number; px: number; part: number; dr: number; stop: number; best: number; why: "stop" | "time" | "open"; open?: boolean };
+export type Kept = { from: number; p0: number; m: number; px: number; part: number; dr: number; stop: number; best: number; why: "stop" | "time" | "open"; open?: boolean; qb?: number };
+// (qb, Golden Grid: a quarter still held at 16:45 is taken over: it stays too, beside `part`; qb = the part banked at the first target, which its size follows)
+/** the part of a lot that stayed */
+export const kpPart = (k: Pick<Kept, "part" | "qb">, lot: number) => k.part + (k.qb && lot > 0 ? qLotOf(lot, k.qb) / lot : 0);
 type D1 = Record<string, readonly number[]> | null | undefined;
 export type KeepDay = { day: string; cut: number; dr: number; close: number; avg: number; trend: 1 | -1 | 0; opens: boolean };
 /** what the card reads at 16:45 of a trading day; null = not enough finished days */
@@ -37,14 +40,16 @@ export function keepDay(d1: D1, day: string): KeepDay | null {
 export function keepRun(P: PTrade[], four: FourData | null | undefined, d1: D1, on: (ms: number) => boolean): PTrade[] {
   const X = minutePx(four); if (!X) return P;
   const days = new Map<string, KeepDay | null>(), N = X.c.length, last = (i: number) => { let k = Math.min(i, N - 1); while (k >= 0 && Number.isNaN(X.c[k])) k--; return k >= 0 ? X.c[k] : NaN; };
-  const ways = new Map<string, Omit<Kept, "part">>();   // one way out for every trade of a side and evening
+  const ways = new Map<string, Omit<Kept, "part" | "qb">>();   // one way out for every trade of a side and evening
   return P.map((t) => {
     let D = days.get(t.day); if (D === undefined) { D = keepDay(d1, t.day); days.set(t.day, D); }
-    if (!D || t.s0 >= D.cut || t.x < D.cut || !D.opens || D.trend !== t.dir || D.cut - X.pb > N || !on(D.cut * 60000)) return t;
+    // (a quarter still held at that minute: it is taken over, its own clock and its stop at the entry no longer act)
+    const qh = !!t.qo && !!D && t.qo.t1 < D.cut && (t.qo.m > D.cut || !!t.qo.open);
+    if (!D || t.s0 >= D.cut || (t.x < D.cut && !qh) || !D.opens || D.trend !== t.dir || D.cut - X.pb > N || !on(D.cut * 60000)) return t;
     const p0 = last(D.cut - 1 - X.pb); if (!((p0 - t.e) * t.dir >= OMD_SET.profit * D.dr - 1e-9)) return t;
     const k = `${t.day}|${t.dir}`; let w = ways.get(k);
     if (!w) {
-      const gap = OMD_SET.trail * D.dr, end = Math.floor(dayCutMs(addDay(t.day, 1)) / 60000), s = t.dir; let best = p0, stop = p0 - s * gap, out: Omit<Kept, "part"> | null = null, i = D.cut - X.pb;
+      const gap = OMD_SET.trail * D.dr, end = Math.floor(dayCutMs(addDay(t.day, 1)) / 60000), s = t.dir; let best = p0, stop = p0 - s * gap, out: Omit<Kept, "part" | "qb"> | null = null, i = D.cut - X.pb;
       for (; i < N && i + X.pb < end; i++) { const h = X.h[i], l = X.l[i]; if (Number.isNaN(h)) continue;
         const bad = s === 1 ? l : h, good = s === 1 ? h : l;
         if ((bad - stop) * s <= 0) { out = { from: D.cut, p0, m: i + X.pb, px: (good - stop) * s < 0 ? good : stop, dr: D.dr, stop, best, why: "stop" }; break; }   // (a minute wholly beyond the stop: at the side of it nearest to the stop)
@@ -52,15 +57,17 @@ export function keepRun(P: PTrade[], four: FourData | null | undefined, d1: D1, 
       w = out ?? (end - X.pb <= N ? { from: D.cut, p0, m: end, px: last(end - 1 - X.pb), dr: D.dr, stop, best, why: "time" } : { from: D.cut, p0, m: N + X.pb, px: last(N - 1), dr: D.dr, stop, best, why: "open", open: true });
       ways.set(k, w);
     }
-    return { ...t, kp: { ...w, part: t.play === 4 ? OMD_SET.boPart : t.p ? 1 - t.p.f : 1 } };
+    // (an open trade past its first target has no part of its own yet: ft)
+    const f0 = t.p ? t.p.f : t.run && t.ft && t.ft.m < D.cut ? t.ft.f : 0;
+    return { ...t, ...(qh ? { qo: { m: D.cut, px: p0, t1: t.qo!.t1 }, qo0: t.qo } : {}), kp: { ...w, part: t.play === 4 ? OMD_SET.boPart : t.x < D.cut ? 0 : 1 - f0, ...(qh ? { qb: t.bk! } : {}) } };
   });
 }
 /** what the extra time made at a lot (nothing booked yet while it is held) */
-export const kpMoney = (t: PTrade, lot: number) => (t.kp && !t.kp.open ? (t.kp.px - t.kp.p0) * t.dir * 100 * lot * t.kp.part : 0);
+export const kpMoney = (t: PTrade, lot: number) => (t.kp && !t.kp.open ? (t.kp.px - t.kp.p0) * t.dir * 100 * lot * kpPart(t.kp, lot) : 0);
 /** the last minute a trade still has lots open */
 export const openTo = (t: { x: number; run?: boolean; qo?: { m: number }; kp?: { m: number; open?: boolean } }) => (t.run || t.kp?.open ? Infinity : Math.max(t.x, t.qo?.m ?? 0, t.kp?.m ?? 0));
 /** the lots that stay as MT5 holds them: the part that leaves is rounded down to whole 0.01 */
-export const keptLot = (k: Kept, lot: number) => Math.round((lot - mtPart(lot, 1 - k.part)) * 1e6) / 1e6;
+export const keptLot = (k: Kept, lot: number) => Math.round((lot - mtPart(lot, 1 - k.part) + (k.qb ? qLotOf(lot, k.qb) : 0)) * 1e6) / 1e6;
 /** a kept part with the live minutes newer than the page's candles: its best price and stop now; null = they have taken it to its stop */
 export function keptNow(k: Kept, dir: number, live: { m: number; h: number; l: number }[]): Kept | null {
   let { best, stop } = k; const gap = OMD_SET.trail * k.dr;
@@ -74,7 +81,7 @@ export function keptStops(k: Kept, dir: number, X: ReturnType<typeof minutePx>):
   return out;
 }
 /** the kept part as a trade of its own for the equity curve: from 16:45 at that price, without a second cost */
-export const keptPart = (t: STrade): STrade => ({ ...t, kp: undefined, qo: undefined, p: undefined, s0: t.kp!.from, e: t.kp!.p0, x: t.kp!.m, lotS: t.lotS * t.kp!.part, v: kpMoney(t, t.lotS), nc: true, ft: undefined, tr: undefined, run: !!t.kp!.open });
+export const keptPart = (t: STrade): STrade => ({ ...t, kp: undefined, qo: undefined, p: undefined, s0: t.kp!.from, e: t.kp!.p0, x: t.kp!.m, lotS: t.lotS * kpPart(t.kp!, t.lotS), v: kpMoney(t, t.lotS), nc: true, ft: undefined, tr: undefined, run: !!t.kp!.open });
 /** the kept trades of a line for the pages and the connector, the newest first */
 export type OmdRow = { key: string; s0: number; play: number; dir: number; whole: number; lot: number; e: number; p0: number; from: number; stop: number; m: number; px: number; why: Kept["why"]; open: boolean; extra: number | null; dr: number };
 export const omdRows = (T: STrade[]): OmdRow[] => T.filter((t) => t.kp).map((t) => { const k = t.kp!; return { key: t.key, s0: t.s0, play: t.play, dir: t.dir, whole: t.lotS, lot: keptLot(k, t.lotS), e: t.e, p0: k.p0, from: k.from, stop: k.stop, m: k.m, px: k.px, why: k.why, open: !!k.open, extra: k.open ? null : kpMoney(t, t.lotS), dr: k.dr }; })

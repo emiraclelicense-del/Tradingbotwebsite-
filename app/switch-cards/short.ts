@@ -40,8 +40,9 @@ const PT = {
   af: P("af", "Afternoon lots", "from 13:00 PKT x1.5 when the day's five readings agree, else x0.75"),
   day4: P("day4", "Fourth day", "after three finished days in one direction, a trade of that side entered 05:00-09:59 PKT at half the lot"),
   omd: P("omd", "One more day for strong trades", "a trade 0.75 of a usual day or more in front at 16:45 New York and with the daily trend stays one more trading day, its stop half a usual day behind"),
-  room: P("room", "Room rule", "on the $50,000 account: the closer the account comes to its stop line, the smaller the new lots; one limit on all open trades in place of the 7% side limit"),
-  size: P("size", "All lots x 1.2", "on the $50,000 account: every lot x 1.2, only while the Room rule is on"),
+  room: P("room", "Room rule", "on the Ladder line of the account card and on the demo account: the closer the account comes to its stop line, the smaller the new lots; one limit on all open trades in place of the 7% side limit"),
+  size: P("size", "All lots x 1.2", "on the $50,000 account: every lot x 1.2, only while the Room rule is on (x 1.3 while the card Bounce limit and size is on)"),
+  bsz: P("bsz", "Bounce limit and size", "the page lot of a Golden Grid Bounce at most 2.5 x the base lot (Golden Harvest 2 x), and every lot a little larger while the Room rule is on: Golden Grid x 1.2, Golden Harvest x 1.3 in place of 1.2"),
   b24: P("b24", "Bounce with the 24-hour move", "a Bounce x1.15 with the move of the last 24 hours, x0.69 against it"),
   bo2: P("bo2", "Two breakouts open", "x1.25 while two or more Golden Breakouts are open on that side"),
   qa: P("qa", "Q1a", "after the day's first quiet Reclaim, a Reclaim M1-M6 leaves at its first target", { qa: true, qa4: true }, { qa: false }),
@@ -54,13 +55,13 @@ const PT = {
   rtc: P("rtc", "Two-close stop", "a Rebound leaves at the second M5 close beyond its zone stop"),
   s3: P("s3", "Pause after a stalled move", "no Bounce or Reclaim when the day's move has stood still for two hours"),
   hbo: P("hbo", "Golden Breakouts", "the Golden Breakouts inside Golden Harvest, $300 at the first stop ($500 while the card for it is on)"),
-  // 2 Jan 2027 (team note): on from 4 January 04:00 PKT; the four lot cards act on the Golden Grid trades of Golden Harvest only (lot-cards.ts)
+  // 2 Jan 2027 (team note): on from 4 January 04:00 PKT; the four lot cards act on the Golden Grid trades only (lot-cards.ts)
   hrm45: P("hrm45", "Reclaim M5-M6 line at 0.45", "in place of 0.3"),
   hbo5: P("hbo5", "Golden Breakouts at $500", "in place of $300 at the first stop"),
   r24: P("r24", "Reclaim 24-hour lot", "a Reclaim x1.25 when the price stands in the better half of the last 24 hours for its side (only with room), x0.75 in the other half"),
   bo3: P("bo3", "Three breakouts, double lot", "x2 in place of x1.25 while three or more Golden Breakouts are open on that side (only with room)"),
   m4l: P("m4l", "4-hour MACD lot", "x1.25 with the newest turn of the 4-hour MACD, at most 24 hours old (only with room), x0.75 against it, at most 12 hours old"),
-  gx: P("gx", "Grid lots x 1.25 with room", "every Golden Grid trade x1.25 while fewer than 2, 3 or 4 lots are open on that side (balance of the morning under $60,000, under $75,000, more)"),
+  gx: P("gx", "Grid lots x 1.25 with room", "every Golden Grid trade x1.25 while fewer than 2, 3 or 4 lots are open on that side (balance of the morning under 1.2 x the start, under 1.5 x, more)"),
   m15: P("m15", "Signals M15 filter", "a Wide signal against the 15-minute chart is held back"),
 };
 const HP = [P("hp1", "Top signals at 0.25", "item 1 of the plan"), P("hp2", "Reclaim M5-M6 line", "item 2: at 0.3 (0.45 while the card for it is on)"), P("hp3", "Reclaim New York: no extra lot", "item 3"), P("hp4", "A signal steers the lots for 120 minutes", "item 4"),
@@ -88,7 +89,7 @@ export const CARDS: CardDef[] = [
   { k: "rebound_exits", label: "Rebound exits", parts: [PT.a1s, PT.rtc] },
   one(PT.s3),
   { k: "harvest_plan", label: "Harvest lot plan", parts: HP },
-  one(PT.hrm45), one(PT.hbo), one(PT.hbo5), one(PT.r24), one(PT.bo3), one(PT.m4l), one(PT.gx), one(PT.omd), one(PT.room), one(PT.size), one(PT.m15), one(QUARTER),
+  one(PT.hrm45), one(PT.hbo), one(PT.hbo5), one(PT.r24), one(PT.bo3), one(PT.m4l), one(PT.gx), one(PT.omd), one(PT.room), one(PT.size), one(PT.bsz), one(PT.m15), one(QUARTER),
 ];
 /** the switches that stand in no card of a product while they are off, and other settings of a part (one can be on in place of the card's) */
 const REST: Part[] = [
@@ -118,8 +119,8 @@ const REST: Part[] = [
 ];
 // not in a product: the note of 30 Dec leaves the signals alone; Hour lots, Side stop, Quiet Tide and Second chance act on the Golden Grid
 const NOT: Record<SwProduct, Set<string>> = {
-  grid: new Set(["hrm45", "hbo5", "r24", "bo3", "m4l", "gx", "omd", "room", "size", "m15"]), harvest: new Set(["ss", "qt", "sch", "m15"]),
-  signals: new Set(["rw", "mt", "ss", "hl", "af", "day4", "omd", "room", "size", "bo2", "s2", "s6b", "b24", "zl", "qt", "sch", "t2", "rm", "tg", "hbo", "hbo5", "hrm45", "r24", "bo3", "m4l", "gx", "quarter", ...HP.map((x) => x.k)]) };
+  grid: new Set(["hrm45", "hbo5", "size", "m15"]), harvest: new Set(["ss", "qt", "sch", "m15"]),
+  signals: new Set(["rw", "mt", "ss", "hl", "af", "day4", "omd", "room", "size", "bsz", "bo2", "s2", "s6b", "b24", "zl", "qt", "sch", "t2", "rm", "tg", "hbo", "hbo5", "hrm45", "r24", "bo3", "m4l", "gx", "quarter", ...HP.map((x) => x.k)]) };
 // a switch that is worked out here but can not be booked by the engine yet
 const FIX: Partial<Record<SwProduct, Record<string, string>>> = { grid: { sch: "It can not be turned on yet: a second entry is worked out, not booked." }, harvest: { quarter: "It can not be turned on yet: Golden Harvest has no quarter in its lots." } };
 

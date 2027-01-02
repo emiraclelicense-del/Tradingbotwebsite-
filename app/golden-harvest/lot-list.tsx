@@ -1,8 +1,8 @@
 "use client";
-// 2 Jan 2027 (team note): the four lot cards of Golden Harvest, trade by trade: what each card read at the entry, the lots open on that side with
+// 2 Jan 2027 (team note): the four lot cards of Golden Harvest and Golden Grid, trade by trade: what each card read at the entry, the lots open on that side with
 // the limit of the day, and the factor each card gave (lot-cards.ts)
 import { useMemo, useState } from "react";
-import { ageText, LOT_KEYS, LOT_NAME, LOT_SET, lotRows, type LotKey } from "../golden-demos/lot-cards";
+import { ageText, GRID_LIMITS, LOT_KEYS, LOT_NAME, LOT_SET, lotRows, type LotKey } from "../golden-demos/lot-cards";
 import type { STrade } from "../golden-demos/planner";
 
 const PLAY = ["Bounce", "Break", "Rebound", "Reclaim"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -11,8 +11,8 @@ const tfName = (tf: string) => { const n = Number(tf); return n >= 60 && n % 60 
 const fx = (v: number | undefined) => (v == null ? "—" : `x${Math.round(v * 1e4) / 1e4}`);
 const usd = (v: number) => `$${v.toLocaleString("en-US")}`;
 
-export default function LotList({ T, on, label, line }: { T: STrade[]; on: Partial<Record<LotKey, boolean>>; label: string; line: string }) {
-  const rows = useMemo(() => lotRows(T), [T]), [n, setN] = useState(30), L = LOT_SET.limits;
+export default function LotList({ T, on, label, line, grid = false }: { grid?: boolean; T: STrade[]; on: Partial<Record<LotKey, boolean>>; label: string; line: string }) {
+  const rows = useMemo(() => lotRows(T), [T]), [n, setN] = useState(30), L = grid ? GRID_LIMITS : LOT_SET.limits;
   const any = LOT_KEYS.some((k) => on[k]); if (!any && !rows.length) return null;
   return <section className="table-card gm-lotcard"><div className="table-title"><h2>Lot cards with a guard, trade by trade</h2><span className="tv-title-right">{label} · {line} · {rows.length.toLocaleString("en-US")} trades · times PKT</span></div>
     <p className="gm-plan-note gm-hv-note">A lot is raised only while fewer lots are open on that side than the limit: {L.map(([b, k], i) => `${k} lots ${i === 0 ? `under ${usd(L[1][0])}` : i < L.length - 1 ? `from ${usd(b)}` : `from ${usd(b)} up`}`).join(", ")} (the closed balance at the start of the trading day). Without room every raise is x1, a smaller lot stays. {LOT_KEYS.filter((k) => !on[k]).length ? `Off now: ${LOT_KEYS.filter((k) => !on[k]).map((k) => LOT_NAME[k]).join(", ")}.` : ""}</p>

@@ -14,7 +14,7 @@ const LV = ["day level", "New York level", "4-hour level"];
 const tfName = (key: string, play: number) => { const tf = key.split("|")[2] ?? ""; if (play === 4) return LV[Number(tf)] ?? ""; const n = Number(tf); return !n ? "" : n >= 60 && n % 60 === 0 ? `H${n / 60}` : `M${tf}`; };
 const usd = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function OneMoreDayCard({ T, d1, on, label, line }: { T: STrade[]; d1: GoldenData["d1"]; on: boolean; label: string; line: string }) {
+export default function OneMoreDayCard({ T, d1, on, label, line, grid = false }: { grid?: boolean; T: STrade[]; d1: GoldenData["d1"]; on: boolean; label: string; line: string }) {
   const rows = useMemo(() => omdRows(T), [T]), [n, setN] = useState(20), [now] = useState(() => Date.now());
   const day = cardDay(now), K = useMemo(() => keepDay(d1, day), [d1, day]), extra = rows.reduce((a, r) => a + (r.extra ?? 0), 0), held = rows.filter((r) => r.open).length;
   if (!on && !rows.length) return null;

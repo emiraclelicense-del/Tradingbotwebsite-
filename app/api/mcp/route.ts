@@ -2,7 +2,7 @@ import { came5, days5, numbers, numbers5, readings, record, record5, report5, re
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TICK_COLS } from "../../tick-data/cols";
 import { timingSafeEqual } from "node:crypto";
-import { COST, GRID_BASE_LOT, ONE_LOT, GRID_SW, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
+import { COST, GRID_BASE_LOT, ONE_LOT, GRID_ACCT_SW, GRID_SW, loadGolden, computeGolden, preLive, SWITCH_LIVE, PRE_LIVE_NOTE, reasonOf, PLAYS as GOLDEN_PLAYS, SKIP_RULES, tfLabel as gTf, EXIT_FIX_NOTE, MIN_NOTE, RUN_LATE_NOTE, TP1_FIX_NOTE, type DayMode as GDay, type Row as GRow } from "../../golden-demos/engine";
 import { goldenForTools, goldenSnapReadAt, toolTimer } from "../../golden-snapshot";
 // 17 Dec (A4): ONE time format in every answer. Every string that is a full date-time WITH its zone ("...Z", "+00:00",
 // with or without milliseconds) is written "2026-12-17T03:16:36+00:00" (UTC, seconds); dates alone and texts are left as they are.
@@ -61,15 +61,15 @@ import { nextSet, posText, qzOf, setOf, type QZ } from "../../golden-demos/quart
 import { partsChanged, partsKeys, partsRow } from "../../golden-demos/parts-paper";
 import { boOpens, qAt, Q_FORMS, Q_NO_BO, qInPeriod, quarterJson } from "../../golden-demos/quarter";
 import { sizeTrades } from "../../golden-demos/planner";
-import { acctLine, acctLinesJson, gridAcctTrades, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
+import { acctLine, acctLinesJson, type AcctOut, gridAcct, gridAcctTrades, gridPlan, gridPlanTrades, GRID_SPEC, HV_SPEC, LOTS_ARG_DESC, lotPlan, lotsArg, lotsJson, roomJson, SG_SPEC, signalsAcctTrades } from "../../golden-demos/acct-lines";
 import { fixedAccount, type FixLine } from "../../golden-demos/fixed-account";
 import { tradingDayEnd, tradingDayOf, tradingDayStart } from "../../trading-day";
 import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
-import { LOT_KEYS, LOT_NAME, LOT_SET, lotRows } from "../../golden-demos/lot-cards";
+import { GRID_LIMITS, LOT_KEYS, LOT_NAME, LOT_SET, lotRows, type LotKey } from "../../golden-demos/lot-cards";
 import { omdJson } from "../../golden-demos/one-more-day";
-import { roomRows, ROOM_SET } from "../../golden-demos/room";
+import { ROOM_GRID, roomRows, ROOM_SET, type RoomSet } from "../../golden-demos/room";
 import { atPageLots, cardDay, fdJson } from "../../golden-demos/fourth-day";
 import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, hvSw, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
@@ -512,7 +512,7 @@ function goldenFilter(a: Record<string, unknown>) {
     s6c: oo(a.switch_tide0_against, dd("s6c")), t4r: oo(a.switch_tide4_release, dd("t4r")), v1s: oo(a.switch_v1_shanghai, dd("v1s")),
     n1: oo(a.switch_n1_ny_lock, dd("n1")), q1: oo(a.switch_q1_quiet_strike, dd("q1")),
     dtp: oo(a.switch_double_turn, dd("dtp")), dtN: Number.isFinite(Number(a.double_turn_candles)) && Number(a.double_turn_candles) >= 2 ? Math.min(48, Math.round(Number(a.double_turn_candles))) : GRID_SW.dtN,
-    gbl: oo(a.switch_give_back, dd("gbl")), hl: oo(a.switch_hour_lots, dd("hl")), ss: oo(a.switch_side_stop, dd("ss")), bo2: oo(a.switch_two_breakouts, dd("bo2")), af: oo(a.switch_afternoon_lots, dd("af")), day4: oo(a.switch_fourth_day, dd("day4")),
+    gbl: oo(a.switch_give_back, dd("gbl")), hl: oo(a.switch_hour_lots, dd("hl")), ss: oo(a.switch_side_stop, dd("ss")), bo2: oo(a.switch_two_breakouts, dd("bo2")), af: oo(a.switch_afternoon_lots, dd("af")), day4: oo(a.switch_fourth_day, dd("day4")), ...Object.fromEntries(GRID_ACCT_SW.map((k) => [k, nowG[k]])) as Record<(typeof GRID_ACCT_SW)[number], boolean>,
     dtm: (pick(a.double_turn_length, ["until_clear", "4_hours"] as const, (GRID_SW.dtm as string) === "4h" ? "4_hours" : "until_clear") === "4_hours" ? "4h" : "clear") as "4h" | "clear",
     bba: oo(a.switch_bull_bear_asia, dd("bba")), nyr: oo(a.switch_ny_first_hour_release, dd("nyr")), a1s: oo(a.switch_rebound_3zone, dd("a1s")), b24: oo(a.switch_bounce_24h, dd("b24")),
     d2: oo(a.switch_d2_rebuilt, dd("d2")), rw: oo(a.switch_wait_retracement, dd("rw")), mt: oo(a.switch_market_turn, dd("mt")),
@@ -539,6 +539,13 @@ function goldenFilter(a: Record<string, unknown>) {
 // a yes / no argument: true, also when a client sends it as text
 const asked = (v: unknown) => v === true || /^(true|yes|on|1)$/i.test(String(v ?? "").trim());
 const qDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}(:\d{2})?/.test(v.trim()) ? v.trim().slice(0, 16) : "");
+// 2 Jan 2027: the Room rule of an account: its settings, the room now, the trades it made smaller or did not place (newest first)
+function roomRuleJson(L: AcctOut | null, S: RoomSet) {
+  const R = L ? roomRows(L) : [], m2 = (v: number) => Math.round(v * 100) / 100;
+  return { settings: { stop_line_at_least: S.floor, stop_line_pct_under_highest_closed_balance: S.pct * 100, full_lots_from_room_pct: S.full, power: S.pow, limit_keeps_free_pct: S.keep, ...(S.small ? { lot_under_001_placed_with_001_over_room_pct: S.small, else_one_trade_after_trading_days: S.idle } : {}) }, room_now: L?.room ? roomJson(L.room) : null,
+    smaller_lots: R.filter((r) => !r.why).length, not_placed: R.filter((r) => r.why).length, trades: R.slice(0, 200).map((r) => ({ key: r.key, entry_utc: new Date(r.s0 * 60000).toISOString(), side: r.dir === 1 ? "buy" : "sell", room_pct: m2(r.room), room_usd: m2(r.usd), factor: Math.round(r.f * 1e4) / 1e4, lot_before: r.was, lot: r.why ? 0 : r.lot,
+      open_trades_at_stops_usd: m2(r.open), this_trade_at_stop_usd: m2(r.own), limit_usd: m2(r.limit), ...(r.why ? { not_placed: r.why } : {}) })) };
+}
 async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const { f: f0, strat, demo } = goldenFilter(a), f: typeof f0 & { qz?: QZ | null } = f0;
   const data = await toolData(pub, a);
@@ -548,7 +555,7 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
   const g0 = computeGolden(data, f);
   // 24 Dec (compounding option): lots = fixed / ladder / weekly - every figure at that line of the account card (the card itself
   // keeps the page lots)
-  const lm = demo ? null : lotsArg(a.lots), plan = lm ? lotPlan(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF), GRID_SPEC, lm, data.four, `${lm}|mcp|${Date.now()}`) : null;
+  const lm = demo ? null : lotsArg(a.lots), plan = lm ? lotPlan(gridPlan(g0, data), GRID_SPEC, lm, data.four, `${lm}|mcp|${Date.now()}`, true) : null;
   const g = plan ? computeGolden(data, { ...f, lp: plan }) : g0;
   // 18 Dec (open trades window): today's 1-minute candles, for the open P/L at the last close
   const live = await liveToday(pub);
@@ -684,7 +691,12 @@ async function goldenTool(pub: Db, a: Record<string, unknown>) {
     // 17 Dec item 8: worst drawdown (trades in the order they closed on the Golden Map), worst day, losing days, ratio
     // 24 Dec (account option note): the $100,000 account card, Fixed / Ladder / Weekly from the period start (in place of the
     // weekly compounding view)
-    account_lines: demo ? null : acctLinesJson(gridAcctTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF), GRID_SPEC, data.four),
+    account_lines: demo ? null : acctLinesJson(gridAcct(g0, data), GRID_SPEC, data.four),
+    // 2 Jan 2027 (files 3 and 5): the cards of the $100,000 account, on its Ladder line and on the demo account only
+    account_cards: demo ? null : (() => { const L = acctLine(gridAcct(g0, data), GRID_SPEC, "ladder", data.four), n = (k: LotKey) => L.T.filter((t) => t.ls?.f[k] != null).length;
+      return { on: Object.fromEntries(GRID_ACCT_SW.map((k) => [k === "omd" ? "One more day for strong trades" : k === "room" ? "Room rule" : k === "bsz" ? "Bounce limit and size" : LOT_NAME[k], !!f[k]])), acts_on: "the Ladder line of the account card (lots: ladder) and the demo account; not the page lots",
+        lot_cards: { limits_by_balance: GRID_LIMITS.map(([b, x]) => ({ balance_from: b, lots: x })), trades_read: Object.fromEntries(LOT_KEYS.map((k) => [LOT_NAME[k], n(k)])) },
+        one_more_day: omdJson(L.T, data.d1, !!f.omd, cardDay(Date.now())), room_rule: roomRuleJson(L, ROOM_GRID), bounce_limit: { page_lot_of_a_bounce_at_most: ROOM_GRID.cap, size: f.room && f.bsz ? ROOM_GRID.sizeB : 1, bounces_over_the_limit: L.T.filter((t) => t.bc != null && t.lot > t.bc + 1e-9).length, bounces: L.T.filter((t) => t.play === 0).length } }; })(),
     // 2 Jan 2027: the lot card "Fourth day": the late side now and the trades it changed
     fourth_day: demo ? null : fdJson(plan ? plan.line.T : atPageLots(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF)), data.d1, g.day4On),
     // 28 Dec setup (2B d): the five Afternoon readings of the last 10 trading days (13:00 PKT), newest first
@@ -1127,8 +1139,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start
       account_lines: per.length ? acctLinesJson(per, HV_SPEC, data.four) : null,
       fourth_day: hv ? fdJson(hv.T, data.d1, !!sw.day4) : null,
-      room_rule: { on: !!sw.room, size_x1_2: !!sw.room && !!sw.size, rule: "on the Ladder line of the $50,000 account card and on the demo account only: account_lines.lines[ladder] has room_now and the trades not placed with their reason", settings: { stop_line_at_least: ROOM_SET.floor, stop_line_pct_under_highest_closed_balance: ROOM_SET.pct * 100, full_lots_from_room_pct: ROOM_SET.full, power: ROOM_SET.pow, limit_keeps_free_pct: ROOM_SET.keep, size: ROOM_SET.size },
-        ...(() => { if (!per.some((t) => t.rm)) return {}; const R = roomRows(acctLine(per, HV_SPEC, "ladder", data.four)), m2 = (v: number) => Math.round(v * 100) / 100; return { smaller_lots: R.filter((r) => !r.why).length, not_placed: R.filter((r) => r.why).length, trades: R.slice(0, 200).map((r) => ({ key: r.key, entry_utc: new Date(r.s0 * 60000).toISOString(), side: r.dir === 1 ? "buy" : "sell", room_pct: m2(r.room), room_usd: m2(r.usd), factor: Math.round(r.f * 1e4) / 1e4, lot_before: r.was, lot: r.why ? 0 : r.lot, open_trades_at_stops_usd: m2(r.open), this_trade_at_stop_usd: m2(r.own), limit_usd: m2(r.limit), ...(r.why ? { not_placed: r.why } : {}) })) }; })() },
+      room_rule: { on: !!sw.room, acts_on: "the Ladder line of the $50,000 account card and the demo account only", size: sw.room && sw.size ? ROOM_SET.size : 1, ...roomRuleJson(per.length ? acctLine(per, HV_SPEC, "ladder", data.four) : null, ROOM_SET) },
       one_more_day: hv ? omdJson(hv.T, data.d1, !!sw.omd, cardDay(Date.now())) : null,
       // 2 Jan 2027 (team note, part A): the lot cards with their guard
       lot_cards: { on: Object.fromEntries(LOT_KEYS.map((k) => [LOT_NAME[k], sw[k]])), settings: { limits_by_balance: LOT_SET.limits.map(([b, n]) => ({ balance_from: b, lots: n })), grid_lots: LOT_SET.gx, reclaim_24h: LOT_SET.r24, three_breakouts: LOT_SET.bo3, macd: LOT_SET.m4l },

@@ -16,16 +16,21 @@ import { COST } from "./engine";
 import { minutePx, type FourData } from "./four";
 import type { PTrade, STrade } from "./planner";
 
-/** the settings of the rule (edit here) */
-export const ROOM_SET = { floor: 45000, pct: 0.12, full: 9.5, pow: 4, keep: 0.5, size: 1.2 };
+/** the settings of the rule (edit here). small / idle (Golden Grid, file 3): over `small` % room a lot under 0.01 is placed with 0.01; at it or under it only the
+ *  first trade after `idle` finished trading days without a new trade. Golden Harvest: 0 = off (a lot under 0.01 is not placed, a breakout is). sizeB = the size with
+ *  the card "Bounce limit and size" (file 5), cap = its limit for the page lot of a Golden Grid Bounce */
+export type RoomSet = { floor: number; pct: number; full: number; pow: number; keep: number; size: number; sizeB: number; cap: number; small: number; idle: number };
+export const ROOM_SET: RoomSet = { floor: 45000, pct: 0.12, full: 9.5, pow: 4, keep: 0.5, size: 1.2, sizeB: 1.3, cap: 0.1, small: 0, idle: 0 };
+export const ROOM_GRID: RoomSet = { floor: 85000, pct: 0.15, full: 11, pow: 4, keep: 0.5, size: 1, sizeB: 1.2, cap: 0.25, small: 6, idle: 5 };
 /** the marks on a trade that is sized with the rule (harvest.ts): sz = the size on top of its lot */
-export type RoomMark = { sz: number };
+export type RoomMark = { sz: number; a: "harvest" | "grid" };
+export const roomSet = (m: Pick<RoomMark, "a">) => (m.a === "grid" ? ROOM_GRID : ROOM_SET);
 /** what the rule read for a trade: room in % and $, the factor, the closed balance, the equity, the highest closed balance and the stop line, the
- *  lot before and after the factor (raw = before it and before the rounding, cap = the 3% limit in lots), the sum at the stops (the trades open, the new one) and its limit; why = not placed */
-export type RoomSaid = { room: number; usd: number; f: number; bal: number; eq: number; hi: number; line: number; was: number; lot: number; open: number; own: number; limit: number; raw: number; cap: number; why?: "Room: lot under 0.01" | "Room: limit" };
+ *  lot before and after the factor (raw = before it and before the rounding, cap = the 3% limit in lots; idle = the one trade after days without one), the sum at the stops (the trades open, the new one) and its limit; why = not placed */
+export type RoomSaid = { room: number; usd: number; f: number; bal: number; eq: number; hi: number; line: number; was: number; lot: number; open: number; own: number; limit: number; raw: number; cap: number; idle?: boolean; why?: "Room: lot under 0.01" | "Room: limit" };
 export const roomFactor = (room: number, S = ROOM_SET) => (room <= 0 ? 0 : room >= S.full ? 1 : Math.pow(room / S.full, S.pow));
-/** the word for the card */
-export const roomWord = (f: number) => (f < 0.02 ? "asleep: almost only breakouts at 0.01 are placed" : f < 0.1 ? "braked" : f < 1 ? "smaller lots" : "full lots");
+/** the word for the card (usual = Golden Grid's usual lot, 0.10 x the Ladder step) */
+export const roomWord = (f: number, S: RoomSet = ROOM_SET, room = 100, usual = 0.1) => (S.small ? (room <= S.small ? `asleep: one trade in ${S.idle} days` : Math.floor(usual * f * 100 + 1e-9) < 1 ? "braked: lots of 0.01" : f < 1 ? "smaller lots" : "full lots") : f < 0.02 ? "asleep: almost only breakouts at 0.01 are placed" : f < 0.1 ? "braked" : f < 1 ? "smaller lots" : "full lots");
 
 type Unit = { t: STrade; end: number; run: boolean; q: number; done: boolean; part: { m: number; f: number; px: number } | null; money: number; at: number; best: number };   // best = the most a breakout was in front so far
 /** the account minute by minute: closed balance, highest closed balance, the open trades. Trades are added in the order they were placed */
@@ -74,17 +79,18 @@ export class RoomBook {
     return { room, usd, f: roomFactor(room, S), bal: this.C, eq, hi: this.hi, line };
   }
 }
-/** the lot of a new trade: raw = all factors and the size multiplied, cap = the 3% limit in lots. null lot = not placed */
-export function roomLot(raw: number, cap: number, play: number, R: ReturnType<RoomBook["read"]>, S = ROOM_SET): { lot: number | null; cut: boolean } {
+/** the lot of a new trade: raw = all factors and the size multiplied, cap = the 3% limit in lots. null lot = not placed. idle = the finished trading days since the last new trade */
+export function roomLot(raw: number, cap: number, play: number, R: ReturnType<RoomBook["read"]>, S = ROOM_SET, idle = 0): { lot: number | null; cut: boolean; idle?: boolean } {
   const dn = (x: number) => Math.floor(x * 100 + 1e-9) / 100, x = raw * R.f, cut = x > cap, l = dn(Math.min(x, cap));
   if (l >= 0.01) return { lot: l, cut };
-  return { lot: R.room >= S.full || play === 4 ? 0.01 : null, cut };
+  if (S.small && R.room <= S.small && R.room > 0 && idle >= S.idle) return { lot: 0.01, cut, idle: true };
+  return { lot: R.room >= S.full || (S.small ? R.room > S.small : play === 4) ? 0.01 : null, cut };
 }
 /** in words, for the demo accounts' card and the log */
 export const roomText = (q: RoomSaid) => `room ${q.room.toFixed(2)}% ($${Math.round(q.usd)}), factor ${q.f.toFixed(3)}, lot ${q.was.toFixed(2)} -> ${q.lot.toFixed(2)}`;
 /** the trades of a line on which the rule acted, the newest first: smaller lots and trades not placed */
 export type RoomRow = { key: string; s0: number; play: number; dir: number } & RoomSaid;
 export const roomRows = (L: { T: STrade[]; refused: { t: PTrade; rm?: RoomSaid }[] }): RoomRow[] => [
-  ...L.T.filter((t) => t.rmS && t.rmS.f < 1).map((t) => ({ key: t.key, s0: t.s0, play: t.play, dir: t.dir, ...t.rmS! })),
+  ...L.T.filter((t) => t.rmS && (t.rmS.f < 1 || t.rmS.idle)).map((t) => ({ key: t.key, s0: t.s0, play: t.play, dir: t.dir, ...t.rmS! })),
   ...L.refused.filter((x) => x.rm).map((x) => ({ key: x.t.key, s0: x.t.s0, play: x.t.play, dir: x.t.dir, ...x.rm! })),
 ].sort((a, b) => b.s0 - a.s0 || a.key.localeCompare(b.key));

@@ -4,13 +4,14 @@
 import { BLANK, ONE_LOT, COST, gridSw, PKT, computeGolden, num, sessionOf, type BookSum, type GoldenData, type LiveBar, type OpenBook, type Row, type Rule, type Session } from "../golden-demos/engine";
 import { planSources } from "../golden-signals/report";
 import type { LotSaid } from "../golden-demos/lot-cards";
+import { ROOM_SET } from "../golden-demos/room";
 import { sizeTrades, type PTrade } from "../golden-demos/planner";
 import { qAt } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
-import type { Kept } from "../golden-demos/one-more-day";
-import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
+import { kpPart, type Kept } from "../golden-demos/one-more-day";
+import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlan, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvKeep, hvPicks, hvRecord, hvRoom, hvSw, type HvSw } from "../golden-harvest/harvest";
+import { HV_ACCT, hvBoOn, hvBoRisk, hvCap, hvGolden, hvKeep, hvPicks, hvRecord, hvRoom, hvSw, type HvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -63,13 +64,19 @@ function withPlan(p: Prod, lp: LotPlan & { line: AcctOut }): Prod {
     for (const t of lp.line.T) { const r = p.rowOf.get(t.key); if (!r) continue; rows.push(r); if (r.rl?.pl == null) continue; mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); }
     return { ...p, rows, mapNet, mapX, lotOf: (r) => lp.lot.get(keyOf(r)) ?? 0, plan: lp }; }
   const rows = p.rows.map((r) => { const why = r.rl?.inR ? lp.skip.get(keyOf(r)) : undefined; return why ? { ...r, rl: { ...r.rl!, marks: [...r.rl!.marks, why as Rule], inR: false, inS: false, lh: false } } : r; });
-  return { ...p, rows, lotOf: (r) => lp.lot.get(keyOf(r)) ?? p.lotOf(r), plan: lp };
+  return withKept({ ...p, rows, lotOf: (r) => lp.lot.get(keyOf(r)) ?? p.lotOf(r), plan: lp }, lp);
+}
+// 2 Jan 2027 (file 3): the trades of the Golden Grid's line that stay over 16:45 New York; a quarter that was taken over has left at that price and minute
+function withKept(p: Prod, lp: { line: AcctOut }): Prod {
+  const K = lp.line.T.filter((t) => t.kp); if (!K.length) return p;
+  const m = new Map(K.map((t) => [t.key, t]));
+  return { ...p, kp: new Map(K.map((t) => [t.key, t.kp!])), rows: p.rows.map((r) => { const t = r.q ? m.get(keyOf(r)) : undefined; return t?.kp?.qb ? { ...r, q: { ...r.q!, m: t.kp.from, px: t.kp.p0, why: "time", day: t.day } } : r; }) };
 }
 export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, mode: AcctMode, from: number, to: number, sw: Record<string, boolean>, loading: boolean, qHow: "page" | "demo" = "page"): Partial<Record<Product, Prod>> {
   const a = from / 60000, b = to / 60000, inP = (t: PTrade) => t.s0 >= a && t.s0 < b, id = () => `${mode}|${from}|${to}|${++planN}`;
   const out: Partial<Record<Product, Prod>> = {}, sp = (k: Product) => ({ ...ACC_SPEC[k], start: startOf(data, k, from, to) });
-  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlanTrades(g0.shown, g0.lotPre, g0.lotLc, g0.fdF).filter(inP), sp("grid"), mode, data.four, id());
-    out.grid = { ...productOf("grid", data, gridOf(data, loading, sw, lp, qHow), loading), plan: lp }; }
+  if (P.grid) { const g0 = P.grid.g, lp = lotPlan(gridPlan(g0, data).filter(inP), sp("grid"), mode, data.four, id());
+    out.grid = withKept({ ...productOf("grid", data, gridOf(data, loading, sw, lp, qHow), loading), plan: lp }, lp); }
   // 24 Dec (demo accounts): the open trades too (acctOpen, at their plan lot, open to the minute now), as Golden Grid's
   if (P.signals?.acctNoTests) out.signals = withPlan(P.signals, lotPlan([...P.signals.acctNoTests, ...(P.signals.acctOpen ?? [])].filter(inP), sp("signals"), mode, data.four, id()));
   if (P.harvest?.acct) out.harvest = withPlan(P.harvest, lotPlan([...P.harvest.acct, ...(P.harvest.acctOpen ?? [])].filter(inP), sp("harvest"), mode, data.four, id()));
@@ -80,7 +87,7 @@ export function planProds(P: Partial<Record<Product, Prod>>, data: GoldenData, m
 // entered that day, as the page's period Today has it. Golden Grid without a second engine run: a trade's result does not depend on
 // its lot, so the line only sets the lots and leaves out the trades it does not place (the same figures as planProds)
 export function planDay(product: Product, p: Prod, data: GoldenData, mode: AcctMode, from: number, to: number): Prod {
-  const P = product === "grid" ? gridPlanTrades(p.g.shown, p.g.lotPre, p.g.lotLc, p.g.fdF) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
+  const P = product === "grid" ? gridPlan(p.g, data) : product === "breakout" ? p.acct ?? [] : [...(p.acctNoTests ?? p.acct ?? []), ...(p.acctOpen ?? [])];
   return withPlan(p, lotPlan(P.filter((t) => t.s0 >= from / 60000 && t.s0 < to / 60000), { ...ACC_SPEC[product], start: startOf(data, product, from, to) }, mode, data.four, `${mode}|${from}|${to}|${++planN}`));
 }
 export type G = ReturnType<typeof gridOf>;
@@ -134,7 +141,7 @@ export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = p
   // trade counted larger while it was open than once closed, and an earlier trade's place changed when others closed
   // 2 Jan 2027: the open trades are sized together with the closed ones (the guard of the lot cards counts the lots open on a side)
   let acctOpen: PTrade[] = []; const openRow = new Map<string, Row>();
-  for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; if (p.fd) t.fd = p.fd; openRow.set(k, p.r); acctOpen.push(t); }
+  for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; if (p.fd) t.fd = p.fd; if (hvCap(p, t, hs)) t.bc = ROOM_SET.cap; openRow.set(k, p.r); acctOpen.push(t); }
   for (const b of boT) { if (b.x != null) continue; const t = boPT(b, hvBoRisk(hs, b)); if (t) { openRow.set(b.key, by.get(b.key)!); acctOpen.push(t); } }
   acctOpen = hvKeep(hvRoom(acctOpen, hs), src, hs);
   const rows: Row[] = [], said = new Map<string, LotSaid>(), kp = new Map<string, Kept>();   // kp (2 Jan 2027): the trades kept over 16:45 New York
@@ -183,7 +190,20 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
     // 24 Dec: a trade whose Golden Map exit still runs (mo) is open, not closed, under the Golden Map exit (booked when it leaves)
     if (f.exit === "map" && r.mo) continue;
     const v1 = exitVal(p, r, f.exit); if (v1 == null) continue;
-    const x = exitMs(p, r, f.exit), t0 = t0Of(r), at = byExit ? x : t0;
+    const x0 = exitMs(p, r, f.exit), t0 = t0Of(r), at = byExit ? x0 : t0;
+    // 2 Jan 2027 (one-more-day.ts): a trade kept over 16:45 New York: its own result up to then as before; what the extra time made is booked on the
+    // day it leaves (kp, with byExit a line of its own like a quarter's; nothing while it is held: that part is in the open book)
+    const K = f.exit === "map" ? p.kp?.get(keyOf(r)) : undefined;
+    if (K && !K.open) {
+      const lot = f.oneLot ? p.one : p.lotOf(r), c = f.cost ? COST : 0, e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, kx = K.m * 60000, kd = tradingDayOf(kx), kv = (K.px - K.p0) * dir * 100 * lot * kpPart(K, lot); if (!(lot > 0)) continue;
+      // (with a quarter taken over at 16:45: what it made up to then belongs to the trade's own result)
+      const q = r.q && r.map0 != null && e != null ? qAt(r.q, e, dir, lot, c) : null, v = q ? (r.map0! - c) * lot + q.rest + (q.made ?? 0) : (v1 - c) * lot, x = q ? Math.max(x0, r.q!.m * 60000) : x0;
+      const o = { r, play: r.play, tf: r.tf, dir, t0, day: tradingDayOf(t0), lot, tier: p.tier.get(keyOf(r)) ?? "" }, inP = (ms: number) => ms >= from && ms < to;
+      if (byExit) { if (inP(x)) out.push({ ...o, x, v, won: v > 0 }); if (inP(kx)) out.push({ ...o, x: kx, lot: lot * kpPart(K, lot), v: kv, won: kv > 0, day: kd, q: true, whole: lot, kp: K }); }
+      else if (inP(t0)) out.push({ ...o, x: kx, v: v + kv, won: v + kv > 0, qd: { day: kd, v: kv }, kp: K });
+      continue;
+    }
+    const x = x0;
     if (f.exit === "map" && r.q && r.map0 != null) {
       const lot = f.oneLot ? p.one : p.lotOf(r), e = num(r.entry); if (!(lot > 0) || e == null) continue;
       const c = f.cost ? COST : 0, dir = r.side.toLowerCase() === "buy" ? 1 : -1, q = qAt(r.q, e, dir, lot, c), day = tradingDayOf(t0), rest = (r.map0 - c) * lot + q.rest, v = rest + (q.made ?? 0), qx = r.q.m * 60000, other = q.made != null && r.q.day !== day;
@@ -192,16 +212,6 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
         if (inP(x)) out.push({ ...o, x, lot: lot - q.l, v: rest, whole: lot });
         if (other && inP(qx)) out.push({ ...o, x: qx, lot: q.l, v: q.made!, day: r.q.day, q: true, whole: lot });
       } else { const xAll = q.made == null ? x : Math.max(x, qx); if (inP(byExit ? xAll : t0)) out.push({ ...o, x: xAll, v, ...(other ? { qd: { day: r.q.day, v: q.made! } } : {}) }); }
-      continue;
-    }
-    // 2 Jan 2027 (one-more-day.ts): a trade kept over 16:45 New York: its own result up to then as before; what the extra time made is booked on the
-    // day it leaves (kp, with byExit a line of its own like a quarter's; nothing while it is held: that part is in the open book)
-    const K = f.exit === "map" ? p.kp?.get(keyOf(r)) : undefined;
-    if (K && !K.open) {
-      const lot = f.oneLot ? p.one : p.lotOf(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, kx = K.m * 60000, kd = tradingDayOf(kx), kv = (K.px - K.p0) * dir * 100 * lot * K.part, v = (v1 - (f.cost ? COST : 0)) * lot; if (!(lot > 0)) continue;
-      const o = { r, play: r.play, tf: r.tf, dir, t0, day: tradingDayOf(t0), lot, tier: p.tier.get(keyOf(r)) ?? "" }, inP = (ms: number) => ms >= from && ms < to;
-      if (byExit) { if (inP(x)) out.push({ ...o, x, v, won: v > 0 }); if (inP(kx)) out.push({ ...o, x: kx, lot: lot * K.part, v: kv, won: kv > 0, day: kd, q: true, whole: lot, kp: K }); }
-      else if (inP(t0)) out.push({ ...o, x: kx, v: v + kv, won: v + kv > 0, qd: { day: kd, v: kv }, kp: K });
       continue;
     }
     if (!(at >= from && at < to)) continue;

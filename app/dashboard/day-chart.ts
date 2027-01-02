@@ -15,7 +15,7 @@ import { minutePx } from "../golden-demos/four";
 import { stopOf } from "../golden-demos/stop-of";
 import { mtPart, qAt } from "../golden-demos/quarter";
 import { boKey } from "../golden-breakout/breakout";
-import { keptLot, keptStops } from "../golden-demos/one-more-day";
+import { keptLot, keptStops, kpPart } from "../golden-demos/one-more-day";
 import { closedOf, openOf, rowOk, t0Of, type CT, type ExitK, type Filters, type Prod } from "./model";
 import { addDay, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 
@@ -93,7 +93,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   for (const b of bk.rows) if (b.q) held.add(b.r);
   // 2 Jan 2027: a part kept over 16:45 New York, on its own from that minute and that price on (one-more-day.ts); its trade itself as before
   if (onMap && p.kp?.size) for (const r of p.rows) { const K = p.kp.get(r.tk ?? r.key); if (!K || !(K.from < m1) || !(K.open || K.m >= m0) || !rowOk(r, p.tier.size > 0 ? { ...f, which: "paper" } : f)) continue;
-    const whole = f.oneLot ? p.one : p.lotOf(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, lot = K.open ? keptLot(K, whole) : whole * K.part, now$ = bk.rows.find((b) => b.kp && b.r === r), v = (K.px - K.p0) * dir * 100 * lot; if (!(lot > 0) || (K.open && !now$)) continue;
+    const whole = f.oneLot ? p.one : p.lotOf(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, lot = K.open ? keptLot(K, whole) : whole * kpPart(K, whole), now$ = bk.rows.find((b) => b.kp && b.r === r), v = (K.px - K.p0) * dir * 100 * lot; if (!(lot > 0) || (K.open && !now$)) continue;
     T.push({ r, s0: K.from, x: K.open ? Infinity : K.m, e: K.p0, dir, lot, v: K.open ? null : v, won: v > 0, part: null, stops: keptStops(K, dir, PX), q: true, nc: true }); }
   for (const b of bk.rows) {
     if (b.kp) continue;

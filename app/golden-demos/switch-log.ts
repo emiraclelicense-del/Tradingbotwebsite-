@@ -26,6 +26,10 @@ export const JAN4_LIVE = "2027-01-03T23:00:00Z";
 export const OMD_LIVE = "2027-01-03T23:00:00Z";
 // 2 Jan 2027 (team note, file 2): the Room rule of Golden Harvest and its lots x 1.2
 export const ROOM_LIVE = "2027-01-03T23:00:00Z";
+// 2 Jan 2027 (team note, file 3): the same on the $100,000 account of Golden Grid: its four lot cards, One more day, the Room rule
+export const GRID_LOT_LIVE = "2027-01-03T23:00:00Z", GRID_OMD_LIVE = "2027-01-03T23:00:00Z", GRID_ROOM_LIVE = "2027-01-03T23:00:00Z";
+// 2 Jan 2027 (team note, file 5): the limit for Bounces with the size, on both accounts (never before the Room rule)
+export const BSZ_LIVE = "2027-01-03T23:00:00Z";
 const c30 = (p: SwProduct, on: string[], off: string[]): SwChange[] => [...on.map((k) => ({ at: SW30_LIVE, p, k, on: true })), ...off.map((k) => ({ at: SW30_LIVE, p, k, on: false }))];
 export const SW_START: SwChange[] = [
   ...c30("grid", ["rw", "mt"], ["dtp", "bba", "qc", "qd", "qe"]),
@@ -36,6 +40,9 @@ export const SW_START: SwChange[] = [
   ...["hrm45", "hbo5", "r24", "bo3", "m4l", "gx"].map((k): SwChange => ({ at: JAN4_LIVE, p: "harvest", k, on: true })),
   { at: OMD_LIVE, p: "harvest", k: "omd", on: true },
   ...["room", "size"].map((k): SwChange => ({ at: ROOM_LIVE, p: "harvest", k, on: true })),
+  ...["r24", "bo3", "m4l", "gx"].map((k): SwChange => ({ at: GRID_LOT_LIVE, p: "grid", k, on: true })),
+  { at: GRID_OMD_LIVE, p: "grid", k: "omd", on: true }, { at: GRID_ROOM_LIVE, p: "grid", k: "room", on: true },
+  ...(["grid", "harvest"] as const).map((p): SwChange => ({ at: BSZ_LIVE, p, k: "bsz", on: true })),
 ];
 
 const okChange = (x: unknown): x is SwChange => { const c = x as SwChange; return !!c && Number.isFinite(Date.parse(c.at)) && (c.p === "grid" || c.p === "harvest" || c.p === "signals") && typeof c.k === "string" && /^[a-z0-9]{1,8}$/i.test(c.k) && typeof c.on === "boolean"; };

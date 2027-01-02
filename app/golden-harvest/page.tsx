@@ -61,6 +61,7 @@ export default function GoldenHarvestPage() {
   const tier = useMemo(() => (src ? hvTier(src) : new Map<string, number>()), [src]);
   const rec: PTrade[] = useMemo(() => (src ? hvRecord(g, src, sw) : []), [g, src, sw]);
   const per = useMemo(() => rec.filter((t) => t.s0 >= g.from / 60000 && t.s0 < g.to / 60000), [rec, g.from, g.to]);
+  const ladL = useMemo(() => (per.some((t) => t.rm) ? acctLine(per, HV_SPEC, "ladder", data.four) : null), [per, data.four]);   // (the Room rule is read on the Ladder line, whatever Lots says)
   // 24 Dec (team, compounding option): Lots = Fixed / Ladder / Weekly - every figure at that line of the Harvest account card
   const [lots, setLots] = useState<LotsMode>("page");
   pctAcct = lots === "page" ? 0 : ACCT;
@@ -199,7 +200,7 @@ export default function GoldenHarvestPage() {
     <PlanBox g={g} data={data} loading={loading || !src} only="harvest" rec={rec} />
 
 
-    {src && <RoomCard trades={per} four={data.four} on={!!sw.room} sized={!!sw.size} label={g.dayLabel} />}
+    {src && <RoomCard L={ladL} acct="harvest" on={!!sw.room} sized={!!sw.size} label={g.dayLabel} />}
     {hv && <FourthDayCard T={hv.T} d1={data.d1} on={!!sw.day4} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <OneMoreDayCard T={hv.T} d1={data.d1} on={!!sw.omd} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <LotList T={hv.T} on={sw} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}

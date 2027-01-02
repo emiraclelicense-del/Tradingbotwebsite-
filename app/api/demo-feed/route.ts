@@ -23,7 +23,8 @@ import { waitText } from "../../demo-accounts/wait-text";
 //     the trade stays over 16:45 New York: its stop is this one and follows the best price since then, no target, nothing else closes it
 //   L|key|b/s|lot kept|kept since ms|price then|exit ms|exit price|result of the extra time usd   (a kept part that has left)
 //   KD|trading day|16:45 ms|b/s/-|dollars in front needed|distance of the stop|part of a breakout|leaves at the latest ms   (this evening; only while the card is on)
-//   RM|stop line at least|% under the highest closed balance|full lots from % room|power|% kept free   (2 Jan 2027, Golden Harvest's Room rule is on: bots before v1.21 skip RM and Z)
+//   RM|stop line at least|% under the highest closed balance|full lots from % room|power|% kept free|small|idle   (2 Jan 2027, the Room rule of Golden Harvest or Golden Grid is on:
+//     bots before v1.21 skip RM and Z). small, idle (Golden Grid): over `small` % room a lot under 0.01 is placed with 0.01, at it or under it only one trade after `idle` trading days without one; 0 = off
 //   Z|key|lot before the room factor, not rounded|3% limit in lots|distance of the stop that counts|b breakout, g all others|the page's factor   (one for each O line)
 //     the O line's lot is the page's own; the bot from v1.21 works out its lot and the limit with its own balance, equity and highest closed balance
 //   S|key|b/s|entry ms|reason   (not placed by the line: 7% side limit, Room: limit, Room: lot under 0.01, no stop, Account stop)

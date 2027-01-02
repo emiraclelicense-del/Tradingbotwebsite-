@@ -14,14 +14,15 @@
 // side's open trades not yet at their first target, plus the new trade; the stop is the one of the Open now card's Risk at stops;
 // trades of the same minute are checked in order. A trade over the limit is not placed; a trade with no stop is never placed.
 import { qMoney, splitQ } from "./quarter";
-import { COST, type LotPlan, type Row } from "./engine";
+import { COST, type GoldenData, type LotPlan, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
-import { kpMoney, openTo } from "./one-more-day";
-import { heldLots, lotSaid } from "./lot-cards";
+import { keepRun, kpMoney, openTo } from "./one-more-day";
+import { GOLD_CLOSED } from "./quarter-switch";
+import { heldLots, LOT_KEYS, lotSaid, type LotCards, type LotKey } from "./lot-cards";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
-import { RoomBook, roomLot, ROOM_SET, roomWord, type RoomSaid } from "./room";
+import { RoomBook, roomLot, ROOM_GRID, roomSet, roomWord, type RoomSaid } from "./room";
 import { seenMs } from "./seen";
-import { tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
+import { addDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 
 export type AcctMode = "fixed" | "ladder" | "weekly";
 export const ACCT_MODES: [AcctMode, string][] = [["fixed", "Fixed"], ["ladder", "Ladder"], ["weekly", "Weekly"]];
@@ -35,7 +36,9 @@ const minOf = (day: string) => Math.floor(tradingDayStart(day) / 60000);
 const ladderStep = (bal: number, acct: number) => Math.min(LADDER.max, Math.max(LADDER.min, Math.floor((bal / (LADDER.div * acct)) / LADDER.step + 1e-9) * LADDER.step));
 
 // limit: the side limit in parts of the balance (0.07; null = no limit)
-export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
+export function acctLine(P0: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
+  // 2 Jan 2027 (file 3): on Golden Grid the lot cards, One more day and the Room rule belong to the Ladder line only
+  const P = mode === "ladder" || !P0.some((t) => t.lad) ? P0 : P0.map((t): PTrade => (t.lad ? { ...t, lk: undefined, rm: undefined, bc: undefined, kp: undefined, ...(t.qo0 ? { qo: t.qo0, qo0: undefined } : {}) } : t));
   // 28 Dec: in the order the trades arrived (seen.ts; before that date and without an arrival time = the entry minute, as before)
   const ts = P.map((t) => ({ t, k: seenMs(t.key, t.s0) })).sort((a, b) => a.k - b.k).map((x) => x.t), T: STrade[] = [], A = spec.acct, S0 = mode === "ladder" ? spec.start : undefined, B = S0?.b ?? A, eqStop = { floor: spec.floor, pct: spec.stopPct, hi: S0?.h, at: [] as [number, number][] };
   // 2 Jan 2027 (team note): the Room rule, on the Ladder line only, for the trades that carry its mark: it takes the place of the side limit, and
@@ -57,15 +60,15 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     }
     // 2 Jan 2027: the lot cards of Golden Harvest with their guard: the balance of the Ladder step and the lots open on that side now
     const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => openTo(o) > at);
-    const RM = RB ? t.rm : undefined; if (RB) { const p = RM ? ROOM_SET.pct : spec.stopPct; if (p !== pctNow) { pctNow = p; eqStop.at.push([at, p]); } }
-    const fd = t.fd ?? 1, ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf * fd, pC = ls ? (t.lc ?? t.lot) : t.lc ?? null, planC = pC == null ? null : pC * fd; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
+    const RM = RB ? t.rm : undefined; if (RB) { const p = RM ? roomSet(RM).pct : spec.stopPct; if (p !== pctNow) { pctNow = p; eqStop.at.push([at, p]); } }
+    const fd = t.fd ?? 1, ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, pl0 = mode === "ladder" && t.bc != null ? Math.min(t.lot, t.bc) : t.lot, plan = pl0 * lf * fd, pC = ls ? (t.lc ?? t.lot) : t.lc ?? null, planC = pC == null ? null : pC * fd; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
     if (RB && RM) {
       // every factor, the Ladder step and the size once, the room factor; rounded down once; the 3% limit; then the limit on all open trades
       if (t.rs == null) { noStop.push(t); continue; }
-      RB.to(at - 1); const R = RB.read(at - 1), raw = plan * f * RM.sz, mx = spec.cap3 && t.stopD != null && t.stopD > 0 ? 0.03 * keyBal / (t.stopD * 100) : Infinity, { lot, cut: c3 } = roomLot(raw, mx, t.play, R), was = Math.max(0.01, lotDown(Math.min(raw, mx)));
-      const open$ = RB.atStops(at - 1), own = (lot ?? 0) * (t.rs * 100 + COST), limit$ = Math.max(0, ((R.room - ROOM_SET.keep) / 100) * R.hi), rmS: RoomSaid = { ...R, was, lot: lot ?? 0, open: open$, own, limit: limit$, raw, cap: mx };
+      RB.to(at - 1); const S = roomSet(RM), R = RB.read(at - 1, S), idle = S.idle && T.length ? idleDays(T[T.length - 1].day, t.day) : 0, raw = plan * f * RM.sz, mx = spec.cap3 && t.stopD != null && t.stopD > 0 ? 0.03 * keyBal / (t.stopD * 100) : Infinity, { lot, cut: c3, idle: one } = roomLot(raw, mx, t.play, R, S, idle), was = Math.max(0.01, lotDown(Math.min(raw, mx)));
+      const open$ = RB.atStops(at - 1), own = (lot ?? 0) * (t.rs * 100 + COST), limit$ = Math.max(0, ((R.room - S.keep) / 100) * R.hi), rmS: RoomSaid = { ...R, ...(one ? { idle: true } : {}), was, lot: lot ?? 0, open: open$, own, limit: limit$, raw, cap: mx };
       const why = lot == null ? "Room: lot under 0.01" as const : open$ + own > limit$ + 1e-9 ? "Room: limit" as const : null;
       if (why) { refused.push({ t, lot: lot ?? 0, atStops: open$ + own, line: limit$, why, rm: { ...rmS, why } }); continue; }
       if (c3) cut++;
@@ -93,7 +96,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     T.push(st); RB?.add(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
   }
   // the room now: for a trade entered in the minute after the newest candle
-  const room = (() => { if (!RB || pctNow !== ROOM_SET.pct) return null; const X = minutePx(four), m = X ? X.pb + X.c.length - 1 : Math.floor(Date.now() / 60000); RB.to(m); return { ...RB.read(m), open: RB.atStops(m) }; })();
+  const room = (() => { const S = RB ? roomSet(P.find((t) => t.rm)!.rm!) : null; if (!RB || !S || pctNow !== S.pct) return null; const X = minutePx(four), m = X ? X.pb + X.c.length - 1 : Math.floor(Date.now() / 60000); RB.to(m); const R = RB.read(m, S); return { ...R, open: RB.atStops(m), S, word: roomWord(R.f, S, R.room, 0.1 * f) }; })();
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
   const stopped: STrade[] = [];
   { const e0 = equityOf(splitQ(T), four, B, eqStop);
@@ -122,13 +125,14 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
 }
 // 24 Dec (compounding option): the lots of one line for the whole page - the line's lot of every placed trade, and the trades it
 // does not place with their reason. P = the page's trades at the plan lot (closed, and the open ones with x = now and no result)
-export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, id: string): LotPlan & { line: AcctOut } {
+export function lotPlan(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: FourData | null | undefined, id: string, vals = false): LotPlan & { line: AcctOut } {
   const L = acctLine(P, spec, mode, four), lot = new Map<string, number>(), skip = new Map<string, string>();
   for (const t of L.T) lot.set(t.key, t.lotS);
   for (const x of L.refused) skip.set(x.t.key, x.why ?? "7% side limit");
   for (const t of L.noStop) skip.set(t.key, "7% side limit");
   for (const t of L.stopped) skip.set(t.key, "Account stop");
-  return { id, mode, acct: spec.acct, lot, skip, line: L };
+  const V = vals ? L.T.filter((t) => t.kp && !t.kp.open && t.lotS > 0).map((t): [string, number] => [t.key, t.v / t.lotS]) : [];
+  return { id, mode, acct: spec.acct, lot, skip, line: L, ...(V.length ? { vals: new Map(V) } : {}) };
 }
 // an open trade for the plan: its lot and stop now, open until the minute now, no result yet
 export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 60000)): PTrade | null {
@@ -137,11 +141,30 @@ export function openPT(r: Row, lot: number, nowMin = Math.floor(Date.now() / 600
   return t ? { ...t, x: Math.max(t.s0 + 1, nowMin), p: undefined, qo: undefined, run: true } : null;
 }
 // the Golden Grid page's trades for the plan: the closed ones (as the account card) and the open ones
-export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number) {
-  const T = gridAcctTrades(rows, lot, lc, fd);
-  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); T.push(t); } }
+export function gridPlanTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number, mk?: Mark) {
+  const T = gridAcctTrades(rows, lot, lc, fd, mk);
+  for (const r of rows) if (r.rl?.inR && r.rl.pl == null) { const t = openPT(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); mk?.(t, r); T.push(t); } }
   return T;
 }
+type Mark = (t: PTrade, r: Row) => void;
+/** a run of the Golden Grid as its account card needs it (computeGolden) */
+export type GridRun = { shown: Row[]; lotPre: (r: Row) => number; lotLc: (r: Row) => number; fdF: (r: Row) => number; lotRead: (r: Row) => Omit<LotCards, "b2"> | null; boF: (r: Row) => number; acctOn: (k: GridAcctSw, ms: number) => boolean };
+export type GridAcctSw = LotKey | "omd" | "room" | "bsz";
+// 2 Jan 2027 (team note, files 3 and 5): what the cards of the $100,000 account read for a trade: the four lot cards with their guard, the Room rule, the
+// limit for Bounces with its size (the size only while the Room rule is on)
+const gridMark = (g: GridRun): Mark => (t, r) => {
+  const ms = t.s0 * 60000, K = LOT_KEYS.filter((k) => g.acctOn(k, ms)), b = g.acctOn("bsz", ms);
+  if (K.length) { const q = g.lotRead(r); if (q) t.lk = { ...q, b2: g.boF(r), grid: true, ...Object.fromEntries(K.map((k) => [k, true])) }; }
+  if (b && t.play === 0) t.bc = ROOM_GRID.cap;
+  if (g.acctOn("room", ms)) t.rm = { sz: b ? ROOM_GRID.sizeB : ROOM_GRID.size, a: "grid" };
+  t.lad = true;
+};
+const gridKeep = (T: PTrade[], g: GridRun, data: Pick<GoldenData, "four" | "d1">) => keepRun(T, data.four, data.d1, (ms) => g.acctOn("omd", ms));
+/** the trades of the Golden Grid's account card (closed ones), and those of its plan (the open ones too), with what its cards read */
+export const gridAcct = (g: GridRun, data: Pick<GoldenData, "four" | "d1">) => gridKeep(gridAcctTrades(g.shown, g.lotPre, g.lotLc, g.fdF, gridMark(g)), g, data);
+export const gridPlan = (g: GridRun, data: Pick<GoldenData, "four" | "d1">) => gridKeep(gridPlanTrades(g.shown, g.lotPre, g.lotLc, g.fdF, gridMark(g)), g, data);
+// the finished trading days between two trading days (Monday to Friday, without the days gold does not trade)
+export function idleDays(last: string, day: string): number { let n = 0; for (let d = addDay(last, 1); d < day && n < 99; d = addDay(d, 1)) { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); if (w >= 1 && w <= 5 && !GOLD_CLOSED.has(d)) n++; } return n; }
 // the connector's lots choice (24 Dec): page (null) / fixed / ladder / weekly
 export const lotsArg = (v: unknown): AcctMode | null => { const s = String(v ?? "").trim().toLowerCase(); return s === "fixed" || s === "ladder" || s === "weekly" ? s : null; };
 export const LOTS_ARG_DESC = "24 Dec compounding option: page (default) = the lots as the page shows them; fixed, ladder or weekly = every figure at that line of the product's account card (Golden Grid $100,000, Golden Harvest and Golden Signals $50,000; the Ladder step, the Weekly factor with its 2 x cap, the rounding, the 7% side limit and the account stop; the account starts at the start of the period; the dashboard's single days from 28 December 2026 on start the Ladder line with the demo account line's balance of that morning). A trade the line does not place is skipped with its reason (7% side limit / Account stop); lots_line gives the line's total in dollars and in % of the account";
@@ -172,9 +195,9 @@ export const SG_LOTS = { top: 0.5, core: 0.25, wide: 0.12, rm56: 0.25, test: 0.1
 // lc (28 Dec setup): the lot the 7% side limit reads (Golden Grid: without the Afternoon lots)
 // fd (2 Jan 2027): the factor of the lot card "Fourth day", multiplied by the line that sizes the trades
 const addFd = (t: PTrade, r: Row, fd?: (r: Row) => number) => { const x = fd?.(r) ?? 1; if (x !== 1) t.fd = x; };
-export function gridAcctTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number) {
+export function gridAcctTrades(rows: Row[], lot: (r: Row) => number, lc?: (r: Row) => number, fd?: (r: Row) => number, mk?: Mark) {
   const T: PTrade[] = [];
-  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); T.push(t); } }
+  for (const r of rows) if (r.rl?.inR && r.rl.pl != null && r.map != null) { const t = ptOf(r, lot(r)); if (t) { if (lc) { const c = lc(r); if (c !== t.lot) t.lc = c; } addFd(t, r, fd); mk?.(t, r); T.push(t); } }
   return T;
 }
 // Golden Signals: the Wide list (Top / Core / Wide, each signal once at its tier lot) and, with tests, the three test lists
@@ -206,7 +229,7 @@ export function signalsAcctTrades(src: Src, withTests: boolean, rule: SgRule = S
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** the room now, for the connector */
-export const roomJson = (R: NonNullable<AcctOut["room"]>) => ({ stop_line: r3(R.line), room_pct: r3(R.room), room_usd: r3(R.usd), lot_factor: r3(R.f), state: roomWord(R.f), closed_balance: r3(R.bal), equity: r3(R.eq), highest_closed_balance: r3(R.hi), at_the_stops_usd: r3(R.open), limit_usd: r3(Math.max(0, ((R.room - ROOM_SET.keep) / 100) * R.hi)) });
+export const roomJson = (R: NonNullable<AcctOut["room"]>) => ({ stop_line: r3(R.line), room_pct: r3(R.room), room_usd: r3(R.usd), lot_factor: r3(R.f), state: R.word, closed_balance: r3(R.bal), equity: r3(R.eq), highest_closed_balance: r3(R.hi), at_the_stops_usd: r3(R.open), limit_usd: r3(Math.max(0, ((R.room - R.S.keep) / 100) * R.hi)) });
 // the connector's figures of the three lines (the same as the card)
 export function acctLinesJson(P: PTrade[], spec: AcctSpec, four: FourData | null | undefined, limit: number | null = SIDE_LIMIT) {
   const m2 = (v: number) => Math.round(v * 100) / 100, pc = (v: number, b: number) => (b > 0 ? Math.round((v / b) * 10000) / 100 : null);

@@ -22,6 +22,7 @@ export function todayData(prods: Partial<Record<Product, Prod>>, f: Filters, liv
 // Split half, Guard 30 %) after its own share of the $17 cost, and the part still running after the cost of its own lot only
 // (c = the cost a lot in the figures: $17, or 0 when the cost is off); part + open = the trade now, as before
 export function rowParts(b: OpenBook["rows"][number], adj: number) {
+  if (b.kp) return { part: 0, open: b.pl };   // (kept over 16:45: counted from the price then, its cost is in the trade's own result)
   const c = COST - adj, gone = b.lot - b.openLot;
   return { part: b.banked - c * gone, open: b.pl == null ? null : b.pl + adj * b.lot + c * gone };
 }

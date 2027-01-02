@@ -11,6 +11,8 @@
 // of the trading day (the one the Ladder step uses). No room: every raise is x1, the x2 becomes the x1.25 of "Two breakouts open" again. The
 // x0.75 always count. The cards change only the lot: the 7% side limit reads the lot without them, as it does for the Afternoon lots, so no trade
 // is left out because of them; the 3% limit for one trade cuts the lot with them.
+import { openTo } from "./one-more-day";
+
 /** the settings of the cards: the limits with the balance each one counts from, and the factors */
 export const LOT_SET = { limits: [[0, 2], [60000, 3], [75000, 4]] as [number, number][], gx: 1.25, r24: { at: 0.5, up: 1.25, down: 0.75 }, bo3: { n: 3, x: 2 }, m4l: { up: 1.25, upH: 24, down: 0.75, downH: 12 } };
 export const LOT_KEYS = ["r24", "bo3", "m4l", "gx"] as const;
@@ -37,8 +39,8 @@ export function turnAt(mc: [number, number][] | null | undefined, m: number): { 
 }
 /** the lots open on a side just before a trade entered in minute m: the trades placed before it, each at the lot it was opened with until it is
  *  fully closed (a quarter held on counts until it leaves too) */
-type Held = { dir: number; s0: number; x: number; lotS: number; run?: boolean; qo?: { m: number } };
-export const heldLots = (T: Held[], dir: number, m: number) => { let v = 0; for (const o of T) if (o.dir === dir && o.s0 <= m && (o.run || Math.max(o.x, o.qo?.m ?? 0) > m)) v += o.lotS; return v; };
+type Held = { dir: number; s0: number; x: number; lotS: number; run?: boolean; qo?: { m: number }; kp?: { m: number; open?: boolean } };
+export const heldLots = (T: Held[], dir: number, m: number) => { let v = 0; for (const o of T) if (o.dir === dir && o.s0 <= m && openTo(o) > m) v += o.lotS; return v; };
 /** the trades on which a card acted, the newest first, for the Harvest page and the connector */
 export type LotRow = { key: string; s0: number; play: number; tf: string; dir: number; lot: number; run: boolean } & LotSaid;
 export const lotRows = (T: { key: string; s0: number; play: number; dir: number; lotS: number; run?: boolean; ls?: LotSaid }[]): LotRow[] =>

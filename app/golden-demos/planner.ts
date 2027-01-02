@@ -3,6 +3,7 @@
 // lot after the $17 cost). A size m multiplies the lots; the equity is followed minute by minute for the three drawdowns.
 import { COST, num, rowMapExitMs, type Row } from "./engine";
 import { lotDown, minutePx, type FourData } from "./four";
+import { kpMoney, openTo, type Kept } from "./one-more-day";
 import { heldLots, lotSaid, type LotCards, type LotSaid } from "./lot-cards";
 import { dayMoney, qMoney, splitQ } from "./quarter";
 import { stopOf } from "./stop-of";
@@ -33,7 +34,9 @@ export type PTrade = { key: string; play: number; s0: number; x: number; e: numb
   // 2 Jan 2027: what the four lot cards of Golden Harvest read at the entry (lot-cards.ts); their factors are not in lot / lc, and the 7% side limit does not read them
   lk?: LotCards;
   // 2 Jan 2027: the factor of the lot card "Fourth day" (fourth-day.ts), not in lot / lc; the limits read the lot with it
-  fd?: number };
+  fd?: number;
+  // 2 Jan 2027: the extra time of a trade kept over 16:45 New York (one-more-day.ts); nc = such a part as a trade of its own: no second cost
+  kp?: Kept; nc?: boolean };
 const leadNum = (s: string) => { const m = /^-?\d+(\.\d+)?/.exec((s ?? "").trim()); return m ? Number(m[0]) : null; };
 
 // a closed trade of a row at its lot: Golden Map exit (time and one-lot result after cost), a part out at the first target when
@@ -67,7 +70,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
     let bal = account; for (const o of out) if (o.x < s) bal += o.v;
     const fct = comp === "none" ? 1 : Math.max(0, bal / account);
     for (; i < ts.length && keyOf(ts[i]) === k; i++) {
-      const t = ts[i]; held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > t.s0);
+      const t = ts[i]; held = held.filter((o) => openTo(o) > t.s0);
       const ls = t.lk ? lotSaid(t.lk, t.dir, bal, heldLots(held, t.dir, t.s0)) : undefined, base = m * t.lot * (ls?.all ?? 1) * (t.fd ?? 1); let l = base * fct, cp = false, ct = false;
       if (comp !== "none" && l > capX * base) { l = capX * base; cp = true; }
       if (harvest) {
@@ -76,7 +79,7 @@ export function sizeTrades(T: PTrade[], m: number, account: number, comp: Comp =
         if (l <= 0) { skipped++; continue; }
       }
       if (cp) capped++; if (ct) cut++;
-      const st: STrade = { ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0), capped: cp, cut: ct, ...(ls ? { ls } : {}), ...(t.fd != null && t.fd !== 1 ? { fdWas: harvest ? Math.max(l, lotDown(Math.min(l / t.fd, t.stopD != null && t.stopD > 0 ? (PLAN.riskPct / 100) * (comp === "none" ? account : bal) / (t.stopD * 100) : Infinity))) : l / t.fd } : {}) }; out.push(st); held.push(st);
+      const st: STrade = { ...t, lotS: l, v: t.v1 * l + (t.qo ? qMoney(t, l).add : 0) + kpMoney(t, l), capped: cp, cut: ct, ...(ls ? { ls } : {}), ...(t.fd != null && t.fd !== 1 ? { fdWas: harvest ? Math.max(l, lotDown(Math.min(l / t.fd, t.stopD != null && t.stopD > 0 ? (PLAN.riskPct / 100) * (comp === "none" ? account : bal) / (t.stopD * 100) : Infinity))) : l / t.fd } : {}) }; out.push(st); held.push(st);
     }
   }
   return { T: out, capped, cut, skipped };
@@ -109,6 +112,7 @@ export function equityOf(T0: STrade[], four: FourData | null | undefined, acct =
   for (const t of T) { put(add, t.s0, t); put(rem, t.x, t); if (t.p) put(part, t.p.m, t); if (t.s0 < m0) m0 = t.s0; if (t.x > m1) m1 = t.x; }
   let C = 0, cHi = 0, cHiT = m0, eHi = 0, eHiT = m0, aB = 0, aS = 0, B = 0, lots = 0, low = 0;
   const iso = (m: number) => new Date(m * 60000).toISOString();
+  const cst = (t: STrade) => (t.nc ? 0 : COST * t.lotS);
   const sub = (t: STrade, q: number, cost: number) => { if (t.dir === 1) aB -= q * 100; else aS -= q * 100; B -= t.e * t.dir * q * 100 + cost; lots -= q; };
   let dEnd = -Infinity, dCur = "";
   const lowAt = (v: number) => { const x = out.dayLow.get(dCur); if (x == null || v < x) out.dayLow.set(dCur, v); };
@@ -117,11 +121,11 @@ export function equityOf(T0: STrade[], four: FourData | null | undefined, acct =
     const pt = part.get(m); if (pt) for (const t of pt) { const q = t.p!.f * t.lotS; C += (t.p!.px - t.e) * t.dir * q * 100; sub(t, q, 0); }
     const r = rem.get(m); if (r) for (const t of r) {
       C += t.v - (t.p ? (t.p.px - t.e) * t.dir * t.p.f * t.lotS * 100 : 0);
-      if (t.x > t.s0) sub(t, t.p ? (1 - t.p.f) * t.lotS : t.lotS, COST * t.lotS);
+      if (t.x > t.s0) sub(t, t.p ? (1 - t.p.f) * t.lotS : t.lotS, cst(t));
     }
     if (C > cHi) { cHi = C; cHiT = m; }
     if (C - cHi < out.closed.usd) out.closed = { usd: C - cHi, t: iso(m), from: iso(cHiT), hi: cHi };
-    const a = add.get(m); if (a) for (const t of a) if (t.x > t.s0) { if (t.dir === 1) aB += t.lotS * 100; else aS += t.lotS * 100; B += t.e * t.dir * t.lotS * 100 + COST * t.lotS; lots += t.lotS; }
+    const a = add.get(m); if (a) for (const t of a) if (t.x > t.s0) { if (t.dir === 1) aB += t.lotS * 100; else aS += t.lotS * 100; B += t.e * t.dir * t.lotS * 100 + cst(t); lots += t.lotS; }
     if (lots > out.mostLots + 1e-9) { out.mostLots = lots; out.mostLotsT = iso(m); }
     const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : NaN;
     if (Number.isNaN(c)) { if (C > eHi) { eHi = C; eHiT = m; } lowAt(C); continue; }

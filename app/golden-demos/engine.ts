@@ -2,6 +2,7 @@
 import { addSeen, seenOf } from "./seen";
 import { boRows, gridTaken, type BoCand, type BoKeep } from "../golden-breakout/breakout";
 import { addDay, nyMinuteOfDay, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
+import { keptLot, keptNow, type Kept } from "./one-more-day";
 import { dayCutMs, earlyCutMs } from "../early-close";
 import { isBackup, LIVE_FILL } from "../live-fill";
 import { BREAK_TFS, pulseRule } from "./h1";
@@ -131,7 +132,9 @@ export type BookRow = { r: Row; lot: number; base: number; e: number | null; dir
   f: number; banked: number; openLot: number; plGross: number | null;
   // 28 Dec note, part 2: q = this line is the quarter of a trade held past its first target (its rest is a line of its own while it
   // is open); whole = the lot of the whole trade when a part of it is a quarter still held
-  q?: boolean; whole?: number };
+  q?: boolean; whole?: number;
+  // 2 Jan 2027 (one-more-day.ts): the part of a trade kept over 16:45 New York, counted from the price then (e), its cost is in the trade's own result
+  kp?: Kept };
 // lots = the lots still open (after the part banked); lotsAll = the whole lots (the cost); banked = the parts banked at the first targets
 export type OpenBook = { n: number; byPlay: number[]; lots: BookSum; lotsAll: BookSum; banked: BookSum; risk: BookSum; riskMin: BookSum; m5n: number; noStop: number; pl: BookSum; tgt: BookSum; noTgt: number; hitN: number;
   px: number | null; pxT: string; rows: BookRow[]; line: BookPt[] };
@@ -2524,7 +2527,7 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
   // endOf = the minute a trade the script closed leaves the window and today's line, Infinity = not yet (24 Dec: default its Golden
   // Map exit, open while that exit still runs (mo); the Golden Dashboard gives the exit chosen there). Before 24 Dec the script's close.
   const mapEndMin = (r: Row) => (r.mo ? Infinity : Math.floor(mapExitMs(r) / 60000));
-  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = mapEndMin, withQ = true): OpenBook => {
+  const book = (rows: Row[], live: LiveBar[] = [], lotFn: (r: Row) => number = lotOf, taken: (r: Row) => boolean = (r) => !!r.rl?.inR, endOf: (r: Row) => number = mapEndMin, withQ = true, keptOf: (r: Row) => Kept | undefined = () => undefined): OpenBook => {
     // (withQ false = an exit other than the Golden Map: it holds no quarter)
     const qOf = (r: Row) => (withQ ? r.q : undefined);
     const lv = PX ? live.filter((b) => b.m >= PX.pb + PX.c.length) : live;
@@ -2541,6 +2544,8 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
     const op = rows.filter((r) => r.rl && taken(r) && isOpen(r)).sort((a, b) => Date.parse(b.rl!.t0) - Date.parse(a.rl!.t0));
     // 28 Dec note, part 2: the quarter still held at the newest price (a newer live minute can have taken it to its stop, the entry)
     const qHeld = (r: Row) => { const q = qOf(r); if (!q || (q.why !== "open" && q.m <= pm + 1)) return false; const e = num(r.entry)!, buy = r.side.toLowerCase() === "buy"; return !lv.some((b) => b.m > q.t1 && (buy ? b.l <= e : b.h >= e)); };
+    // 2 Jan 2027: a part kept over 16:45 (a newer live minute can have taken it to its stop)
+    const kHeld = (r: Row) => { const k = keptOf(r); return k?.open ? keptNow(k, r.side.toLowerCase() === "buy" ? 1 : -1, lv) : null; };
     const outRest = op.map((r): BookRow => {
       const q0 = qOf(r) ? qAt(r.q!, num(r.entry)!, r.side.toLowerCase() === "buy" ? 1 : -1, lotFn(r)) : null, held = q0 != null && qHeld(r), whole = lotFn(r);
       const lot = held ? whole - q0!.l : whole, e = num(r.entry), dir = r.side.toLowerCase() === "buy" ? 1 : -1, stop = leadNum(r.stop);
@@ -2568,16 +2573,21 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const tx = t1 == null ? px : px != null && (px - t1) * dir > 0 ? px : t1;
       const plGross = px == null || e == null ? null : (px - e) * dir * openLot * 100;
       return { r, lot, base: lotBase(r), e, dir, stop: rs ?? r.ls ?? rtcStop ?? stop, stopMin: rs ?? r.ls ?? stopMin, m5: rs != null || r.ls != null ? false : m5, pl: plGross == null ? null : plGross - COST * lot, tgt: tx == null ? null : c(tx), t1, hit, hitT, f, banked, openLot, plGross, ...(held ? { whole } : {}) };
-    });
+    }).map((b) => { const k = kHeld(b.r); return k ? { ...b, stop: k.stop, stopMin: k.stop, m5: false, t1: null, tgt: b.pl == null ? null : b.banked + b.pl } : b; });   // (kept, and its own result has not come yet)
     // the quarters still held: stop at the entry, no target
     const out = [...outRest, ...rows.filter((r) => r.rl && taken(r) && qHeld(r)).map((r): BookRow => {
       const whole = lotFn(r), e = num(r.entry)!, dir = r.side.toLowerCase() === "buy" ? 1 : -1, l = qAt(r.q!, e, dir, whole).l, plGross = px == null ? null : (px - e) * dir * l * 100, pl = plGross == null ? null : plGross - COST * l;
       return { r, lot: l, base: lotBase(r), e, dir, stop: e, stopMin: e, m5: false, pl, tgt: pl, t1: null, hit: true, hitT: new Date(r.q!.t1 * 60000).toISOString(), f: 0, banked: 0, openLot: l, plGross, q: true, whole };
     })];
+    for (const r of rows) if (r.rl && taken(r) && !isOpen(r)) {
+      const k = kHeld(r); if (!k) continue;
+      const whole = lotFn(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, l = keptLot(k, whole), pl = px == null ? null : (px - k.p0) * dir * l * 100;
+      out.push({ r, lot: l, base: lotBase(r), e: k.p0, dir, stop: k.stop, stopMin: k.stop, m5: false, pl, tgt: pl, t1: null, hit: true, hitT: new Date(k.from * 60000).toISOString(), f: 0, banked: 0, openLot: l, plGross: pl, kp: k, whole });
+    }
     for (const b of out) {
-      add(lots, b, b.openLot); add(lotsAll, b, b.lot); add(banked, b, b.banked); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null && !b.q) noTgt++;
+      add(lots, b, b.openLot); if (!b.kp) add(lotsAll, b, b.lot); add(banked, b, b.banked); if (b.m5) m5n++; if (b.hit) hitN++; if (b.t1 == null && !b.q && !b.kp) noTgt++;
       // at the stops: the part banked stays; the open part at the stop; the cost of the whole lot
-      if (b.e == null || b.stop == null) noStop++; else { add(risk, b, b.banked + (b.stop - b.e) * b.dir * b.openLot * 100 - COST * b.lot); add(riskMin, b, b.banked + (b.stopMin! - b.e) * b.dir * b.openLot * 100 - COST * b.lot); }
+      if (b.e == null || b.stop == null) noStop++; else { const c = b.kp ? 0 : COST * b.lot; add(risk, b, b.banked + (b.stop - b.e) * b.dir * b.openLot * 100 - c); add(riskMin, b, b.banked + (b.stopMin! - b.e) * b.dir * b.openLot * 100 - c); }
       if (b.pl != null) add(pl, b, b.pl); if (b.tgt != null) add(tgt, b, b.tgt);
     }
     // today's line: from the start of the trading day (17:00 New York) to the last minute with a price
@@ -2586,20 +2596,22 @@ export function computeGolden(data: GoldenData, f: GoldenFilters) {
       const d0 = Math.floor(tradingDayStart(tradingDayOf(pm * 60000)) / 60000);
       const lvAt = new Map(lv.map((b) => [b.m, b.c]));
       // a part banked at the first target leaves the open line at that minute (the still-open trades: as in the book above)
-      const hitOf = new Map(out.filter((b) => b.hit && !b.q).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
+      const hitOf = new Map(out.filter((b) => b.hit && !b.q && !b.kp).map((b) => [b.r, { m: Math.floor(Date.parse(b.hitT) / 60000), f: b.f }]));
       const partOf = (r: Row) => { const o = hitOf.get(r); if (o) return o; const t1 = r.xp?.t1, u = r.play === 2 && r.a1?.on ? "Rebound 3-zone target" : usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
         const m = t1?.hit && t1.t ? Math.floor(Date.parse(t1.t) / 60000) : NaN; return f && Number.isFinite(m) ? { m, f } : { m: Infinity, f: 0 }; };
-      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).flatMap((r) => { const a = { s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r), n0: -Infinity };
-          if (!r.q || !withQ) return [a];
+      const cs = rows.filter((r) => r.rl && taken(r) && num(r.entry) != null).flatMap((r) => { const a = { s0: Math.floor(Date.parse(r.rl!.t0) / 60000), end: r.rl!.pl == null ? Infinity : endOf(r), e: num(r.entry)!, dir: r.side.toLowerCase() === "buy" ? 1 : -1, lot: lotFn(r), p: partOf(r), n0: -Infinity, nc: false }, k = keptOf(r);
+          const K = k ? [{ ...a, s0: k.from, end: kHeld(r) ? Infinity : k.open ? pm + 1 : k.m, e: k.p0, lot: keptLot(k, a.lot), p: { m: Infinity, f: 0 }, nc: true }] : [];   // the kept part as a line of its own from 16:45 on
+          if (k) a.end = Math.min(a.end, k.from);
+          if (!r.q || !withQ) return [a, ...K];
           // the quarter as a line of its own from the entry on (it counts as a trade once the rest has left)
           const l = qAt(r.q, a.e, a.dir, a.lot).l, m1 = a.lot - l, u = usedOf(r), f = u === "Guard" ? 0.3 : u === "Run" || u === "Split" ? 0.5 : 0;
-          return [...(m1 > 1e-9 ? [{ ...a, lot: m1, p: f ? { m: r.q.t1, f: Math.max(0, (hitOf.has(r) ? mtPart(a.lot, f) : f * a.lot) - l) / m1 } : { m: Infinity, f: 0 } }] : []), { ...a, lot: l, end: qHeld(r) ? Infinity : r.q.m, p: { m: Infinity, f: 0 }, n0: a.end }]; })
+          return [...(m1 > 1e-9 ? [{ ...a, lot: m1, p: f ? { m: r.q.t1, f: Math.max(0, (hitOf.has(r) ? mtPart(a.lot, f) : f * a.lot) - l) / m1 } : { m: Infinity, f: 0 } }] : []), { ...a, lot: l, end: qHeld(r) ? Infinity : r.q.m, p: { m: Infinity, f: 0 }, n0: a.end }, ...K]; })
         .filter((x) => Number.isFinite(x.s0) && x.s0 <= pm && x.end > d0);
       for (let m = d0; m <= pm; m++) {
         const i = PX ? m - PX.pb : -1, c = PX && i >= 0 && i < PX.c.length ? PX.c[i] : lvAt.get(m) ?? NaN; if (Number.isNaN(c)) continue;
         let bp = 0, sp = 0, bn = 0, sn = 0, bl = 0, sl = 0, ba = 0, sa = 0;
-        for (const x of cs) if (x.s0 <= m && x.end > m) { const ol = m >= x.p.m ? x.lot * (1 - x.p.f) : x.lot, v = (c - x.e) * x.dir * ol * 100 - COST * x.lot;
-          const n = m >= x.n0 ? 1 : 0; if (x.dir === 1) { bp += v; bn += n; bl += ol; ba += x.lot; } else { sp += v; sn += n; sl += ol; sa += x.lot; } }
+        for (const x of cs) if (x.s0 <= m && x.end > m) { const ol = m >= x.p.m ? x.lot * (1 - x.p.f) : x.lot, w = x.nc ? 0 : x.lot, v = (c - x.e) * x.dir * ol * 100 - COST * w;
+          const n = m >= x.n0 ? 1 : 0; if (x.dir === 1) { bp += v; bn += n; bl += ol; ba += w; } else { sp += v; sn += n; sl += ol; sa += w; } }
         const r2 = (v: number) => Math.round(v * 100) / 100;
         line.push([m * 60000, r2(bp + sp), r2(bp), r2(sp), bn, sn, r2(bl), r2(sl), r2(ba), r2(sa)]);
       }

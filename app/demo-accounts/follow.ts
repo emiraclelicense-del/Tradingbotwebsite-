@@ -27,7 +27,8 @@ export const WAIT_MS = 10 * 60000;   // a page trade this young that the demo do
 
 export type GfRow = { ea_key: string; side: string; timeframe?: string | null; result: string | null; profit_usd: number | string | null; demo_info: string | null };
 export type PageT = { key: string; dir: 1 | -1; lot: number; t0: number; e: number | null; x: number | null; px: number | null; v: number | null; stop: number | null;
-  q?: { lot: number; t1: number; x: number | null; px: number | null; v: number | null } };   // the quarter kept at its first target (x null = still held)
+  q?: { lot: number; t1: number; x: number | null; px: number | null; v: number | null };   // the quarter kept at its first target (x null = still held)
+  k?: { lot: number; from: number; x: number | null; px: number | null; v: number | null } };   // the part kept over 16:45 New York (x null = still held)
 export type DemoT = { key: string; login: string; dir: 1 | -1; lot: number; t: number; e: number; x: number | null; px: number | null; v: number | null; open: boolean; banked: number; why: string;
   pageT0: number | null; stop: number | null; openLot: number; q?: { lot: number; open: boolean; x: number | null; px: number | null; v: number; why: string } };
 export type State = "same" | "page open" | "demo open" | "both open" | "waiting" | "missed" | "extra";
@@ -62,6 +63,7 @@ export type Feed = { at: number | null; trades: Map<string, PageT>; notPlaced: M
 export function parseFeed(text: string): Feed | null {
   const out: Feed = { at: null, trades: new Map(), notPlaced: new Map() };
   const Q = new Map<string, NonNullable<PageT["q"]>>();
+  const K = new Map<string, NonNullable<PageT["k"]> & { stop: number | null }>();
   let end = false;
   for (const l of text.split("\n")) {
     const f = l.trim().split("|"), dir = f[2] === "b" ? 1 : -1;
@@ -70,6 +72,8 @@ export function parseFeed(text: string): Feed | null {
     else if (f[0] === "C" && f.length >= 9) out.trades.set(f[1], { key: f[1], dir, lot: num(f[3]) ?? 0, t0: num(f[4]) ?? 0, e: num(f[5]), x: num(f[6]), px: avgOut(dir, num(f[3]), num(f[5]), num(f[8])) ?? num(f[7]), v: num(f[8]), stop: null });
     else if (f[0] === "Q" && f[4] === "H") Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[6]) ?? 0, x: null, px: null, v: null });
     else if (f[0] === "R" && f.length >= 9) Q.set(f[1], { lot: num(f[3]) ?? 0, t1: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]) });
+    else if (f[0] === "K" && f.length >= 10) K.set(f[1], { lot: num(f[3]) ?? 0, from: num(f[7]) ?? 0, x: null, px: null, v: null, stop: num(f[4]) });
+    else if (f[0] === "L" && f.length >= 9) K.set(f[1], { lot: num(f[3]) ?? 0, from: num(f[4]) ?? 0, x: num(f[6]), px: num(f[7]), v: num(f[8]), stop: null });
     else if (f[0] === "S") out.notPlaced.set(f[1], f[4] ?? "");
     else if (f[0] === "E") end = true;
   }
@@ -78,6 +82,13 @@ export function parseFeed(text: string): Feed | null {
     const t = out.trades.get(k); if (!t) continue;
     t.q = q; if (t.v == null) continue;
     if (q.v == null || q.x == null) { t.v = t.x = t.px = null; t.stop = t.e; continue; }
+    t.v += q.v; t.x = Math.max(t.x ?? 0, q.x); if (t.e != null && t.lot > 0) t.px = t.e + (t.dir * (t.v / t.lot + PAGE_COST)) / 100;
+  }
+  // a trade kept over 16:45 New York is one trade too: open while its part is kept, then with the whole result
+  for (const [k, { stop, ...q }] of K) {
+    const t = out.trades.get(k); if (!t) continue;
+    t.k = q; if (q.v == null || q.x == null) { t.v = t.x = t.px = null; t.stop = stop; continue; }
+    if (t.v == null) continue;
     t.v += q.v; t.x = Math.max(t.x ?? 0, q.x); if (t.e != null && t.lot > 0) t.px = t.e + (t.dir * (t.v / t.lot + PAGE_COST)) / 100;
   }
   return end ? out : null;   // a cut text is not used
@@ -96,7 +107,7 @@ export function demoTrades(rows: GfRow[], p: FollowP): DemoT[] {
     const a = by.get(id); if (a) a.push(x); else by.set(id, [x]);
   }
   return [...by.values()].map((all) => {
-    const isCut = (x: (typeof all)[number]) => x.half[0] === "X" || x.why === "lot", cut = all.filter(isCut).reduce((a, x) => a + x.v, 0), own = all.filter((x) => !isCut(x)), h = own.length ? own : all;
+    const isCut = (x: (typeof all)[number]) => (x.half[0] === "X" && x.why !== "day end") || x.why === "lot", cut = all.filter(isCut).reduce((a, x) => a + x.v, 0), own = all.filter((x) => !isCut(x)), h = own.length ? own : all;
     const lot = h.reduce((a, x) => a + x.lot, 0), w = (g: (x: (typeof h)[number]) => number) => h.reduce((a, x) => a + g(x) * x.lot, 0) / (lot || 1), open = h.some((x) => x.open);
     const last = h.filter((x) => !x.open).sort((a, b) => (b.outMs ?? 0) - (a.outMs ?? 0))[0], sum = h.reduce((a, x) => a + x.v, 0) + (own.length ? cut : 0), Qs = h.filter((x) => x.half[0] === "Q"), qh = Qs[0];
     return { key: h[0].key, login: h[0].login, dir: h[0].dir, lot: Math.round(lot * 100) / 100, t: Math.min(...h.map((x) => x.inMs)), e: w((x) => x.inPx), x: open ? null : last?.outMs ?? null,

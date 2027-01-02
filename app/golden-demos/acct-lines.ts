@@ -16,6 +16,7 @@
 import { qMoney, splitQ } from "./quarter";
 import { COST, type LotPlan, type Row } from "./engine";
 import { lotDown, type FourData } from "./four";
+import { kpMoney, openTo } from "./one-more-day";
 import { heldLots, lotSaid } from "./lot-cards";
 import { equityOf, ptOf, type PTrade, type STrade } from "./planner";
 import { seenMs } from "./seen";
@@ -39,7 +40,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
   const refused: { t: PTrade; lot: number; atStops: number; line: number }[] = [], noStop: PTrade[] = [];
   const steps = new Map<number, number>();   // factor -> trading days (Ladder) / weeks (Weekly)
   // the closed balance at a minute: the account + the trades placed so far that closed before it
-  const balAt = (m: number) => { let b = B; for (const o of T) { const qm = o.qo ? qMoney(o, o.lotS).made : 0; if (o.x < m) b += o.v - qm; if (o.qo && o.qo.m < m) b += qm; } return b; };
+  const balAt = (m: number) => { let b = B; for (const o of T) { const qm = o.qo ? qMoney(o, o.lotS).made : 0; const km = kpMoney(o, o.lotS); if (o.x < m) b += o.v - qm - km; if (o.qo && o.qo.m < m) b += qm; if (km && o.kp!.m < m) b += km; } return b; };
   let curDay = "", dayBal = B, curKey = "", keyBal = B, f = 1, capped = 0, cut = 0, open: STrade[] = [], held: STrade[] = []; const guard = ts.some((t) => t.lk);
   for (const t of ts) {
     if (t.day !== curDay) { curDay = t.day; dayBal = balAt(minOf(t.day)); }
@@ -51,7 +52,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (mode !== "fixed") steps.set(Math.round(f * 1e4) / 1e4, (steps.get(Math.round(f * 1e4) / 1e4) ?? 0) + 1);
     }
     // 2 Jan 2027: the lot cards of Golden Harvest with their guard: the balance of the Ladder step and the lots open on that side now
-    const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => o.run || Math.max(o.x, o.qo?.m ?? 0) > at);
+    const at = Math.floor(seenMs(t.key, t.s0) / 60000); if (guard) held = held.filter((o) => openTo(o) > at);
     const fd = t.fd ?? 1, ls = t.lk ? lotSaid(t.lk, t.dir, dayBal, heldLots(held, t.dir, at)) : undefined, lf = ls?.all ?? 1, plan = t.lot * lf * fd, pC = ls ? (t.lc ?? t.lot) : t.lc ?? null, planC = pC == null ? null : pC * fd; let l = mode === "ladder" ? plan * f : plan * spec.x * f, cp = false, ct = false;
     if (mode === "weekly" && l > WEEKLY_MAX * plan) { l = WEEKLY_MAX * plan; cp = true; }
     if (spec.cap3 && t.stopD != null && t.stopD > 0) { const mx = 0.03 * (mode === "fixed" ? A : keyBal) / (t.stopD * 100); if (l > mx) { l = mx; ct = true; } }
@@ -72,7 +73,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
       if (sum > line + 1e-9) { refused.push({ t, lot: l, atStops: sum, line }); continue; }
     }
     if (cp) capped++; if (ct) cut++;
-    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add, capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}), ...(fd !== 1 ? { fdWas: lotAt(plan / fd) } : {}) };
+    const st: STrade = { ...t, lotS: l, v: t.v1 * l + qMoney(t, l).add + kpMoney(t, l), capped: cp, cut: ct, ...(lC !== l ? { lotC: lC } : {}), ...(ls ? { ls } : {}), ...(fd !== 1 ? { fdWas: lotAt(plan / fd) } : {}) };
     T.push(st); if (st.x > st.s0) { open.push(st); if (guard) held.push(st); }
   }
   // 24 Dec (compounding option): the account stop - no trade entered from the minute it is reached
@@ -92,7 +93,7 @@ export function acctLine(P: PTrade[], spec: AcctSpec, mode: AcctMode, four: Four
     const fl = mode === "ladder" ? [...new Set([...w.dm.keys()].map((d) => ladderStep(balAt(minOf(d)), A)))] : [mode === "weekly" ? start / A : 1];
     return { week: w.week, start, f: fl[fl.length - 1], fLo: Math.min(...fl), fHi: Math.max(...fl), n: w.n, lots: w.lots, usd: w.usd, worst: wd ? Math.min(0, wd[1]) : 0, worstDay: wd && wd[1] < 0 ? wd[0] : "" };
   });
-  const day = new Map<string, number>(); for (const t of T) { const qm = t.qo ? qMoney(t, t.lotS).made : 0; day.set(t.day, (day.get(t.day) ?? 0) + t.v - qm); if (t.qo) { const d = tradingDayOf(t.qo.m * 60000); day.set(d, (day.get(d) ?? 0) + qm); } }
+  const day = new Map<string, number>(); for (const t of T) { const qm = t.qo ? qMoney(t, t.lotS).made : 0, km = kpMoney(t, t.lotS); day.set(t.day, (day.get(t.day) ?? 0) + t.v - qm - km); if (t.qo) { const d = tradingDayOf(t.qo.m * 60000); day.set(d, (day.get(d) ?? 0) + qm); } if (km) { const d = tradingDayOf(t.kp!.m * 60000); day.set(d, (day.get(d) ?? 0) + km); } }
   const wd = [...day].sort((a, b) => a[1] - b[1])[0];
   const profit = T.reduce((a, t) => a + t.v, 0), lots = T.reduce((a, t) => a + t.lotS, 0);
   // the factor for a trade now (the next day / week, from the closed balance at the end)

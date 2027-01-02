@@ -1,15 +1,17 @@
 // 24 Dec (demo accounts): the text /api/demo-feed sends a demo account EA (format in app/api/demo-feed/route.ts)
 import { DEFAULT_FILTERS, closedOf, gridOf, openOf, planProds, productOf, type Product } from "./model";
-import { tradingDayOf, tradingDayStart, tradingDayEnd } from "../trading-day";
+import { addDay, tradingDayOf, tradingDayStart, tradingDayEnd } from "../trading-day";
 import { qAt, qEnd, qLotOf } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
 import { addSeen } from "../golden-demos/seen";
 import { waitRows, type Waits } from "../golden-demos/waiting";
 import { COST, GRID_SW, SIDE_STOP_USD, addKm, emergencyOf, rowMapExitMs, type BookRow, type GoldenData, type LiveBar, type Row } from "../golden-demos/engine";
-import { nowSw } from "../golden-demos/switch-log";
+import { nowSw, swAt } from "../golden-demos/switch-log";
 import { minutePx } from "../golden-demos/four";
 import { lotText } from "../golden-demos/lot-cards";
 import { fdText } from "../golden-demos/fourth-day";
+import { keepDay, keptLot, OMD_SET, type Kept } from "../golden-demos/one-more-day";
+import { dayCutMs } from "../early-close";
 import { HV_NEW, HV_SW, hvSw } from "../golden-harvest/harvest";
 import type { AcctMode } from "../golden-demos/acct-lines";
 import { boKey } from "../golden-breakout/breakout";
@@ -120,19 +122,24 @@ function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: stri
     if (product !== "harvest" || !leftIfSignal(r, t, hs)) return false;
     return r.alone ? true : !given.has(key(r)) && (inMinute(t) || blockOpen(r.play, r.side, t));
   };
+  // 2 Jan 2027 (one-more-day.ts): a part kept over 16:45 New York has a line of its own (K), also while its own result has not come yet
+  const keptLine = (r: Row, k: Kept, dir: number, lot: number, t0: number) => ["K", key(r), sd(dir), f2(lot), f2(k.stop, 3), String(dayCutMs(addDay(tradingDayOf(k.from * 60000), 1))), f2(OMD_SET.trail * k.dr, 3), String(k.from * 60000), String(t0), f2(Number(r.entry), 3)].join("|");
   for (const x of bk.rows) {
+    if (x.kp) { const t0 = Date.parse(x.r.rl?.t0 ?? x.r.t); if (t0 >= a) Q.push(keptLine(x.r, x.kp, x.dir, x.lot, t0)); continue; }
     const r = x.r, t0 = Date.parse(r.rl?.t0 ?? r.t); if (!(t0 >= a) || ((r.alone ? product !== "harvest" : inMinute(t0)) && pickOf(r)) || notYet(r, t0)) continue;
     // a quarter held: its stop is the entry, it leaves at `until` at the latest
     if (x.q) { const t1 = r.q!.t1, F = p.g.quarter ? qzOf(data, "demo", now)?.form(tradingDayOf(t1 * 60000)) : null, end = F ? qEnd(t1, F.clock) : null; Q.push(["Q", key(r), sd(x.dir), f2(x.lot), "H", f2(x.e, 3), String(t1 * 60000), end == null ? "" : String(end * 60000), String(t0), f2(x.e, 3)].join("|")); continue; }
     const [part, tp] = targetOf(r, x.t1), whole = x.whole ?? x.lot;
     out.push(["O", key(r), sd(x.dir), f2(whole), f2(x.e, 3), f2(brokerStop(x), 3), f2(brokerTarget(tp, x.dir), 3), String(part), x.hit ? "1" : "0", f2(x.openLot), String(t0), String(r.play), clean(r.tf)].join("|"));
     // before its first target: the quarter it would keep, and whether it would be kept if the target were reached now
+    { const k = p.kp?.get(r.tk ?? r.key); if (k?.open) Q.push(keptLine(r, k, x.dir, r.play === 4 ? keptLot(k, whole) : x.openLot, t0)); }
     if (form && !x.hit && tp != null && part > 0 && r.play !== 2 && r.play !== 4) Q.push(["Q", key(r), sd(x.dir), f2(qLotOf(whole, part)), keep, "", "", "", String(t0), f2(x.e, 3)].join("|"));
   }
   for (const c of closedOf(p, f, a, b, false)) {
     const r = c.r, e = Number(r.entry), px = r.mx?.px ?? (r.play === 4 && r.map != null && Number.isFinite(e) ? e + (c.dir * r.map) / 100 : null), q = r.q && r.map0 != null ? qAt(r.q, e, c.dir, c.lot, COST) : null;
-    // (with a quarter: this line is the rest without it, the quarter has a line of its own)
-    out.push(["C", key(r), sd(c.dir), f2(c.lot), String(c.t0), f2(Number.isFinite(e) ? e : null, 3), String(q ? rowMapExitMs(r) : c.x), f2(px, 3), f2(q ? c.v - (q.made ?? 0) : c.v)].join("|"));
+    // (with a quarter: this line is the rest without it, the quarter has a line of its own; the same for the extra time of a trade kept over 16:45)
+    out.push(["C", key(r), sd(c.dir), f2(c.lot), String(c.t0), f2(Number.isFinite(e) ? e : null, 3), String(q ? rowMapExitMs(r) : c.kp ? c.kp.from * 60000 : c.x), f2(px, 3), f2(q ? c.v - (q.made ?? 0) : c.kp ? c.v - (c.qd?.v ?? 0) : c.v)].join("|"));
+    if (c.kp) out.push(["L", key(r), sd(c.dir), f2(c.lot * c.kp.part), String(c.kp.from * 60000), f2(c.kp.p0, 3), String(c.kp.m * 60000), f2(c.kp.px, 3), f2(c.qd?.v)].join("|"));
   }
   // the quarters that have closed (of closed trades, and of those whose rest still runs)
   for (const r of p.rows) {
@@ -140,6 +147,9 @@ function feedOf(data0: GoldenData, live: LiveBar[], product: Product, from: stri
     const q = qAt(r.q, e, dir, lot, COST); out.push(["R", key(r), sd(dir), f2(q.l), String(r.q.t1 * 60000), f2(e, 3), String(r.q.m * 60000), f2(r.q.px, 3), f2(q.made)].join("|"));
   }
   out.push(...Q);
+  // what the bot needs to know before 16:45 New York: the side that can be kept this evening and how far a trade has to be in front (the list of the
+  // kept trades comes some seconds after that minute; without it the bot decides with these figures)
+  if (product === "harvest") { const day = tradingDayOf(now), D = keepDay(data.d1, day), cut = dayCutMs(day); if (D && swAt(hs, hs.tl, Math.max(cut, now)).omd) out.push(["KD", day, String(cut), D.opens && D.trend ? sd(D.trend) : "-", f2(OMD_SET.profit * D.dr, 3), f2(OMD_SET.trail * D.dr, 3), String(OMD_SET.boPart), String(dayCutMs(addDay(day, 1)))].join("|")); }
   if (L) {
     for (const x of L.refused) out.push(["S", clean(x.t.key), sd(x.t.dir), String(x.t.s0 * 60000), "7% side limit"].join("|"));
     for (const t of L.noStop) out.push(["S", clean(t.key), sd(t.dir), String(t.s0 * 60000), "no stop"].join("|"));
@@ -178,11 +188,11 @@ export function rowKeys(data: GoldenData): Set<string> {
 // there and no longer taken is the page's own decision and is followed as before
 export function keepMissing(before: string, text: string, have: Set<string>, now: number): { text: string; kept: string[] } {
   if (!text.endsWith("E|end\n") || !before.endsWith("E|end\n")) return { text, kept: [] };
-  const said = new Set(text.split("\n").filter((l) => /^[OCQRS]\|/.test(l)).map((l) => l.split("|")[1])), kept: string[] = [];
+  const said = new Set(text.split("\n").filter((l) => /^[OCQRSKL]\|/.test(l)).map((l) => l.split("|")[1])), kept: string[] = [];
   const row = (k: string) => have.has(k) || have.has(k.split(" ").slice(0, 4).join(" "));
   for (const l of before.split("\n")) {
-    const f = l.split("|"); if ((f[0] !== "O" && f[0] !== "Q") || said.has(f[1]) || row(f[1])) continue;
-    if (f[0] === "Q" && f[4] === "H" ? Number(f[7]) > now : tradingDayOf(Number(f[0] === "O" ? f[10] : f[8])) === tradingDayOf(now)) kept.push(l);
+    const f = l.split("|"); if ((f[0] !== "O" && f[0] !== "Q" && f[0] !== "K") || said.has(f[1]) || row(f[1])) continue;
+    if (f[0] === "K" ? Number(f[5]) > now : f[0] === "Q" && f[4] === "H" ? Number(f[7]) > now : tradingDayOf(Number(f[0] === "O" ? f[10] : f[8])) === tradingDayOf(now)) kept.push(l);
   }
   return kept.length ? { text: `${text.slice(0, -6)}${kept.join("\n")}\nE|end\n`, kept } : { text, kept };
 }

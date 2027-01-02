@@ -2,6 +2,7 @@
 // closed: its stop is the entry from the next minute, and it leaves by its clock (6 hours / the day's end / the day's end on a
 // running day). The position of the switch (quarter-switch.ts) is worked out by the engine with quarterRun over the page's taken
 // trades, the open ones too; the paper card and the connector work out every form on the closed trades.
+import { keptPart, kpMoney } from "./one-more-day";
 import { minutePx, type FourData } from "./four";
 import type { PTrade, STrade } from "./planner";
 import { boRows } from "../golden-breakout/breakout";
@@ -190,15 +191,18 @@ export function qMoney(t: PTrade, lot: number): { made: number; add: number } {
 }
 // a trade's result by trading day: its own on the day of its entry, its quarter's on the day the quarter closes
 export function dayMoney(t: STrade): [string, number][] {
+  // 2 Jan 2027: what the extra time of a kept trade made counts on the day it left (one-more-day.ts)
+  if (t.kp) { const k = kpMoney(t, t.lotS), o = dayMoney({ ...t, kp: undefined, v: t.v - k }); return k ? [...o, [tradingDayOf(t.kp.m * 60000), k]] : o; }
   const q = t.qo ? qMoney(t, t.lotS).made : 0, d = t.qo ? tradingDayOf(t.qo.m * 60000) : t.day;
   return !q || d === t.day ? [[t.day, t.v]] : [[t.day, t.v - q], [d, q]];
 }
 // a trade with a quarter as two, for the equity curve: the rest (closed as now) and the quarter (v = the whole result, quarter included)
 // (the two parts carry no quarter any more, so a list can go through here twice)
 export function splitQ(T: STrade[]): STrade[] {
-  if (!T.some((t) => t.qo)) return T;
+  if (!T.some((t) => t.qo || t.kp)) return T;
   const out: STrade[] = [];
-  for (const t of T) {
+  for (const t0 of T) {
+    let t = t0; if (t.kp) { out.push(keptPart(t)); t = { ...t, kp: undefined, v: t.v - kpMoney(t, t.lotS) }; }
     if (!t.qo || t.t1p == null || t.bk == null || t.qo.m <= t.qo.t1) { out.push(t.qo ? { ...t, qo: undefined } : t); continue; }
     const q = qLotOf(t.lotS, t.bk), l = t.lotS - q, made = qMoney(t, t.lotS).made, R: STrade = { ...t, qo: undefined, lotS: l, v: t.v - made };
     if (t.p) R.p = { ...t.p, f: l > 1e-9 ? (t.p.f * t.lotS - q) / l : 0 };

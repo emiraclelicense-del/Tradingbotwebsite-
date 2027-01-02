@@ -24,6 +24,7 @@ import { eurOldOf } from "../golden-demos/retrace";
 import { DayStateBar } from "../golden-demos/paper-lines-view";
 import { HV_ACCT as ACCT, HV_CHANGES, HV_NEW, HV_PAPER, HV_PART as PART, HV_SW as SW, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvSw, hvTier, hvWithout, type HvSw } from "./harvest";
 import { nowSw } from "../golden-demos/switch-log";
+import OneMoreDayCard from "../golden-demos/one-more-day-card";
 
 const TOP_DAYS: [DayMode, string][] = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Range"]];
 
@@ -198,6 +199,7 @@ export default function GoldenHarvestPage() {
 
 
     {hv && <FourthDayCard T={hv.T} d1={data.d1} on={!!sw.day4} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
+    {hv && <OneMoreDayCard T={hv.T} d1={data.d1} on={!!sw.omd} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
     {hv && <LotList T={hv.T} on={sw} label={g.dayLabel} line={lots === "page" ? "its lot plan" : `the ${lots} line`} />}
 
     {full && <section className="table-card"><div className="table-title"><h2>New lot plan (24 Dec) · signals steering and the lines beside it</h2><span className="tv-title-right">since 26 Oct · its lot plan, after cost · the lines beside it change nothing on the board{pap.key === woKey ? <> · <button type="button" onClick={runPap} disabled={!src}>Work out again</button></> : null}</span></div>

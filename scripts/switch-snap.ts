@@ -70,7 +70,7 @@ put(`${out}/stat_${p}.json.gz`, file);
 // start as the cards' Today. A period that is over is kept while the product's trades up to its end are the same
 {
   const f = `${out}/per_${p}.json.gz`, was = get<SwFile & { marks: Record<string, Record<string, string>> }>(f), b = boardOf(p, data), PER_UNTIL = Number(process.env.PER_UNTIL || 330);
-  const LOTS = new Set(["trend_lots", "time_lots", "b24", "bo2", "harvest_plan", "s2", "s6b", "hl", "af", "day4", "zl", "hp1", "hp2", "hp3", "hp4", "htop", "hcw", "hrm45", "hbo5", "r24", "bo3", "m4l", "gx"]);
+  const LOTS = new Set(["trend_lots", "time_lots", "b24", "bo2", "harvest_plan", "s2", "s6b", "hl", "af", "day4", "omd", "zl", "hp1", "hp2", "hp3", "hp4", "htop", "hcw", "hrm45", "hbo5", "r24", "bo3", "m4l", "gx"]);
   const list = [...b.cards.map((c) => ({ k: c.k, name: c.label, now: c.now, id: `c:${c.k}` })), ...b.off.map((c) => ({ k: c.k, name: c.label, now: false, id: `p:${c.k}` }))];
   const per: SwFile["per"] = {}, marks: Record<string, Record<string, string>> = {}, byK = new Map(items.map((x) => [x.k, x])); let made = 0, left = 0;
   const worst = (l: Line) => { let v = 0; for (const u of l.day.values()) if (u < v) v = u; return r2(v); }, r2 = (v: number) => Math.round(v * 100) / 100;

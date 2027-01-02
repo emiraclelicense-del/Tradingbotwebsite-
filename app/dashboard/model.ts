@@ -7,9 +7,10 @@ import type { LotSaid } from "../golden-demos/lot-cards";
 import { sizeTrades, type PTrade } from "../golden-demos/planner";
 import { qAt } from "../golden-demos/quarter";
 import { qzOf } from "../golden-demos/quarter-switch";
+import type { Kept } from "../golden-demos/one-more-day";
 import { GRID_SPEC, HV_SPEC, SG_SPEC, gridPlanTrades, lotPlan, openPT, sgLot, signalsAcctTrades, type AcctMode, type AcctOut, type AcctSpec } from "../golden-demos/acct-lines";
 import type { LotPlan } from "../golden-demos/engine";
-import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
+import { HV_ACCT, hvBoOn, hvBoRisk, hvGolden, hvKeep, hvPicks, hvRecord, hvSw, type HvSw } from "../golden-harvest/harvest";
 import { tradingDayEnd, tradingDayOf, tradingDayStart, tradingWeekOf } from "../trading-day";
 import { BO_COST, BO_LEVELS, boLot, boPT, boRows, type BoRow } from "../golden-breakout/breakout";
 
@@ -89,7 +90,7 @@ export type G = ReturnType<typeof gridOf>;
 // one = the flat lot of the "one lot" view: Golden Grid 0.1 (its base lot, 23 Dec), Signals / Harvest 1 (their own lots)
 // acct / acctNoTests (24 Dec, the account cards on the dashboard): the trades of the product's Fixed / Ladder / Weekly card, as on
 // its own page (Golden Signals: with and without the three tests; Golden Grid: worked out from g)
-export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; acctOpen?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row>; bo?: BoRow[]; said?: Map<string, LotSaid> };   // said (2 Jan 2027): what the lot cards of Golden Harvest and their guard did with a trade
+export type Prod = { rows: Row[]; lotOf: (r: Row) => number; one: number; tier: Map<string, string>; g: G; note: string; mapNet?: Map<string, number>; mapX?: Map<string, number>; acct?: PTrade[]; acctNoTests?: PTrade[]; acctOpen?: PTrade[]; plan?: LotPlan & { line: AcctOut }; rowOf?: Map<string, Row>; bo?: BoRow[]; said?: Map<string, LotSaid>; kp?: Map<string, Kept> };   // said (2 Jan 2027): what the lot cards of Golden Harvest and their guard did with a trade
 const keyOf = (r: Row) => r.tk ?? r.key;
 export function productOf(product: Product, data: GoldenData, grid: G, loading: boolean): Prod {
   if (product === "breakout") return breakoutProd(data, grid);
@@ -135,14 +136,15 @@ export function harvestProd(data: GoldenData, hs: HvSw, loading = false, src = p
   let acctOpen: PTrade[] = []; const openRow = new Map<string, Row>();
   for (const [k, p] of picks) { if (!p.r.rl || p.r.rl.pl != null) continue; const t = openPT(p.r, p.lot); if (!t) continue; if (p.af != null && p.af !== 1) t.lc = p.lot / p.af; if (p.lk) t.lk = p.lk; if (p.fd) t.fd = p.fd; openRow.set(k, p.r); acctOpen.push(t); }
   for (const b of boT) { if (b.x != null) continue; const t = boPT(b, hvBoRisk(hs, b)); if (t) { openRow.set(b.key, by.get(b.key)!); acctOpen.push(t); } }
-  const rows: Row[] = [], said = new Map<string, LotSaid>();
+  acctOpen = hvKeep(acctOpen, src, hs);
+  const rows: Row[] = [], said = new Map<string, LotSaid>(), kp = new Map<string, Kept>();   // kp (2 Jan 2027): the trades kept over 16:45 New York
   for (const t of sizeTrades([...rec0, ...acctOpen], 1, HV_ACCT, "none", true).T) {
     const o = t.run ? openRow.get(t.key) : undefined, r = o ?? by.get(t.key); if (!r) continue;
-    rows.push(r); lot.set(t.key, t.lotS); if (t.ls) said.set(t.key, t.ls); if (!o) { mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); } if (!tier.has(t.key)) tier.set(t.key, "Grid");
+    rows.push(r); lot.set(t.key, t.lotS); if (t.ls) said.set(t.key, t.ls); if (t.kp) kp.set(t.key, t.kp); if (!o) { mapNet.set(t.key, t.v1); mapX.set(t.key, t.x * 60000); } if (!tier.has(t.key)) tier.set(t.key, "Grid");
   }
   acctOpen = acctOpen.filter((t) => lot.has(t.key));
   // the account card: the record (its closed breakouts count in the 7% side limit while they were open, as every trade)
-  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, acctOpen, rowOf: by, said, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
+  return { rows, lotOf: (r) => lot.get(keyOf(r)) ?? 0, one: 1, tier, g: hg as unknown as G, mapNet, mapX, acct: rec0, acctOpen, rowOf: by, said, kp, note: "the Harvest page's own trades: Golden Grid trades at 0.05 x their factor, signals and tests at their own lots, after the 3 % cut (trades it leaves out not counted)" };
 }
 
 // the filters of Part 1 on one row (product rows only; the period is applied by each section)
@@ -173,7 +175,7 @@ export const exitMs = (p: Prod, r: Row, e: ExitK): number => (e === "map" ? p.ma
 // quarter's money when it closed on another trading day (it counts on that day); while the quarter is held: the rest alone, the
 // quarter is in the open book. With byExit the two stand apart when they closed on different days (q = the quarter alone, not a trade
 // of its own; whole = the lot of the whole trade when lot is only the rest's or the quarter's)
-export type CT = { r: Row; play: number; tf: string; dir: number; t0: number; x: number; day: string; lot: number; v: number; won: boolean; tier: string; q?: boolean; qd?: { day: string; v: number }; whole?: number };
+export type CT = { r: Row; play: number; tf: string; dir: number; t0: number; x: number; day: string; lot: number; v: number; won: boolean; tier: string; q?: boolean; qd?: { day: string; v: number }; whole?: number; kp?: Kept };
 export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit = true): CT[] {
   const out: CT[] = [], ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;   // Signals / Harvest rows are the product's already
   for (const r of p.rows) {
@@ -190,6 +192,16 @@ export function closedOf(p: Prod, f: Filters, from: number, to: number, byExit =
         if (inP(x)) out.push({ ...o, x, lot: lot - q.l, v: rest, whole: lot });
         if (other && inP(qx)) out.push({ ...o, x: qx, lot: q.l, v: q.made!, day: r.q.day, q: true, whole: lot });
       } else { const xAll = q.made == null ? x : Math.max(x, qx); if (inP(byExit ? xAll : t0)) out.push({ ...o, x: xAll, v, ...(other ? { qd: { day: r.q.day, v: q.made! } } : {}) }); }
+      continue;
+    }
+    // 2 Jan 2027 (one-more-day.ts): a trade kept over 16:45 New York: its own result up to then as before; what the extra time made is booked on the
+    // day it leaves (kp, with byExit a line of its own like a quarter's; nothing while it is held: that part is in the open book)
+    const K = f.exit === "map" ? p.kp?.get(keyOf(r)) : undefined;
+    if (K && !K.open) {
+      const lot = f.oneLot ? p.one : p.lotOf(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, kx = K.m * 60000, kd = tradingDayOf(kx), kv = (K.px - K.p0) * dir * 100 * lot * K.part, v = (v1 - (f.cost ? COST : 0)) * lot; if (!(lot > 0)) continue;
+      const o = { r, play: r.play, tf: r.tf, dir, t0, day: tradingDayOf(t0), lot, tier: p.tier.get(keyOf(r)) ?? "" }, inP = (ms: number) => ms >= from && ms < to;
+      if (byExit) { if (inP(x)) out.push({ ...o, x, v, won: v > 0 }); if (inP(kx)) out.push({ ...o, x: kx, lot: lot * K.part, v: kv, won: kv > 0, day: kd, q: true, whole: lot, kp: K }); }
+      else if (inP(t0)) out.push({ ...o, x: kx, v: v + kv, won: v + kv > 0, qd: { day: kd, v: kv }, kp: K });
       continue;
     }
     if (!(at >= from && at < to)) continue;
@@ -209,7 +221,7 @@ export const openOf = (p: Prod, f: Filters, live: LiveBar[]): OpenBook => {
   const ff = p.tier.size > 0 ? { ...f, which: "paper" as const } : f;
   // a closed trade leaves today's open line at the exit chosen (Golden Map: its Golden Map exit minute), as in Closed today (21 Dec)
   // 24 Dec: under the Golden Map exit a trade whose Golden Map exit still runs (mo) stays open (Infinity)
-  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => (f.exit === "map" && r.mo ? Infinity : Math.floor(exitMs(p, r, f.exit) / 60000)), f.exit === "map");
+  return p.g.book(p.rows.filter((r) => rowOk(r, ff)), live, f.oneLot ? () => p.one : p.lotOf, () => true, (r) => (f.exit === "map" && r.mo ? Infinity : Math.floor(exitMs(p, r, f.exit) / 60000)), f.exit === "map", (r) => (f.exit === "map" ? p.kp?.get(keyOf(r)) : undefined));
 };
 export const sumOf = (b: BookSum) => b.t;
 export const entryNum = (r: Row) => num(r.entry);

@@ -53,14 +53,13 @@ export type LiveRow = { key: string; play: number; tf: string; dir: number; lot:
 // (already in Closed today), shown beside it as banked
 // 29 Dec: t1Lot = the lots that leave at the first target (without the quarter it keeps while that switch holds one), plStop = the open part at its stop
 export function liveRows(bk: OpenBook, adj: number, keepQ = false): LiveRow[] {
-  const c = COST - adj;
-  return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir;
+  return bk.rows.filter((b) => b.e != null).map((b) => { const r = b.r, e = b.e!, dir = b.dir, K = !!b.kp, c = K ? 0 : COST - adj;   // (kept over 16:45: its cost is in the trade's own result)
     // 28 Dec: a stop the exit has moved (to the entry, or the runner's after the first target) is the only stop left
-    const moved = r.ls != null || b.f > 0 || (b.hit && targetOf(r, b.t1)[0] < 1) || !!b.q, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
+    const moved = r.ls != null || b.f > 0 || (b.hit && targetOf(r, b.t1)[0] < 1) || !!b.q || K, m5Stop = b.m5 ? e - dir * 10 : null, zone = moved ? b.stop : leadNum(r.stop), used = usedOf(r);
     const emg = moved ? null : emergencyOf(b);   // 29 Dec: also a trade without the second close (an M5 close $10 against, $20 on touch)
-    const share = targetOf(r, b.t1)[0] || 1, whole = b.whole ?? b.lot, t1Lot = Math.min(b.openLot, Math.max(0, Math.round((mtPart(whole, share) - (keepQ && !b.q && !b.hit && r.play !== 2 && r.play !== 4 ? qLotOf(whole, share) : 0)) * 1e4) / 1e4));
-    const open = b.pl == null ? null : b.pl + adj * b.lot + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
-    return { key: `${r.tk ?? r.key}${b.q ? "|q" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
+    const share = targetOf(r, b.t1)[0] || 1, whole = b.whole ?? b.lot, t1Lot = K ? 0 : Math.min(b.openLot, Math.max(0, Math.round((mtPart(whole, share) - (keepQ && !b.q && !b.hit && r.play !== 2 && r.play !== 4 ? qLotOf(whole, share) : 0)) * 1e4) / 1e4));
+    const open = b.pl == null ? null : b.pl + (K ? 0 : adj * b.lot) + c * (b.lot - b.openLot), part = b.banked - c * (b.lot - b.openLot);
+    return { key: `${r.tk ?? r.key}${b.q ? "|q" : K ? "|k" : ""}`, play: r.play, tf: r.tf, dir, lot: b.lot, openLot: b.openLot, tide: r.f4?.tide?.n ?? null, exit: b.q ? "quarter" : K ? "one more day" : used === "Rebound 3-zone target" ? "3-zone" : used, e, t0: Date.parse(r.rl!.t0),
       stop: m5Stop ?? zone ?? b.stop, emg, m5Stop: !moved && (r.es != null || r.rtc?.on) ? (m5Stop ?? zone) : null, t1: b.t1, hit: b.hit, pl: open, part: b.lot > b.openLot ? part : 0, sc: !moved && (r.es != null || !!r.rtc?.on),
       t1Lot, plStop: b.stop == null || b.stopMin == null ? null : (b.stopMin - e) * dir * b.openLot * 100 - c * b.openLot };
   });
@@ -523,7 +522,7 @@ export default function LiveChart({ product, candles, readAt, bk, adj, keepQ = f
     const now = Date.now(), gap = Math.floor(readAt / 60000) - lastM;
     const S: Snap = { now, px: bk.px, pxMin: lastM,
       open: rows.map((r) => ({ key: r.key, label: label(r), dir: r.dir, e: r.e, hit: r.hit, stop: r.stop, emg: r.emg, m5Stop: r.m5Stop, old: now - r.t0 > 1800000 })),
-      closed: closed.map((t) => ({ key: `${t.r.tk ?? t.r.key}${t.q ? "|q" : ""}`, label: `${label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot })}${t.q ? " (quarter)" : ""}`, v: t.v, old: now - t.x > 1800000 })),
+      closed: closed.map((t) => ({ key: `${t.r.tk ?? t.r.key}${t.q ? (t.kp ? "|k" : "|q") : ""}`, label: `${label({ play: t.play, tf: t.tf, dir: t.dir, lot: t.lot })}${t.q ? (t.kp ? " (extra day)" : " (quarter)") : ""}`, v: t.v, old: now - t.x > 1800000 })),
       whole: whole.map((x) => ({ t: x.t, v: x.whole })), m5Close,
       feedGap: gap > 3 && marketOpen(now) && marketOpen((lastM + 1) * 60000) ? { from: lastM + 1, to: Math.floor(readAt / 60000) } : null, demo: null };
     const got = check(S, M.current, aset);

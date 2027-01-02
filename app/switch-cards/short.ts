@@ -39,6 +39,7 @@ const PT = {
   hl: P("hl", "Hour lots", "x1.25 entered 01:00-10:59 New York, else x0.75"),
   af: P("af", "Afternoon lots", "from 13:00 PKT x1.5 when the day's five readings agree, else x0.75"),
   day4: P("day4", "Fourth day", "after three finished days in one direction, a trade of that side entered 05:00-09:59 PKT at half the lot"),
+  omd: P("omd", "One more day for strong trades", "a trade 0.75 of a usual day or more in front at 16:45 New York and with the daily trend stays one more trading day, its stop half a usual day behind"),
   b24: P("b24", "Bounce with the 24-hour move", "a Bounce x1.15 with the move of the last 24 hours, x0.69 against it"),
   bo2: P("bo2", "Two breakouts open", "x1.25 while two or more Golden Breakouts are open on that side"),
   qa: P("qa", "Q1a", "after the day's first quiet Reclaim, a Reclaim M1-M6 leaves at its first target", { qa: true, qa4: true }, { qa: false }),
@@ -85,7 +86,7 @@ export const CARDS: CardDef[] = [
   { k: "rebound_exits", label: "Rebound exits", parts: [PT.a1s, PT.rtc] },
   one(PT.s3),
   { k: "harvest_plan", label: "Harvest lot plan", parts: HP },
-  one(PT.hrm45), one(PT.hbo), one(PT.hbo5), one(PT.r24), one(PT.bo3), one(PT.m4l), one(PT.gx), one(PT.m15), one(QUARTER),
+  one(PT.hrm45), one(PT.hbo), one(PT.hbo5), one(PT.r24), one(PT.bo3), one(PT.m4l), one(PT.gx), one(PT.omd), one(PT.m15), one(QUARTER),
 ];
 /** the switches that stand in no card of a product while they are off, and other settings of a part (one can be on in place of the card's) */
 const REST: Part[] = [
@@ -115,8 +116,8 @@ const REST: Part[] = [
 ];
 // not in a product: the note of 30 Dec leaves the signals alone; Hour lots, Side stop, Quiet Tide and Second chance act on the Golden Grid
 const NOT: Record<SwProduct, Set<string>> = {
-  grid: new Set(["hrm45", "hbo5", "r24", "bo3", "m4l", "gx", "m15"]), harvest: new Set(["ss", "qt", "sch", "m15"]),
-  signals: new Set(["rw", "mt", "ss", "hl", "af", "day4", "bo2", "s2", "s6b", "b24", "zl", "qt", "sch", "t2", "rm", "tg", "hbo", "hbo5", "hrm45", "r24", "bo3", "m4l", "gx", "quarter", ...HP.map((x) => x.k)]) };
+  grid: new Set(["hrm45", "hbo5", "r24", "bo3", "m4l", "gx", "omd", "m15"]), harvest: new Set(["ss", "qt", "sch", "m15"]),
+  signals: new Set(["rw", "mt", "ss", "hl", "af", "day4", "omd", "bo2", "s2", "s6b", "b24", "zl", "qt", "sch", "t2", "rm", "tg", "hbo", "hbo5", "hrm45", "r24", "bo3", "m4l", "gx", "quarter", ...HP.map((x) => x.k)]) };
 // a switch that is worked out here but can not be booked by the engine yet
 const FIX: Partial<Record<SwProduct, Record<string, string>>> = { grid: { sch: "It can not be turned on yet: a second entry is worked out, not booked." }, harvest: { quarter: "It can not be turned on yet: Golden Harvest has no quarter in its lots." } };
 

@@ -15,7 +15,8 @@ import { minutePx } from "../golden-demos/four";
 import { stopOf } from "../golden-demos/stop-of";
 import { mtPart, qAt } from "../golden-demos/quarter";
 import { boKey } from "../golden-breakout/breakout";
-import { closedOf, openOf, t0Of, type CT, type ExitK, type Filters, type Prod } from "./model";
+import { keptLot, keptStops } from "../golden-demos/one-more-day";
+import { closedOf, openOf, rowOk, t0Of, type CT, type ExitK, type Filters, type Prod } from "./model";
 import { addDay, tradingDayEnd, tradingDayOf, tradingDayStart } from "../trading-day";
 
 export const FIRST_DAY = "2026-10-26";
@@ -54,7 +55,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000, r2 = (v: number) => Math.
 // the stop of the rest after the part at the first target (engine.ts, book)
 const runnerStop = (r: Row, e: number, dir: number) => r3(r.play === 0 && !r.sch2 ? e + dir : e);
 
-type Tr = { r: Row; s0: number; x: number; e: number; dir: number; lot: number; v: number | null; won: boolean; part: { m: number; f: number; px: number } | null; stops: [number, number][]; n0?: number; q?: boolean };
+type Tr = { r: Row; s0: number; x: number; e: number; dir: number; lot: number; v: number | null; won: boolean; part: { m: number; f: number; px: number } | null; stops: [number, number][]; n0?: number; q?: boolean; nc?: boolean };
 
 export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData, "four" | "bo">, live: LiveBar[] = [], now = Date.now()): DayChartData {
   const d0 = tradingDayStart(day), d1 = tradingDayEnd(day), m0 = d0 / 60000, m1 = d1 / 60000, PX = minutePx(data.four), c$ = f.cost ? COST : 0;
@@ -90,7 +91,12 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
   };
   const onMap = f.exit === "map", held = new Set<Row>(), bk = openOf(p, f, live);
   for (const b of bk.rows) if (b.q) held.add(b.r);
+  // 2 Jan 2027: a part kept over 16:45 New York, on its own from that minute and that price on (one-more-day.ts); its trade itself as before
+  if (onMap && p.kp?.size) for (const r of p.rows) { const K = p.kp.get(r.tk ?? r.key); if (!K || !(K.from < m1) || !(K.open || K.m >= m0) || !rowOk(r, p.tier.size > 0 ? { ...f, which: "paper" } : f)) continue;
+    const whole = f.oneLot ? p.one : p.lotOf(r), dir = r.side.toLowerCase() === "buy" ? 1 : -1, lot = K.open ? keptLot(K, whole) : whole * K.part, now$ = bk.rows.find((b) => b.kp && b.r === r), v = (K.px - K.p0) * dir * 100 * lot; if (!(lot > 0) || (K.open && !now$)) continue;
+    T.push({ r, s0: K.from, x: K.open ? Infinity : K.m, e: K.p0, dir, lot, v: K.open ? null : v, won: v > 0, part: null, stops: keptStops(K, dir, PX), q: true, nc: true }); }
   for (const b of bk.rows) {
+    if (b.kp) continue;
     if (onMap && b.r.q && b.e != null) {
       const s0 = minOf(t0Of(b.r)); if (!(s0 < m1) || seen.has(b.r)) continue;
       const rest = bk.rows.some((x) => x.r === b.r && !x.q); if (!rest) continue;   // (its rest has closed: closedOf below gives both)
@@ -98,7 +104,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
     } const s0 = minOf(t0Of(b.r)); if (b.e == null || !(s0 < m1)) continue; seen.add(b.r);
     const hm = minOf(Date.parse(b.hitT)), part = b.f > 0 && b.t1 != null ? { m: Number.isFinite(hm) ? hm : s0, f: b.f, px: b.t1 } : null;
     T.push({ r: b.r, s0, x: Infinity, e: b.e, dir: b.dir, lot: b.lot, v: null, won: false, part, stops: stopsOf(b.r, b.e, b.dir, Infinity, part, b.stopMin) }); }
-  const add = (t: CT) => { const s0 = minOf(t.t0), x = minOf(t.x), e = num(t.r.entry); if (seen.has(t.r) || e == null || !(s0 < m1)) return;
+  const add = (t: CT) => { if (t.q && t.kp) return; const s0 = minOf(t.t0), x = minOf(t.x), e = num(t.r.entry); if (seen.has(t.r) || e == null || !(s0 < m1)) return;
     if (onMap && t.r.q && t.r.map0 != null) { const lot = t.whole ?? t.lot, w = qAt(t.r.q, e, t.dir, lot, c$), xq = held.has(t.r) ? Infinity : t.r.q.m;
       seen.add(t.r); two(t.r, lot, s0, e, t.dir, minOf(rowMapExitMs(t.r)), (t.r.map0 - c$) * lot + w.rest, xq, t.won); return; }
     const t1 = t.r.xp?.t1, sh = partShare(t.r, f.exit), pm = sh && t1?.hit && t1.t && t1.px != null ? minOf(Date.parse(t1.t)) : NaN;
@@ -115,7 +121,7 @@ export function dayChart(p: Prod, f: Filters, day: string, data: Pick<GoldenData
     let cl = 0, q = t.lot;
     if (t.part && m >= t.part.m) { q = t.lot * (1 - t.part.f); if (t.part.m >= m0) cl = ((t.part.px - t.e) * t.dir * 100 - c$) * t.part.f * t.lot; }
     let s: number | null = null; for (const [k, v] of t.stops) if (k <= m) s = v; else break;
-    return [cl, ((c - t.e) * t.dir * 100 - c$) * q, q, s == null ? 0 : ((s - t.e) * t.dir * 100 - c$) * q];
+    return [cl, ((c - t.e) * t.dir * 100 - (t.nc ? 0 : c$)) * q, q, s == null ? 0 : ((s - t.e) * t.dir * 100 - (t.nc ? 0 : c$)) * q];
   };
   const pts: DcPt[] = [];
   for (let i = a, c = NaN; i <= z; i++) {

@@ -19,6 +19,10 @@ import { waitText } from "../../demo-accounts/wait-text";
 //     state 1 / 0 = the first target is still to come and a quarter would be kept / not kept if it were reached now (stop and times
 //     empty); H = held: its stop is the entry, it stays while this line is here
 //   R|key|b/s|quarter lot|first target ms|entry|exit ms|exit price|result usd   (a quarter that has closed)
+//   K|key|b/s|lot kept|stop|leaves at the latest ms|distance of the stop|kept since ms|entry ms|entry   (2 Jan 2027, one more day: bots before v1.21 skip it)
+//     the trade stays over 16:45 New York: its stop is this one and follows the best price since then, no target, nothing else closes it
+//   L|key|b/s|lot kept|kept since ms|price then|exit ms|exit price|result of the extra time usd   (a kept part that has left)
+//   KD|trading day|16:45 ms|b/s/-|dollars in front needed|distance of the stop|part of a breakout|leaves at the latest ms   (this evening; only while the card is on)
 //   S|key|b/s|entry ms|reason   (not placed by the line: 7% side limit, no stop, Account stop)
 //   E|end
 // 28 Dec (waiting orders, GoldenFollow v1.15; only with &wait=1 and only for a product named in <folder>/wait_on.txt, no file = off): the

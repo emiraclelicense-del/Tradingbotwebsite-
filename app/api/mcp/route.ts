@@ -68,7 +68,8 @@ import { riskLine, type RiskMax } from "../../golden-demos/risk-line";
 import { STORED_TFS, tfMinutes, TFS, viewCandles, type Tf } from "../../m1-data/candles";
 import { planSources } from "../../golden-signals/report";
 import { LOT_KEYS, LOT_NAME, LOT_SET, lotRows } from "../../golden-demos/lot-cards";
-import { atPageLots, fdJson } from "../../golden-demos/fourth-day";
+import { omdJson } from "../../golden-demos/one-more-day";
+import { atPageLots, cardDay, fdJson } from "../../golden-demos/fourth-day";
 import { HV_ACCT, HV_FAMILIES, HV_NEW, HV_PAPER, HV_PART, HV_SW, hvSw, HV_X, hvGolden, HV_MD, HV_MD_FORMS, hvMdPaper, hvPaperRun, hvRecord, hvStats, hvSteerCount, hvTier, type HvKey, type HvSw } from "../../golden-harvest/harvest";
 import { LISTS, M15_DEFAULT, type Signal } from "../../golden-signals/signals";
 import { zonesReport, zoneEnd, ZONE_PLAYS, ZONE_STATUS, type ZoneRow } from "./zones";
@@ -1125,6 +1126,7 @@ async function callTool(db: Db, pub: Db, name: string, a: Record<string, unknown
       // 24 Dec (account option note): the $50,000 account card, Fixed / Ladder / Weekly (Fixed = 1.25 x the lot plan) from the period start
       account_lines: per.length ? acctLinesJson(per, HV_SPEC, data.four) : null,
       fourth_day: hv ? fdJson(hv.T, data.d1, !!sw.day4) : null,
+      one_more_day: hv ? omdJson(hv.T, data.d1, !!sw.omd, cardDay(Date.now())) : null,
       // 2 Jan 2027 (team note, part A): the lot cards with their guard
       lot_cards: { on: Object.fromEntries(LOT_KEYS.map((k) => [LOT_NAME[k], sw[k]])), settings: { limits_by_balance: LOT_SET.limits.map(([b, n]) => ({ balance_from: b, lots: n })), grid_lots: LOT_SET.gx, reclaim_24h: LOT_SET.r24, three_breakouts: LOT_SET.bo3, macd: LOT_SET.m4l },
         rule: "on its Golden Grid trades only; a raise counts only while fewer lots than the limit are open on that side (closed balance at the trading-day start); factors multiplied with all others and the Ladder step, rounded down once; the 7% side limit reads the lot without them",
